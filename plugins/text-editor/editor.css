@@ -1,0 +1,434 @@
+/* Plugin « Éditeur de texte » : visionneuse et éditeur de l'onglet fichier.
+   Les règles communes à l'interface (cartes, en-têtes de page, .md-body…)
+   restent dans web/style.css ; seules vivent ici celles qui ne servent qu'à
+   ce plugin. */
+
+.file-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-5);
+  padding-bottom: var(--sp-4);
+  padding-left: calc(var(--sp-5) + var(--safe-left));
+  padding-right: calc(var(--sp-5) + var(--safe-right));
+  gap: var(--sp-3);
+}
+/* Full screen: the view covers the whole window — the tab bar, the rail and
+   the sidebar's panel included —, to write with nothing around. The page gives
+   its views a side margin for the rail or the docked panel (and a pane of a
+   split screen takes its room at the right): none of it holds here, or the
+   view would stop short of the window's edges. */
+.file-view.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  margin: 0 !important;
+  background: var(--bg);
+  padding: calc(var(--sp-4) + var(--safe-top)) calc(var(--sp-5) + var(--safe-right))
+    calc(var(--sp-4) + var(--safe-bottom)) calc(var(--sp-5) + var(--safe-left));
+}
+/* The header is Allkin's page bar (.page-bar, 2026-11-10: every page's bar
+   has the same height — this one was a row of its own, lower and smaller):
+   first child of the view, which leaves no padding above it; the bar brings
+   its height, its ground and its rule. Here only its side padding (the view
+   has none) and no margin under it: the view's gap does that. */
+.file-view { padding-top: 0; }
+.file-view > .file-view-header.page-bar {
+  margin: 0;
+  padding: 0 calc(var(--sp-4) + var(--safe-right)) 0 calc(var(--sp-4) + var(--safe-left));
+  border-image: none;
+}
+.file-view > .file-view-header.page-bar::after { left: 0; right: 0; }
+.file-view-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.file-float-actions {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+/* In the code editor the floating buttons would cover the first line and the
+   scroll bar, on a page its menu: they go to the bottom right. */
+.file-view:is(.is-code, .is-page) .file-float-actions { top: auto; bottom: var(--sp-3); }
+.file-float-btn {
+  min-width: 1.9rem;
+  min-height: 1.9rem;
+  padding: 0;
+  color: var(--text-dim);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.file-float-btn:hover { background: var(--accent-soft); color: var(--accent); box-shadow: none; transform: none; }
+.file-mode-btn { min-height: 2.1rem; padding: 0 var(--sp-4); }
+
+.file-path { display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--sp-1); }
+.file-path-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-dim); }
+:is(.file-fullscreen-btn, .file-reload-btn) { flex-shrink: 0; }
+/* Inside Allkin Client the window's buttons are drawn over the page (top left
+   on macOS, top right on Windows): the bar of a view in full screen leaves
+   them their room, as the tab bar it covers does. */
+html[data-allkin-titlebar="overlay"]:not([data-allkin-fullscreen]) .file-view.is-fullscreen > .file-view-header {
+  padding-left: var(--allkin-controls-left, 0px);
+  padding-right: var(--allkin-controls-right, 0px);
+}
+.file-save-state {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+/* A file of the machine that may not be changed from here: the state reads
+   as the badge of the explorer's viewer, the reason in its tooltip. */
+.file-save-state.is-read-only {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  cursor: help;
+}
+.file-save-state .file-save-state-icon { display: none; }
+/* "Edit as root": the tab reads and saves with root's rights — in the tone
+   of a warning, beside the state of saving, on a phone too. */
+.file-root-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: var(--risk-mid);
+  background: color-mix(in srgb, var(--risk-mid) 14%, transparent);
+  cursor: help;
+}
+
+.file-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-5) var(--sp-6);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: var(--text-lg);
+  line-height: 1.65;
+  color: var(--text);
+}
+.file-preview > :first-child { margin-top: 0; }
+.file-preview > :last-child { margin-bottom: 0; }
+.file-live { flex: 1; min-height: 0; overflow: auto; }
+
+/* ---- Barre de l'éditeur de code ------------------------------------------- */
+.code-toolbar { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; }
+.code-toolbar.hidden { display: none; }
+select.code-lang {
+  max-width: 11rem;
+  min-height: 1.9rem;
+  height: 1.9rem;
+  margin-right: var(--sp-1);
+  padding: 0 1.6rem 0 0.6rem;
+  border-radius: 8px;
+  font-size: var(--text-sm);
+}
+button.code-tool {
+  width: 1.9rem;
+  min-width: 1.9rem;
+  height: 1.9rem;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  box-shadow: none;
+}
+button.code-tool:hover { background: var(--accent-soft); color: var(--accent); box-shadow: none; transform: none; }
+button.code-tool.active { background: var(--accent-soft); color: var(--accent); }
+button.code-tool .icon { width: 1rem; height: 1rem; }
+
+/* ---- Rechercher / remplacer ----------------------------------------------- */
+.code-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: var(--sp-2);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 5%, var(--bg-alt));
+  border: 1px solid var(--border);
+}
+.code-find.hidden { display: none; }
+.code-find-field {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  height: 1.9rem;
+  padding: 0 0.6rem;
+  border-radius: 7px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+}
+.code-find-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.code-find-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.code-find-field input:focus { outline: none; box-shadow: none; }
+.code-find-count { flex-shrink: 0; font-size: var(--text-2xs); color: var(--text-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.code-find-count.is-none { color: var(--risk-high); }
+.code-find-case-label { font-size: var(--text-xs); font-weight: 700; letter-spacing: -0.02em; }
+button.code-find-act { height: 1.9rem; min-height: 0; padding: 0 var(--sp-3); font-size: var(--text-sm); }
+
+/* ---- L'éditeur de code ---------------------------------------------------- */
+/* Une seule échelle pour la gouttière, le calque et la zone de saisie : la
+   police, sa taille (--code-size, réglable) et l'interligne. Le moindre écart
+   entre les trois désaligne le texte tapé de sa coloration. */
+.file-editor-wrap {
+  --code-size: var(--text-md);
+  --code-line: 1.6;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg, var(--bg-raised));
+  font-family: var(--font-mono);
+  font-size: var(--code-size);
+  line-height: var(--code-line);
+  tab-size: 4;
+}
+.file-editor-wrap:focus-within { border-color: var(--accent); }
+.file-editor-gutter {
+  flex-shrink: 0;
+  overflow: hidden;
+  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-3);
+  text-align: right;
+  color: var(--text-faint);
+  background: color-mix(in srgb, var(--text) 3%, var(--code-bg, var(--bg-raised)));
+  border-right: 1px solid var(--border);
+  white-space: pre;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.file-editor-wrap.no-gutter .file-editor-gutter { display: none; }
+.file-editor-area { position: relative; flex: 1; min-width: 0; }
+.file-editor-highlight,
+.file-editor {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  line-height: inherit;
+  tab-size: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+/* Retour à la ligne automatique : les deux couches s'enroulent de la même
+   façon ; la gouttière, elle, ne saurait plus où sont les lignes — masquée. */
+.file-editor-wrap.is-wrapping .file-editor-highlight,
+.file-editor-wrap.is-wrapping .file-editor { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.file-editor-highlight {
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--code-fg, var(--text));
+  background: transparent;
+}
+.file-editor-wrap.has-highlight .file-editor-highlight { display: block; }
+.file-editor {
+  resize: none;
+  overflow: auto;
+  color: var(--text);
+  background: transparent;
+  box-shadow: none;
+}
+.file-editor:focus { outline: none; box-shadow: none; border: 0; }
+.file-editor-wrap.has-highlight .file-editor { color: transparent; caret-color: var(--text); }
+.file-editor::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* Couleurs des jetons highlight.js, calées sur la palette --tok-* du cœur.
+   COULEURS SEULEMENT : aucune graisse, aucun italique, aucune taille — le
+   calque doit avoir la métrique exacte de la zone de saisie. */
+.file-editor-highlight .hljs-comment,
+.file-editor-highlight .hljs-quote { color: var(--tok-comment); }
+.file-editor-highlight .hljs-string,
+.file-editor-highlight .hljs-regexp,
+.file-editor-highlight .hljs-template-tag,
+.file-editor-highlight .hljs-addition,
+.file-editor-highlight .hljs-char.escape_ { color: var(--tok-string); }
+.file-editor-highlight .hljs-number,
+.file-editor-highlight .hljs-symbol,
+.file-editor-highlight .hljs-bullet,
+.file-editor-highlight .hljs-link { color: var(--tok-number); }
+.file-editor-highlight .hljs-keyword,
+.file-editor-highlight .hljs-selector-tag,
+.file-editor-highlight .hljs-doctag,
+.file-editor-highlight .hljs-section,
+.file-editor-highlight .hljs-formula { color: var(--tok-keyword); }
+.file-editor-highlight .hljs-literal,
+.file-editor-highlight .hljs-built_in,
+.file-editor-highlight .hljs-meta,
+.file-editor-highlight .hljs-meta-keyword { color: var(--tok-literal); }
+.file-editor-highlight .hljs-title,
+.file-editor-highlight .hljs-function,
+.file-editor-highlight .hljs-title.function_ { color: var(--tok-function); }
+.file-editor-highlight .hljs-type,
+.file-editor-highlight .hljs-class,
+.file-editor-highlight .hljs-title.class_,
+.file-editor-highlight .hljs-selector-class,
+.file-editor-highlight .hljs-selector-id,
+.file-editor-highlight .hljs-selector-pseudo { color: var(--tok-type); }
+.file-editor-highlight .hljs-attr,
+.file-editor-highlight .hljs-attribute,
+.file-editor-highlight .hljs-property,
+.file-editor-highlight .hljs-selector-attr { color: var(--tok-property); }
+.file-editor-highlight .hljs-tag,
+.file-editor-highlight .hljs-name { color: var(--tok-tag); }
+.file-editor-highlight .hljs-variable,
+.file-editor-highlight .hljs-template-variable,
+.file-editor-highlight .hljs-params,
+.file-editor-highlight .hljs-subst { color: var(--tok-variable); }
+.file-editor-highlight .hljs-operator,
+.file-editor-highlight .hljs-punctuation { color: var(--tok-operator); }
+.file-editor-highlight .hljs-deletion { color: var(--risk-high); }
+.file-editor-highlight .hljs-emphasis,
+.file-editor-highlight .hljs-strong,
+.file-editor-highlight .hljs-code { color: var(--tok-attr); }
+
+/* ---- Barre d'état --------------------------------------------------------- */
+.code-status {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: 2px var(--sp-2) 0;
+  font-size: var(--text-2xs);
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.code-status.hidden { display: none; }
+.code-status span:last-child { margin-left: auto; }
+
+.file-media {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  background: var(--sidebar-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.file-media-image { max-width: 100%; max-height: 100%; object-fit: contain; }
+.file-media-frame { width: 100%; height: 100%; border: none; background: #fff; }
+
+/* An HTML page: the frame fills the body, on the white of a browser (the
+   frame's own ground, .file-media-frame) — a page that sets no background
+   expects one. */
+.file-html {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.file-html > .file-media-frame { flex: 1; min-height: 0; }
+
+@media (max-width: 720px) {
+  .file-view-header { gap: var(--sp-1); }
+  .file-save-state { display: none; }
+  /* Read only says so on a phone too, by its padlock: the tools that would
+     change the file are gone, and a tap tells why. */
+  .file-save-state.is-read-only { display: inline-flex; padding: 4px; }
+  .file-save-state.is-read-only .file-save-state-icon { display: block; }
+  .file-save-state.is-read-only .file-save-state-label { display: none; }
+  .file-preview { padding: var(--sp-4); font-size: var(--text-md); }
+  select.code-lang { max-width: 8rem; }
+  .code-tool-wide { display: none; }
+  .file-editor-highlight,
+  .file-editor { padding: var(--sp-3) var(--sp-3); }
+  .file-editor-gutter { padding-left: var(--sp-2); padding-right: 6px; }
+  .code-find-replace { flex-basis: 100%; }
+  .code-status { gap: var(--sp-3); }
+  .code-status #code-status-indent { display: none; }
+}
+
+/* ---- The editor takes the width of the page --------------------------------
+   Whatever the size of the screen: no margin around the text, no frame on its
+   sides. The bars above and under keep their padding, the file runs from one
+   edge to the other. data-edit-zone="reduced" on the view (or around it) keeps
+   the framed drawing. */
+.file-view.file-view:not([data-edit-zone="reduced"], [data-edit-zone="reduced"] *) { padding-left: 0; padding-right: 0; padding-bottom: 0; gap: var(--sp-2); }
+.file-view:not([data-edit-zone="reduced"], [data-edit-zone="reduced"] *) > :is(.code-find, .code-status) { margin-left: calc(var(--sp-3) + var(--safe-left)); margin-right: calc(var(--sp-3) + var(--safe-right)); }
+.file-view:not([data-edit-zone="reduced"], [data-edit-zone="reduced"] *) > .code-status { padding-bottom: calc(var(--sp-2) + var(--safe-bottom)); }
+.file-view:not([data-edit-zone="reduced"], [data-edit-zone="reduced"] *) :is(.file-editor-wrap, .file-preview, .file-live, .file-html) { border-left: 0; border-right: 0; border-radius: 0; }
+.file-view.file-view.is-fullscreen { padding-top: var(--safe-top); }
+
+/* ---- An agent at work on the file (its conversation's work file) ----
+   Under the header: who works on the file (its editing locked meanwhile,
+   "Take back" at the right), then, once done, what it changed with "Undo". */
+.file-agent-strip {
+  display: flex; align-items: center; gap: var(--sp-2);
+  flex: none;
+  padding: 6px var(--sp-4);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.file-agent-strip.hidden { display: none; }
+/* The button right after the words: the window of the agent often covers the right edge. */
+.file-agent-text { flex: 0 1 auto; min-width: 0; }
+.file-agent-strip button.secondary { flex: none; height: 26px; min-height: 0; padding: 0 var(--sp-3); font-size: var(--text-xs); }
+.file-agent-strip button.file-agent-close { flex: none; margin-left: auto; width: 24px; height: 24px; min-width: 0; min-height: 0; padding: 0; display: inline-grid; place-items: center; color: var(--text-dim); }
+.file-agent-spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: file-agent-spin 0.9s linear infinite; }
+.file-agent-check { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+@keyframes file-agent-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .file-agent-spin { animation: none; } }
+
+/* ---- Word, Excel, PowerPoint (2026-10-30) ----
+   The viewer (@silurus/ooxml) fills the body: its pages on the page's ground,
+   its own scroll, Excel's sheet tabs at its foot. The documents stay white,
+   as paper, on either theme. */
+.file-media.is-office { display: flex; align-items: stretch; justify-content: stretch; overflow: hidden; padding: 0; }
+.file-office { flex: 1; min-width: 0; min-height: 0; height: 100%; position: relative; }
+.file-office.is-failed { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); padding: var(--sp-5); text-align: center; }
+.file-office.is-failed p { margin: 0; max-width: 32rem; }

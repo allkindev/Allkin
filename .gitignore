@@ -1,0 +1,36 @@
+node_modules/
+dist/
+
+# Espaces de travail des agents créés en développement (venv, fichiers produits) :
+# rien là-dedans n'appartient au projet.
+data/
+
+# Surcharge locale de la configuration de distribution (voir src/distribution.ts) :
+# elle appartient à la machine, pas au dépôt — et la mise à jour refuse un
+# dépôt modifié.
+allkin.config.local.json
+
+# Dépôt temporaire des fichiers reçus en développement : rien là-dedans
+# n'appartient au projet.
+_upload_/
+
+# Worktrees of development sessions: each one is a checkout of its own, with
+# its own branch — nothing in it belongs here.
+/.claude/worktrees/
+
+# Development records: working material, never committed.
+/dev/
+
+# Safety net: a note or a picture dropped at the root never reaches a commit.
+# The only Markdown files tracked there are the public README and its
+# translations.
+/*.md
+!/README.md
+!/README-FR.md
+!/README-ES.md
+!/README-DE.md
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.gif

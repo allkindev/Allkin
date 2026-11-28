@@ -1,0 +1,121 @@
+<template data-slot="views">
+    <!-- File tab: a file of data/ opened full page. Markdown shows formatted
+         and an HTML page as a browser shows it, both a click away from their
+         source; the other texts open straight in the code editor; images and
+         PDF in a plain viewer. -->
+    <div class="file-view hidden" id="file-view">
+      <!-- The header is Allkin's page bar (.page-bar), like every page's: the
+           same height, the band's ground, first child of the view. The name
+           of the file is in its tab already. The markdown tools at the left,
+           or the code tools; the save state and the preview switch at the right. -->
+      <div class="file-view-header page-bar">
+        <div class="md-toolbar hidden" id="md-toolbar"></div>
+        <!-- Chemin complet du fichier, visible en aperçu seulement. -->
+        <div class="file-path hidden" id="file-path-wrap">
+          <span class="file-path-text" id="file-path-text"></span>
+          <button type="button" class="ghost file-float-btn" id="file-path-copy-btn" title="Copy the path" aria-label="Copy the path" data-i18n-title="plugin.text-editor.path.copy" data-i18n-aria-label="plugin.text-editor.path.copy">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z"/></g></svg>
+          </button>
+        </div>
+        <!-- Barre de l'éditeur de code : le langage (détecté, ou choisi à la
+             main), puis les outils. Chaque outil a son raccourci, dit dans
+             l'infobulle. -->
+        <div class="code-toolbar hidden" id="code-toolbar">
+          <select class="code-lang" id="code-lang" title="Highlighting language" aria-label="Highlighting language" data-i18n-title="plugin.text-editor.toolbar.language" data-i18n-aria-label="plugin.text-editor.toolbar.language"></select>
+          <button type="button" class="ghost code-tool" id="code-find-btn" title="Find and replace (Ctrl+F)" aria-label="Find and replace" data-i18n-title="plugin.text-editor.toolbar.find" data-i18n-aria-label="plugin.text-editor.toolbar.findLabel">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost code-tool code-tool-wide" id="code-goto-btn" title="Go to line (Ctrl+G)" aria-label="Go to line" data-i18n-title="plugin.text-editor.toolbar.goto" data-i18n-aria-label="plugin.text-editor.goto.title">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H112a6,6,0,0,1,0-12H216A6,6,0,0,1,222,128ZM112,70H216a6,6,0,0,0,0-12H112a6,6,0,0,0,0,12ZM216,186H40a6,6,0,0,0,0,12H216a6,6,0,0,0,0-12ZM35.76,140.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0,0-8.48l-40-40a6,6,0,0,0-8.48,8.48L71.51,96,35.76,131.76A6,6,0,0,0,35.76,140.24Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost code-tool" id="code-comment-btn" title="Comment / uncomment (Ctrl+/)" aria-label="Comment or uncomment" data-i18n-title="plugin.text-editor.toolbar.comment" data-i18n-aria-label="plugin.text-editor.toolbar.commentLabel">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M67.84,92.61,25.37,128l42.47,35.39a6,6,0,1,1-7.68,9.22l-48-40a6,6,0,0,1,0-9.22l48-40a6,6,0,0,1,7.68,9.22Zm176,30.78-48-40a6,6,0,1,0-7.68,9.22L230.63,128l-42.47,35.39a6,6,0,1,0,7.68,9.22l48-40a6,6,0,0,0,0-9.22Zm-81.79-89A6,6,0,0,0,154.36,38l-64,176A6,6,0,0,0,94,221.64a6.15,6.15,0,0,0,2,.36,6,6,0,0,0,5.64-3.95l64-176A6,6,0,0,0,162.05,34.36Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost code-tool" id="code-wrap-btn" title="Word wrap" aria-label="Word wrap" data-i18n-title="plugin.text-editor.toolbar.wrap" data-i18n-aria-label="plugin.text-editor.toolbar.wrap" aria-pressed="false">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M230,112a62.07,62.07,0,0,1-62,62H46.49l37.75,37.76a6,6,0,1,1-8.48,8.48l-48-48a6,6,0,0,1,0-8.48l48-48a6,6,0,0,1,8.48,8.48L46.49,162H168a50,50,0,0,0,0-100H80a6,6,0,0,1,0-12h88A62.07,62.07,0,0,1,230,112Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost code-tool code-tool-wide" id="code-font-minus-btn" title="Smaller font" aria-label="Smaller font" data-i18n-title="plugin.text-editor.toolbar.fontSmaller" data-i18n-aria-label="plugin.text-editor.toolbar.fontSmaller">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M150,112a6,6,0,0,1-6,6H80a6,6,0,0,1,0-12h64A6,6,0,0,1,150,112Zm78.24,116.24a6,6,0,0,1-8.48,0l-51.38-51.38a86.15,86.15,0,1,1,8.48-8.48l51.38,51.38A6,6,0,0,1,228.24,228.24ZM112,186a74,74,0,1,0-74-74A74.09,74.09,0,0,0,112,186Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost code-tool code-tool-wide" id="code-font-plus-btn" title="Larger font" aria-label="Larger font" data-i18n-title="plugin.text-editor.toolbar.fontLarger" data-i18n-aria-label="plugin.text-editor.toolbar.fontLarger">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M150,112a6,6,0,0,1-6,6H118v26a6,6,0,0,1-12,0V118H80a6,6,0,0,1,0-12h26V80a6,6,0,0,1,12,0v26h26A6,6,0,0,1,150,112Zm78.24,116.24a6,6,0,0,1-8.48,0l-51.38-51.38a86.15,86.15,0,1,1,8.48-8.48l51.38,51.38A6,6,0,0,1,228.24,228.24ZM112,186a74,74,0,1,0-74-74A74.09,74.09,0,0,0,112,186Z"/></g></svg>
+          </button>
+        </div>
+        <span class="file-save-state" id="file-save-state"></span>
+        <!-- "Edit as root": the tab reads and saves with root's rights; a tap says so. -->
+        <span class="file-root-badge hidden" id="file-root-badge" data-i18n="plugin.text-editor.root.label" data-i18n-title="plugin.text-editor.root.title">root</span>
+        <!-- An HTML page only: loads it again from the disk (an agent may have rewritten it). -->
+        <button type="button" class="ghost file-float-btn file-reload-btn hidden" id="file-reload-btn" title="Reload the page" aria-label="Reload the page" data-i18n-title="plugin.text-editor.page.reload" data-i18n-aria-label="plugin.text-editor.page.reload">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z"/></g></svg>
+        </button>
+        <button type="button" class="secondary file-mode-btn hidden" id="file-mode-btn" data-i18n="plugin.text-editor.mode.edit">Edit</button>
+        <!-- Full screen: the last control of the bar, at its right end, for every text shown here —
+             code, plain text, markdown written or read, a page. The view then covers the whole window. -->
+        <button type="button" class="ghost code-tool file-fullscreen-btn hidden" id="file-fullscreen-btn" title="Full screen" aria-label="Full screen" data-i18n-title="plugin.text-editor.fullscreen.enter" data-i18n-aria-label="plugin.text-editor.fullscreen.enter" aria-pressed="false">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M214,48V88a6,6,0,0,1-12,0V54H168a6,6,0,0,1,0-12h40A6,6,0,0,1,214,48ZM88,202H54V168a6,6,0,0,0-12,0v40a6,6,0,0,0,6,6H88a6,6,0,0,0,0-12Zm120-40a6,6,0,0,0-6,6v34H168a6,6,0,0,0,0,12h40a6,6,0,0,0,6-6V168A6,6,0,0,0,208,162ZM88,42H48a6,6,0,0,0-6,6V88a6,6,0,0,0,12,0V54H88a6,6,0,0,0,0-12Z"/></g></svg>
+        </button>
+      </div>
+      <!-- The work file of a conversation (2026-11-20): while an agent works on the file,
+           its editing is locked and this strip says who, with "Take back";
+           once done, what it changed may be undone from here. -->
+      <div class="file-agent-strip hidden" id="file-agent-strip" role="status"></div>
+      <!-- Rechercher / remplacer : une barre sous l'en-tête, pas une fenêtre —
+           on cherche en regardant le texte. -->
+      <div class="code-find hidden" id="code-find" role="search">
+        <label class="code-find-field">
+          <input type="text" id="code-find-input" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Search" data-i18n-placeholder="common.search" data-i18n-aria-label="common.search" />
+          <span class="code-find-count" id="code-find-count"></span>
+        </label>
+        <button type="button" class="ghost code-tool" id="code-find-case" title="Match case" aria-label="Match case" data-i18n-title="plugin.text-editor.find.case" data-i18n-aria-label="plugin.text-editor.find.case" aria-pressed="false"><span class="code-find-case-label">Aa</span></button>
+        <button type="button" class="ghost code-tool" id="code-find-prev" title="Previous (Shift+Enter)" aria-label="Previous match" data-i18n-title="plugin.text-editor.find.previous" data-i18n-aria-label="plugin.text-editor.find.previousLabel">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,164.24a6,6,0,0,1-8.48,0L128,88.49,52.24,164.24a6,6,0,0,1-8.48-8.48l80-80a6,6,0,0,1,8.48,0l80,80A6,6,0,0,1,212.24,164.24Z"/></g></svg>
+        </button>
+        <button type="button" class="ghost code-tool" id="code-find-next" title="Next (Enter)" aria-label="Next match" data-i18n-title="plugin.text-editor.find.next" data-i18n-aria-label="plugin.text-editor.find.nextLabel">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
+        </button>
+        <label class="code-find-field code-find-replace">
+          <input type="text" id="code-replace-input" placeholder="Replace with" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Replace with" data-i18n-placeholder="plugin.text-editor.find.replaceWith" data-i18n-aria-label="plugin.text-editor.find.replaceWith" />
+        </label>
+        <button type="button" class="secondary code-find-act" id="code-replace-one" data-i18n="common.replace">Replace</button>
+        <button type="button" class="secondary code-find-act" id="code-replace-all" data-i18n="plugin.text-editor.find.replaceAll">All</button>
+        <button type="button" class="ghost code-tool" id="code-find-close" title="Close (Esc)" aria-label="Close the search" data-i18n-title="plugin.text-editor.find.close" data-i18n-aria-label="plugin.text-editor.find.closeLabel">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg>
+        </button>
+      </div>
+      <div class="file-view-body" id="file-view-body">
+        <div class="file-float-actions" id="file-float-actions">
+          <button type="button" class="ghost file-float-btn" id="file-copy-btn" title="Copy the content" aria-label="Copy the content" data-i18n-title="plugin.text-editor.content.copy" data-i18n-aria-label="plugin.text-editor.content.copy">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z"/></g></svg>
+          </button>
+          <button type="button" class="ghost file-float-btn" id="file-download-btn" title="Download" aria-label="Download" data-i18n-title="common.download" data-i18n-aria-label="common.download">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z"/></g></svg>
+          </button>
+        </div>
+        <div class="file-preview md-body hidden" id="file-preview"></div>
+        <!-- Édition du markdown : l'éditeur vivant du plugin Éditeur markdown. -->
+        <div class="file-live md-body hidden" id="file-live"></div>
+        <!-- Éditeur de code : numéros de ligne, calque de coloration
+             (highlight.js) sous une zone de saisie transparente. Les trois
+             partagent police, taille et interligne — voir editor.css pour
+             l'invariant qui rend ce calque possible. -->
+        <div class="file-editor-wrap hidden" id="file-editor-wrap">
+          <div class="file-editor-gutter" id="file-editor-gutter" aria-hidden="true"></div>
+          <div class="file-editor-area">
+            <div class="file-editor-highlight" id="file-editor-highlight" aria-hidden="true"></div>
+            <textarea class="file-editor" id="file-editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+          </div>
+        </div>
+        <div class="file-media hidden" id="file-media"></div>
+        <!-- An HTML page: a sandboxed frame, in an origin of its own (editor.js, "An HTML page"). -->
+        <div class="file-html hidden" id="file-html"></div>
+      </div>
+      <!-- Barre d'état de l'éditeur de code : où l'on est, ce qu'on édite. -->
+      <div class="code-status hidden" id="code-status">
+        <span id="code-status-pos" data-i18n="plugin.text-editor.status.positionStart">Ln 1, Col 1</span>
+        <span id="code-status-lines"></span>
+        <span id="code-status-indent"></span>
+        <span id="code-status-lang"></span>
+      </div>
+      <p id="file-error" class="error hidden"></p>
+    </div>
+</template>

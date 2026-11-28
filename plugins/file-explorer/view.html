@@ -1,0 +1,394 @@
+<template data-slot="views">
+    <div class="data-view hidden" id="data-view">
+      <!-- Voile de dépôt : n'apparaît que pendant le survol d'un glisser.
+           Posé dans la vue plutôt qu'en plein écran — on dépose DANS le dossier
+           affiché, et le voile doit désigner cette zone-là. -->
+      <div class="data-drop-veil" id="data-drop-veil" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg>
+        <span id="data-drop-veil-text" data-i18n="plugin.file-explorer.drop.here">Drop here</span>
+      </div>
+      <!-- En-tête : où l'on est, et ce qu'on peut y créer. -->
+      <!-- Allkin's page bar: the path, and the actions. -->
+      <div class="data-view-header page-bar">
+        <div class="data-breadcrumb" id="data-breadcrumb"></div>
+        <!-- Tout ce qu'on fait ici tient dans ces boutons : le menu ⋮ de
+             l'en-tête d'Allkin n'a rien à proposer sur cette page. -->
+        <div class="data-header-actions page-bar-actions">
+          <button type="button" class="secondary data-header-btn" id="data-filter-btn" title="Search" data-i18n-title="common.search" aria-label="Search" data-i18n-aria-label="common.search" aria-expanded="false" aria-controls="data-toolbar">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+          </button>
+          <div class="data-sort" id="data-sort">
+            <button type="button" class="secondary data-header-btn" id="data-sort-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="data-sort-menu" title="Sort" data-i18n-title="common.sort" aria-label="Sort" data-i18n-aria-label="common.sort">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M116.24,171.76a6,6,0,0,1,0,8.48l-32,32a6,6,0,0,1-8.48,0l-32-32a6,6,0,0,1,8.48-8.48L74,193.51V48a6,6,0,0,1,12,0V193.51l21.76-21.75A6,6,0,0,1,116.24,171.76Zm96-96-32-32a6,6,0,0,0-8.48,0l-32,32a6,6,0,0,0,8.48,8.48L170,62.49V208a6,6,0,0,0,12,0V62.49l21.76,21.75a6,6,0,0,0,8.48-8.48Z"/></g></svg>
+            </button>
+            <div class="tl-menu data-sort-menu hidden" id="data-sort-menu" role="menu" aria-label="Sort the files" data-i18n-aria-label="plugin.file-explorer.sort.menuLabel">
+              <button type="button" class="tl-menu-item" data-sort-key="name" role="menuitemradio" data-i18n="plugin.file-explorer.field.name">Name</button>
+              <button type="button" class="tl-menu-item" data-sort-key="size" role="menuitemradio" data-i18n="plugin.file-explorer.field.size">Size</button>
+              <button type="button" class="tl-menu-item" data-sort-key="modifiedAt" role="menuitemradio" data-i18n="plugin.file-explorer.field.modified">Modified</button>
+            </div>
+          </div>
+          <button type="button" class="secondary data-header-btn" id="data-select-btn" title="Select several items" data-i18n-title="plugin.file-explorer.select.button" aria-label="Select several items" data-i18n-aria-label="plugin.file-explorer.select.button" aria-pressed="false">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76ZM222,48V208a14,14,0,0,1-14,14H48a14,14,0,0,1-14-14V48A14,14,0,0,1,48,34H208A14,14,0,0,1,222,48Zm-12,0a2,2,0,0,0-2-2H48a2,2,0,0,0-2,2V208a2,2,0,0,0,2,2H208a2,2,0,0,0,2-2Z"/></g></svg>
+          </button>
+          <!-- The explorer of the machine in normal mode only: back to read only (2026-10-20). -->
+          <div class="seg-switch allkin-mode hidden" role="group" aria-label="Mode of the explorer" data-i18n-aria-label="plugin.file-explorer.mode.label">
+            <button type="button" class="seg-switch-btn" data-allkin-mode="read" aria-pressed="false" title="Look without changing anything" data-i18n-title="plugin.file-explorer.mode.read.title"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M245.48,125.57c-.34-.78-8.66-19.23-27.24-37.81C201,70.54,171.38,50,128,50S55,70.54,37.76,87.76c-18.58,18.58-26.9,37-27.24,37.81a6,6,0,0,0,0,4.88c.34.77,8.66,19.22,27.24,37.8C55,185.47,84.62,206,128,206s73-20.53,90.24-37.75c18.58-18.58,26.9-37,27.24-37.8A6,6,0,0,0,245.48,125.57ZM128,194c-31.38,0-58.78-11.42-81.45-33.93A134.77,134.77,0,0,1,22.69,128,134.56,134.56,0,0,1,46.55,95.94C69.22,73.42,96.62,62,128,62s58.78,11.42,81.45,33.94A134.56,134.56,0,0,1,233.31,128C226.94,140.21,195,194,128,194Zm0-112a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162Z"/></g></svg><span data-i18n="plugin.file-explorer.mode.read">Read only</span></button>
+            <button type="button" class="seg-switch-btn" data-allkin-mode="normal" aria-pressed="false" title="Create, rename, move and delete files" data-i18n-title="plugin.file-explorer.mode.normal.title"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M225.9,74.78,181.21,30.09a14,14,0,0,0-19.8,0L38.1,153.41a13.94,13.94,0,0,0-4.1,9.9V208a14,14,0,0,0,14,14H92.69a13.94,13.94,0,0,0,9.9-4.1L225.9,94.58a14,14,0,0,0,0-19.8ZM94.1,209.41a2,2,0,0,1-1.41.59H48a2,2,0,0,1-2-2V163.31a2,2,0,0,1,.59-1.41L136,72.48,183.51,120ZM217.41,86.1,192,111.51,144.49,64,169.9,38.58a2,2,0,0,1,2.83,0l44.68,44.69a2,2,0,0,1,0,2.83Z"/></g></svg><span data-i18n="plugin.file-explorer.mode.normal">Normal</span></button>
+          </div>
+        </div>
+      </div>
+      <!-- Le filtre n'occupe une ligne que lorsqu'on le demande (loupe). -->
+      <div class="data-toolbar hidden" id="data-toolbar">
+        <label class="data-filter">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+          <input type="search" id="data-filter-input" placeholder="Filter by name" data-i18n-placeholder="plugin.file-explorer.filter.placeholder" autocomplete="off" aria-label="Filter the files by name" data-i18n-aria-label="plugin.file-explorer.filter.label" />
+          <button type="button" class="data-filter-clear hidden" id="data-filter-clear" title="Clear the filter" data-i18n-title="plugin.file-explorer.filter.clear" aria-label="Clear the filter" data-i18n-aria-label="plugin.file-explorer.filter.clear">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg>
+          </button>
+        </label>
+      </div>
+      <!-- Barre de sélection : n'existe qu'en mode sélection. Les actions
+           groupées y sont sous la main, plutôt que cachées dans le menu ⋮. -->
+      <div class="data-select-bar hidden" id="data-select-bar">
+        <span class="data-select-count" id="data-select-count" data-i18n="plugin.file-explorer.select.none">No selection</span>
+        <button type="button" class="data-select-act" id="data-select-all-btn" data-i18n="plugin.file-explorer.select.all">All</button>
+        <span class="data-select-spacer"></span>
+        <button type="button" class="data-select-act" id="data-download-selected-btn" title="Download" data-i18n-title="common.download" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z"/></g></svg>
+          <span data-i18n="common.download">Download</span>
+        </button>
+        <button type="button" class="data-select-act" id="data-move-selected-btn" title="Copy or move" data-i18n-title="plugin.file-explorer.move.button.title" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z"/></g></svg>
+          <span data-i18n="plugin.file-explorer.move.button">Move</span>
+        </button>
+        <button type="button" class="data-select-act is-danger" id="data-delete-selected-btn" title="Delete" data-i18n-title="common.delete" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg>
+          <span data-i18n="common.delete">Delete</span>
+        </button>
+        <button type="button" class="data-select-act data-select-done" id="data-select-done-btn" data-i18n="plugin.file-explorer.select.done">Done</button>
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table" id="data-table">
+          <thead>
+            <tr>
+              <th class="data-table-select-col"></th>
+              <th data-sort-key="name"><span data-i18n="plugin.file-explorer.field.name">Name</span><span class="data-col-grip" data-col="name" aria-hidden="true"></span></th>
+              <th data-sort-key="size"><span data-i18n="plugin.file-explorer.field.size">Size</span><span class="data-col-grip" data-col="size" aria-hidden="true"></span></th>
+              <th data-sort-key="createdAt"><span data-i18n="plugin.file-explorer.column.created">Created on</span><span class="data-col-grip" data-col="createdAt" aria-hidden="true"></span></th>
+              <th data-sort-key="modifiedAt"><span data-i18n="plugin.file-explorer.column.modified">Modified on</span><span class="data-col-grip" data-col="modifiedAt" aria-hidden="true"></span></th>
+              <th class="data-table-actions-col" data-col-filler></th>
+            </tr>
+          </thead>
+          <tbody id="data-table-body"></tbody>
+        </table>
+      </div>
+      <p id="data-error" class="error hidden"></p>
+      <input type="file" id="data-upload-input" multiple hidden />
+      <!-- The page's foot (Allkin's style B, 2026-10-28): how many items the
+           folder shows at the left; at the right, the ways to add — files, a
+           folder, a file. Gone while items are selected: the bar of the
+           selection takes its place. -->
+      <div class="page-foot data-foot">
+        <span class="page-foot-meta" id="data-foot-count"></span>
+        <div class="page-foot-actions">
+          <button type="button" class="secondary data-header-btn" id="data-upload-btn" title="Upload files" data-i18n-title="plugin.file-explorer.upload.button" aria-label="Upload files" data-i18n-aria-label="plugin.file-explorer.upload.button">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="#38bdf8" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg>
+            <span data-i18n="plugin.file-explorer.upload.button">Upload files</span>
+          </button>
+          <button type="button" class="secondary data-header-btn" id="folder-new-btn" title="New folder" data-i18n-title="plugin.file-explorer.new.folder" aria-label="New folder" data-i18n-aria-label="plugin.file-explorer.new.folder">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#f5b942" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#f5b942" stroke="none"><path d="M216,74H130.49l-27.9-27.9a13.94,13.94,0,0,0-9.9-4.1H40A14,14,0,0,0,26,56V200.62A13.39,13.39,0,0,0,39.38,214H216.89A13.12,13.12,0,0,0,230,200.89V88A14,14,0,0,0,216,74ZM40,54H92.69a2,2,0,0,1,1.41.59L113.51,74H38V56A2,2,0,0,1,40,54ZM218,200.89a1.11,1.11,0,0,1-1.11,1.11H39.38A1.4,1.4,0,0,1,38,200.62V86H216a2,2,0,0,1,2,2ZM158,144a6,6,0,0,1-6,6H134v18a6,6,0,0,1-12,0V150H104a6,6,0,0,1,0-12h18V120a6,6,0,0,1,12,0v18h18A6,6,0,0,1,158,144Z"/></g></svg>
+            <span data-i18n="plugin.file-explorer.new.folder">New folder</span>
+          </button>
+          <button type="button" class="secondary data-header-btn" id="file-new-btn" title="New file" data-i18n-title="plugin.file-explorer.new.file" aria-label="New file" data-i18n-aria-label="plugin.file-explorer.new.file">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#4ade80" stroke="none"><path d="M212.24,83.76l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V88A6,6,0,0,0,212.24,83.76ZM158,46.48,193.52,82H158ZM200,218H56a2,2,0,0,1-2-2V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50V216A2,2,0,0,1,200,218Zm-42-66a6,6,0,0,1-6,6H134v18a6,6,0,0,1-12,0V158H104a6,6,0,0,1,0-12h18V128a6,6,0,0,1,12,0v18h18A6,6,0,0,1,158,152Z"/></g></svg>
+            <span data-i18n="plugin.file-explorer.new.file">New file</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <!-- Viewer: a read-only file of the machine, shown as it is in a tab of
+         its own — raw text, an image, a PDF, the entries of an archive.
+         Nothing to edit, nothing to format: a window on the disk. -->
+    <div class="viewer-view hidden" id="viewer-view">
+      <div class="viewer-head">
+        <span class="viewer-icon" id="viewer-icon"></span>
+        <div class="viewer-id">
+          <span class="viewer-name" id="viewer-name"></span>
+          <span class="viewer-meta" id="viewer-meta"></span>
+        </div>
+        <span class="explorer-readonly" data-i18n="plugin.file-explorer.explorer.readOnly">read only</span>
+        <a class="secondary data-header-btn viewer-download" id="viewer-download" href="#" download title="Download" data-i18n-title="common.download" aria-label="Download" data-i18n-aria-label="common.download">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z"/></g></svg>
+        </a>
+      </div>
+      <div class="viewer-body" id="viewer-body"></div>
+    </div>
+</template>
+
+<template data-slot="body">
+<!-- Menu contextuel de l'explorateur (clic droit, appui long, bouton ⋯ d'une
+     ligne) — voir openDataContextMenu() dans explorer.js. Les mêmes gestes
+     qu'un explorateur de bureau. Les entrées se grisent selon ce qui est visé. -->
+<div class="tab-context-menu data-ctx-menu hidden" id="data-context-menu" role="menu">
+  <div class="data-ctx-head hidden" id="data-ctx-head">
+    <span class="data-ctx-head-icon" id="data-ctx-head-icon"></span>
+    <span class="data-ctx-head-text">
+      <span class="data-ctx-head-name" id="data-ctx-head-name"></span>
+      <span class="data-ctx-head-meta" id="data-ctx-head-meta"></span>
+    </span>
+  </div>
+  <div class="chat-menu-sep data-ctx-head-sep hidden" id="data-ctx-head-sep"></div>
+
+  <button type="button" class="chat-menu-item" id="data-ctx-open" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#8b8bf5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#8b8bf5" stroke="none"><path d="M212.24,83.76l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V88A6,6,0,0,0,212.24,83.76ZM158,46.48,193.52,82H158ZM200,218H56a2,2,0,0,1-2-2V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50V216A2,2,0,0,1,200,218Z"/></g></svg>
+    <span data-i18n="common.open">Open</span>
+  </button>
+  <!-- The machine: a folder in a window of its own (2026-10-21), a new tab
+       now, or kept in the workspace. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-new-tab" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#8b8bf5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#8b8bf5" stroke="none"><path d="M216,42H72A14,14,0,0,0,58,56V74H40A14,14,0,0,0,26,88V200a14,14,0,0,0,14,14H184a14,14,0,0,0,14-14V182h18a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM40,86H184a2,2,0,0,1,2,2v18H38V88A2,2,0,0,1,40,86ZM186,200a2,2,0,0,1-2,2H40a2,2,0,0,1-2-2V118H186Zm32-32a2,2,0,0,1-2,2H198V88a14,14,0,0,0-14-14H70V56a2,2,0,0,1,2-2H216a2,2,0,0,1,2,2Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.newTab">Open in a new tab</span>
+  </button>
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-workspace" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM40,54H216a2,2,0,0,1,2,2V98H38V56A2,2,0,0,1,40,54ZM38,200V110H98v92H40A2,2,0,0,1,38,200Zm178,2H110V110H218v90A2,2,0,0,1,216,202Z"/></g></svg>
+    <span id="data-ctx-workspace-label" data-i18n="workspace.menu.add">Add to the workspace</span>
+  </button>
+  <!-- The machine, where Allkin's user may use sudo without a password: a file
+       it may not read or write opens in the text editor as root. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-edit-root" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#f59e0b" stroke="none"><path d="M122,136V96a6,6,0,0,1,12,0v40a6,6,0,0,1-12,0Zm6,26a10,10,0,1,0,10,10A10,10,0,0,0,128,162ZM222,56v56c0,51.94-25.12,83.4-46.2,100.64-22.73,18.6-45.27,24.89-46.22,25.15a6,6,0,0,1-3.16,0c-1-.26-23.49-6.55-46.22-25.15C59.12,195.4,34,163.94,34,112V56A14,14,0,0,1,48,42H208A14,14,0,0,1,222,56Zm-12,0a2,2,0,0,0-2-2H48a2,2,0,0,0-2,2v56c0,37.75,13.94,68.39,41.44,91.06A130.94,130.94,0,0,0,128,225.72a131.17,131.17,0,0,0,40.56-22.66C196.06,180.39,210,149.75,210,112Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.editAsRoot">Edit as root</span>
+  </button>
+  <!-- Shown on an image when the image editor plugin is there. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-edit-image" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#ec4899" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#ec4899" stroke="none"><path d="M225.9,74.78,181.21,30.09a14,14,0,0,0-19.8,0L38.1,153.41a13.94,13.94,0,0,0-4.1,9.9V208a14,14,0,0,0,14,14H92.69a13.94,13.94,0,0,0,9.9-4.1L225.9,94.58a14,14,0,0,0,0-19.8ZM94.1,209.41a2,2,0,0,1-1.41.59H48a2,2,0,0,1-2-2V163.31a2,2,0,0,1,.59-1.41L136,72.48,183.51,120ZM217.41,86.1,192,111.51,144.49,64,169.9,38.58a2,2,0,0,1,2.83,0l44.68,44.69a2,2,0,0,1,0,2.83Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.editImage">Edit the image</span>
+  </button>
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-run" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#4ade80" stroke="none"><path d="M231.36,116.19,87.28,28.06a14,14,0,0,0-14.18-.27A13.69,13.69,0,0,0,66,39.87V216.13a13.69,13.69,0,0,0,7.1,12.08,14,14,0,0,0,14.18-.27l144.08-88.13a13.82,13.82,0,0,0,0-23.62Zm-6.26,13.38L81,217.7a2,2,0,0,1-2.06,0,1.78,1.78,0,0,1-1-1.61V39.87a1.78,1.78,0,0,1,1-1.61A2.06,2.06,0,0,1,80,38a2,2,0,0,1,1,.31L225.1,126.43a1.82,1.82,0,0,1,0,3.14Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.run.action">Run</span>
+  </button>
+  <!-- Shortcuts (2026-10-16): the item one click away, from the sidebar and
+       the home page — a file in its editor, a folder in this tab; a script
+       may also get a shortcut that runs it. Hidden in the bin. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-shortcut" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#f59e0b" stroke="none"><path d="M237.28,97.87A14.18,14.18,0,0,0,224.76,88l-60.25-4.87-23.22-56.2a14.37,14.37,0,0,0-26.58,0L91.49,83.11,31.24,88a14.18,14.18,0,0,0-12.52,9.89A14.43,14.43,0,0,0,23,113.32L69,152.93l-14,59.25a14.4,14.4,0,0,0,5.59,15,14.1,14.1,0,0,0,15.91.6L128,196.12l51.58,31.71a14.1,14.1,0,0,0,15.91-.6,14.4,14.4,0,0,0,5.59-15l-14-59.25L233,113.32A14.43,14.43,0,0,0,237.28,97.87Zm-12.14,6.37-48.69,42a6,6,0,0,0-1.92,5.92l14.88,62.79a2.35,2.35,0,0,1-.95,2.57,2.24,2.24,0,0,1-2.6.1L131.14,184a6,6,0,0,0-6.28,0L70.14,217.61a2.24,2.24,0,0,1-2.6-.1,2.35,2.35,0,0,1-1-2.57l14.88-62.79a6,6,0,0,0-1.92-5.92l-48.69-42a2.37,2.37,0,0,1-.73-2.65,2.28,2.28,0,0,1,2.07-1.65l63.92-5.16a6,6,0,0,0,5.06-3.69l24.63-59.6a2.35,2.35,0,0,1,4.38,0l24.63,59.6a6,6,0,0,0,5.06,3.69l63.92,5.16a2.28,2.28,0,0,1,2.07,1.65A2.37,2.37,0,0,1,225.14,104.24Z"/></g></svg>
+    <span id="data-ctx-shortcut-label" data-i18n="plugin.file-explorer.ctx.shortcut.add">Add to shortcuts</span>
+  </button>
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-shortcut-run" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#f59e0b" stroke="none"><path d="M237.28,97.87A14.18,14.18,0,0,0,224.76,88l-60.25-4.87-23.22-56.2a14.37,14.37,0,0,0-26.58,0L91.49,83.11,31.24,88a14.18,14.18,0,0,0-12.52,9.89A14.43,14.43,0,0,0,23,113.32L69,152.93l-14,59.25a14.4,14.4,0,0,0,5.59,15,14.1,14.1,0,0,0,15.91.6L128,196.12l51.58,31.71a14.1,14.1,0,0,0,15.91-.6,14.4,14.4,0,0,0,5.59-15l-14-59.25L233,113.32A14.43,14.43,0,0,0,237.28,97.87Zm-12.14,6.37-48.69,42a6,6,0,0,0-1.92,5.92l14.88,62.79a2.35,2.35,0,0,1-.95,2.57,2.24,2.24,0,0,1-2.6.1L131.14,184a6,6,0,0,0-6.28,0L70.14,217.61a2.24,2.24,0,0,1-2.6-.1,2.35,2.35,0,0,1-1-2.57l14.88-62.79a6,6,0,0,0-1.92-5.92l-48.69-42a2.37,2.37,0,0,1-.73-2.65,2.28,2.28,0,0,1,2.07-1.65l63.92-5.16a6,6,0,0,0,5.06-3.69l24.63-59.6a2.35,2.35,0,0,1,4.38,0l24.63,59.6a6,6,0,0,0,5.06,3.69l63.92,5.16a2.28,2.28,0,0,1,2.07,1.65A2.37,2.37,0,0,1,225.14,104.24Z"/></g></svg>
+    <span id="data-ctx-shortcut-run-label" data-i18n="plugin.file-explorer.ctx.shortcutRun.add">Add a shortcut that runs it</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-download" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#38bdf8" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z"/></g></svg>
+    <span id="data-ctx-download-label" data-i18n="common.download">Download</span>
+  </button>
+  <!-- One item: its path on the disk (the listing's folder), in every place. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-copy-path" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.copyPath">Copy the path</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-select" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76ZM222,48V208a14,14,0,0,1-14,14H48a14,14,0,0,1-14-14V48A14,14,0,0,1,48,34H208A14,14,0,0,1,222,48Zm-12,0a2,2,0,0,0-2-2H48a2,2,0,0,0-2,2V208a2,2,0,0,0,2,2H208a2,2,0,0,0,2-2Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.select.one">Select</span>
+  </button>
+
+  <div class="chat-menu-sep"></div>
+  <button type="button" class="chat-menu-item" id="data-ctx-copy" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,34H88a6,6,0,0,0-6,6V82H40a6,6,0,0,0-6,6V216a6,6,0,0,0,6,6H168a6,6,0,0,0,6-6V174h42a6,6,0,0,0,6-6V40A6,6,0,0,0,216,34ZM162,210H46V94H162Zm48-48H174V88a6,6,0,0,0-6-6H94V46H210Z"/></g></svg>
+    <span data-i18n="common.copy">Copy</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-cut" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M159.38,112a6,6,0,0,1,1.57-8.34l67.66-46.31a6,6,0,0,1,6.78,9.91l-67.67,46.3a6,6,0,0,1-8.34-1.56ZM237,197.09a6,6,0,0,1-8.34,1.56L136,135.27,91,166.06A34,34,0,1,1,84,156a1.8,1.8,0,0,0,.19.2L125.37,128,84.23,99.84,84,100a34,34,0,1,1,7-10.1l144.38,98.8A6,6,0,0,1,237,197.09ZM75.56,91.55a22,22,0,1,0-31.12,0,21.88,21.88,0,0,0,31.12,0ZM82,180a22,22,0,1,0-6.44,15.56h0A21.88,21.88,0,0,0,82,180Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.cut">Cut</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-paste" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M200,34H162.83a45.91,45.91,0,0,0-69.66,0H56A14,14,0,0,0,42,48V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V48A14,14,0,0,0,200,34Zm-72-4a34,34,0,0,1,34,34v2H94V64A34,34,0,0,1,128,30Zm74,186a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V48a2,2,0,0,1,2-2H85.67A45.77,45.77,0,0,0,82,64v8a6,6,0,0,0,6,6h80a6,6,0,0,0,6-6V64a45.77,45.77,0,0,0-3.67-18H200a2,2,0,0,1,2,2Z"/></g></svg>
+    <span id="data-ctx-paste-label" data-i18n="plugin.file-explorer.ctx.paste">Paste</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-rename" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M225.9,74.78,181.21,30.09a14,14,0,0,0-19.8,0L38.1,153.41a13.94,13.94,0,0,0-4.1,9.9V208a14,14,0,0,0,14,14H92.69a13.94,13.94,0,0,0,9.9-4.1L225.9,94.58a14,14,0,0,0,0-19.8ZM94.1,209.41a2,2,0,0,1-1.41.59H48a2,2,0,0,1-2-2V163.31a2,2,0,0,1,.59-1.41L136,72.48,183.51,120ZM217.41,86.1,192,111.51,144.49,64,169.9,38.58a2,2,0,0,1,2.83,0l44.68,44.69a2,2,0,0,1,0,2.83Z"/></g></svg>
+    <span data-i18n="common.rename">Rename</span>
+  </button>
+
+  <div class="chat-menu-sep"></div>
+  <button type="button" class="chat-menu-item" id="data-ctx-archive" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#c084fc" stroke="none"><path d="M224,50H32A14,14,0,0,0,18,64V88a14,14,0,0,0,14,14h2v90a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V102h2a14,14,0,0,0,14-14V64A14,14,0,0,0,224,50ZM210,192a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V102H210ZM226,88a2,2,0,0,1-2,2H32a2,2,0,0,1-2-2V64a2,2,0,0,1,2-2H224a2,2,0,0,1,2,2ZM98,136a6,6,0,0,1,6-6h48a6,6,0,0,1,0,12H104A6,6,0,0,1,98,136Z"/></g></svg>
+    <span id="data-ctx-archive-label" data-i18n="plugin.file-explorer.ctx.archive">Archive</span>
+  </button>
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-extract" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#c084fc" stroke="none"><path d="M221.37,69.32l-16-32A6,6,0,0,0,200,34H56a6,6,0,0,0-5.37,3.32l-16,32A6.07,6.07,0,0,0,34,72V208a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V72A6.07,6.07,0,0,0,221.37,69.32ZM59.71,46H196.29l10,20H49.71ZM208,210H48a2,2,0,0,1-2-2V78H210V208A2,2,0,0,1,208,210Zm-43.76-78.24a6,6,0,1,1-8.48,8.48L134,118.49V184a6,6,0,0,1-12,0V118.49l-21.76,21.75a6,6,0,0,1-8.48-8.48l32-32a6,6,0,0,1,8.48,0Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.extract">Extract</span>
+  </button>
+
+  <div class="chat-menu-sep"></div>
+  <button type="button" class="chat-menu-item" id="data-ctx-new-file" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#22c55e" stroke="none"><path d="M212.24,83.76l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V88A6,6,0,0,0,212.24,83.76ZM158,46.48,193.52,82H158ZM200,218H56a2,2,0,0,1-2-2V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50V216A2,2,0,0,1,200,218Zm-42-66a6,6,0,0,1-6,6H134v18a6,6,0,0,1-12,0V158H104a6,6,0,0,1,0-12h18V128a6,6,0,0,1,12,0v18h18A6,6,0,0,1,158,152Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.new.file">New file</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-new-dir" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#f59e0b" stroke="none"><path d="M216,74H130.49l-27.9-27.9a13.94,13.94,0,0,0-9.9-4.1H40A14,14,0,0,0,26,56V200.62A13.39,13.39,0,0,0,39.38,214H216.89A13.12,13.12,0,0,0,230,200.89V88A14,14,0,0,0,216,74ZM40,54H92.69a2,2,0,0,1,1.41.59L113.51,74H38V56A2,2,0,0,1,40,54ZM218,200.89a1.11,1.11,0,0,1-1.11,1.11H39.38A1.4,1.4,0,0,1,38,200.62V86H216a2,2,0,0,1,2,2ZM158,144a6,6,0,0,1-6,6H134v18a6,6,0,0,1-12,0V150H104a6,6,0,0,1,0-12h18V120a6,6,0,0,1,12,0v18h18A6,6,0,0,1,158,144Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.new.folder">New folder</span>
+  </button>
+  <button type="button" class="chat-menu-item" id="data-ctx-upload" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#38bdf8" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.ctx.upload">Upload files…</span>
+  </button>
+
+  <div class="chat-menu-sep"></div>
+  <button type="button" class="chat-menu-item" id="data-ctx-delete" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#ef4444" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg>
+    <span id="data-ctx-delete-label" data-i18n="common.delete">Delete</span>
+  </button>
+  <!-- Dans la corbeille seulement. -->
+  <button type="button" class="chat-menu-item hidden" id="data-ctx-empty-trash" role="menuitem">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="#ef4444" stroke="none"><path d="M216,50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM82,24a6,6,0,0,1,6-6h80a6,6,0,0,1,0,12H88A6,6,0,0,1,82,24Z"/></g></svg>
+    <span data-i18n="plugin.file-explorer.bin.empty">Empty the bin</span>
+  </button>
+</div>
+<!-- Choix du format d'archive. La liste est remplie par le serveur. -->
+<template id="archive-format-template">
+  <div class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="archive-modal-title">
+      <div class="modal-head"><h2 class="modal-title" id="archive-modal-title" data-i18n="plugin.file-explorer.ctx.archive">Archive</h2><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="Close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
+      <div class="modal-body">
+      <p class="dim" id="archive-modal-target"></p>
+      <div class="archive-format-list" id="archive-format-list"></div>
+      <p id="archive-modal-error" class="error hidden"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="secondary modal-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="button" id="archive-modal-go" data-i18n="plugin.file-explorer.archive.create">Create the archive</button>
+      </div>
+    </div>
+  </div>
+</template>
+<!-- Sélecteur de dossier de destination — Copier/déplacer. Navigation propre
+     à la modale : ne touche pas au dossier affiché dans l'explorateur. -->
+<template id="data-move-dialog-template">
+  <div class="modal-backdrop">
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="data-move-title">
+      <div class="modal-head"><h2 class="modal-title" id="data-move-title" data-i18n="plugin.file-explorer.move.title">Copy / move</h2><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="Close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
+      <div class="modal-body">
+      <p class="dim" id="data-move-source-label"></p>
+      <div class="data-breadcrumb" id="data-move-breadcrumb"></div>
+      <div class="data-move-list" id="data-move-list"></div>
+      <p id="data-move-error" class="error hidden"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="secondary modal-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="button" class="secondary" id="data-move-copy-btn" data-i18n="plugin.file-explorer.move.copyHere">Copy here</button>
+        <button type="button" id="data-move-move-btn" data-i18n="plugin.file-explorer.move.moveHere">Move here</button>
+      </div>
+    </div>
+  </div>
+</template>
+<!-- Nom de fichier/dossier — Nouveau fichier, Nouveau dossier, Renommer. -->
+<template id="data-name-dialog-template">
+  <div class="modal-backdrop">
+    <form class="modal" role="dialog" aria-modal="true" aria-labelledby="data-name-dialog-title">
+      <div class="modal-head"><h2 class="modal-title" id="data-name-dialog-title"></h2><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="Close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
+      <div class="modal-body">
+      <label><span id="data-name-dialog-label"></span><input type="text" id="data-name-dialog-input" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      <p id="data-name-dialog-error" class="error hidden"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="secondary modal-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" id="data-name-dialog-submit"></button>
+      </div>
+    </form>
+  </div>
+</template>
+<template id="data-row-template">
+  <tr class="data-row">
+    <td class="data-row-select">
+      <input type="checkbox" class="data-row-checkbox" aria-label="Select" data-i18n-aria-label="plugin.file-explorer.select.one" />
+    </td>
+    <td class="data-row-name">
+      <span class="data-row-icon"></span>
+      <span class="data-row-text">
+        <span class="data-row-name-text"></span>
+        <span class="data-row-meta"></span>
+      </span>
+    </td>
+    <td class="data-row-size"></td>
+    <td class="data-row-created"></td>
+    <td class="data-row-modified"></td>
+    <td class="data-row-actions">
+      <button type="button" class="data-row-act data-row-download" title="Download" data-i18n-title="common.download" aria-label="Download" data-i18n-aria-label="common.download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z"/></g></svg>
+      </button>
+      <button type="button" class="data-row-act data-row-delete" title="Delete" data-i18n-title="common.delete" aria-label="Delete" data-i18n-aria-label="common.delete">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg>
+      </button>
+      <button type="button" class="data-row-act data-row-more" title="More actions" data-i18n-title="plugin.file-explorer.row.more" aria-label="More actions" data-i18n-aria-label="plugin.file-explorer.row.more" aria-haspopup="menu">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M138,128a10,10,0,1,1-10-10A10,10,0,0,1,138,128ZM60,118a10,10,0,1,0,10,10A10,10,0,0,0,60,118Zm136,0a10,10,0,1,0,10,10A10,10,0,0,0,196,118Z"/></g></svg>
+      </button>
+    </td>
+  </tr>
+</template>
+<!-- Running a script, in two phases: its arguments first — a field, and
+     under it the lines already used for this script —, then the output live. -->
+<template id="script-run-template">
+  <div class="modal-backdrop script-run-backdrop">
+    <div class="modal modal-wide script-run-modal" role="dialog" aria-modal="true" aria-labelledby="script-run-title">
+      <div class="modal-head">
+        <span class="script-run-icon">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M116,132.48l-72,64a6,6,0,0,1-8-9L103,128,36,68.49a6,6,0,0,1,8-9l72,64a6,6,0,0,1,0,9ZM216,186H120a6,6,0,0,0,0,12h96a6,6,0,0,0,0-12Z"/></g></svg>
+        </span>
+        <h2 class="modal-title" id="script-run-name"></h2>
+        <span class="modal-head-meta script-run-meta" id="script-run-meta"></span>
+        <span class="script-run-state" id="script-run-state"></span>
+        <button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close" title="Close" aria-label="Close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button>
+      </div>
+      <div class="modal-body">
+      <div class="script-run-phase" id="script-run-confirm">
+        <div class="option-row script-run-args-row">
+          <label class="option-label" for="script-run-args">
+            <span class="option-title" data-i18n="plugin.file-explorer.run.args.title">Arguments</span>
+            <span class="option-note" data-i18n="plugin.file-explorer.run.args.note">Separated by spaces; quotes around an argument that holds one. Nothing is expanded: no variable, no wildcard.</span>
+          </label>
+          <div class="option-action">
+            <input type="text" id="script-run-args" class="script-run-args" maxlength="2000" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-i18n-placeholder="plugin.file-explorer.run.args.placeholder" placeholder="--option value">
+          </div>
+        </div>
+        <p class="script-run-history-title" id="script-run-history-title" data-i18n="plugin.file-explorer.run.history.title">Used before</p>
+        <div class="script-run-history" id="script-run-history" role="list" aria-labelledby="script-run-history-title"></div>
+        <p class="script-run-warn dim" id="script-run-warn"></p>
+      </div>
+      <div class="script-run-phase hidden" id="script-run-live">
+        <pre class="script-run-console" id="script-run-console" role="log" aria-live="polite"></pre>
+      </div>
+      </div>
+      <div class="modal-foot script-run-actions">
+        <button type="button" class="secondary modal-cancel" id="script-run-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="button" id="script-run-go" data-i18n="plugin.file-explorer.run.action">Run</button>
+        <button type="button" class="danger hidden" id="script-run-stop" data-i18n="plugin.file-explorer.run.stop">Stop</button>
+      </div>
+    </div>
+  </div>
+</template>
+<!-- Progression d'un dépôt. Le bouton n'apparaît qu'à la fin. -->
+<template id="upload-progress-template">
+  <div class="modal-backdrop upload-modal-backdrop">
+    <div class="modal upload-modal" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
+      <!-- No cross: the window closes only once the upload is over. -->
+      <div class="modal-head"><h2 class="modal-title" id="upload-modal-title" data-i18n="plugin.file-explorer.upload.title.running">Upload in progress</h2></div>
+      <div class="modal-body">
+      <p class="dim upload-modal-target" id="upload-modal-target"></p>
+      <div class="update-progress">
+        <div class="update-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+          <span class="update-progress-fill" id="upload-progress-fill"></span>
+        </div>
+        <span class="update-progress-count dim" id="upload-progress-count"></span>
+      </div>
+      <p class="upload-modal-current dim" id="upload-modal-current"></p>
+      <div class="upload-errors hidden" id="upload-errors"></div>
+      </div>
+      <div class="modal-foot hidden" id="upload-modal-actions">
+        <button type="button" class="modal-cancel" data-i18n="common.close">Close</button>
+      </div>
+    </div>
+  </div>
+</template>
+</template>

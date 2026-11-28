@@ -1,0 +1,22 @@
+{
+  "referenceServer": {
+    "enabled": false,
+    "url": ""
+  },
+  "aiProvider": {
+    "mode": "anthropic",
+    "gatewayUrl": ""
+  },
+  "support": {
+    "docsUrl": "https://docs.allk.in",
+    "communityUrl": "https://forum.allk.in",
+    "consoleUrl": "https://allk.in",
+    "projectUrl": "https://github.com/allkindev/Allkin"
+  },
+  "systemPassword": {
+    "sync": false
+  },
+  "network": {
+    "loginServer": ""
+  }
+}

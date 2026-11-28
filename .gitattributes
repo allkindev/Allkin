@@ -1,0 +1,4 @@
+# Left out of the archive attached to a release (git archive): what only serves
+# the repository itself.
+.gitattributes export-ignore
+.github export-ignore
