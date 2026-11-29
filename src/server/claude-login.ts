@@ -23,6 +23,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { renderScreen } from "./virtual-screen.js";
@@ -50,8 +51,30 @@ export class ClaudeLoginError extends Error {
   }
 }
 
-/** The Claude Code command of this machine: where its installer puts it,
- *  else the PATH. */
+/** The Claude Code program the agent SDK ships for this platform — the one
+ *  Allkin's agents run on —, in the package of the processor and of the C
+ *  library (the SDK's own order: the machine's library first). */
+function bundledClaudeCommand(): string | null {
+  if (process.platform !== "linux" && process.platform !== "darwin") return null;
+  const base = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+  const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
+  const packages =
+    process.platform !== "linux" ? [base] : header?.glibcVersionRuntime ? [base, `${base}-musl`] : [`${base}-musl`, base];
+  const require = createRequire(import.meta.url);
+  for (const name of packages) {
+    try {
+      const path = require.resolve(`${name}/claude`);
+      if (existsSync(path)) return path;
+    } catch {
+      // Not installed for this platform: the next one.
+    }
+  }
+  return null;
+}
+
+/** The Claude Code command to sign in with: the machine's own — where its
+ *  installer puts it, else the PATH —, else the one that comes with Allkin
+ *  (since 2026-11-29: a machine without Claude Code needs nothing installed). */
 function claudeCommand(): string | null {
   for (const candidate of [join(homedir(), ".local", "bin", "claude"), "/usr/local/bin/claude", "/usr/bin/claude"]) {
     if (existsSync(candidate)) return candidate;
@@ -59,7 +82,7 @@ function claudeCommand(): string | null {
   for (const dir of (process.env.PATH ?? "").split(":")) {
     if (dir && existsSync(join(dir, "claude"))) return join(dir, "claude");
   }
-  return null;
+  return bundledClaudeCommand();
 }
 
 /** The output as text: escape sequences out, lines kept. */
