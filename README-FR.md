@@ -77,7 +77,7 @@ Documentation complète : [docs.allk.in](https://docs.allk.in).
 Une seule commande, sur une machine neuve :
 
 ```bash
-curl -fsSL https://allk.in/install.sh | sudo sh
+curl -fsSL https://allk.in/setup | sudo sh
 ```
 
 Allkin tourne sous un utilisateur dédié, `allkin`, membre du groupe sudo et autorisé à utiliser
@@ -90,7 +90,7 @@ passe de première connexion de l'interface web et démarre Allkin comme un serv
 tournant sous `allkin`. Il demande une confirmation avant de toucher à la machine (`--yes` :
 aucune) ; chaque action s'affiche sur sa propre ligne, les détails vont dans un fichier journal.
 
-Le script peut être lu avant d'être lancé : `curl -fsSL https://allk.in/install.sh -o install.sh`,
+Le script peut être lu avant d'être lancé : `curl -fsSL https://allk.in/setup -o install.sh`,
 puis `sudo sh install.sh`. `--from <dossier ou archive .tar.gz>` installe une copie locale du code
 au lieu de la télécharger. Relancer le script répare une installation (utilisateur, sudo,
 compilation, commande, service) et laisse le code tel qu'il est. Sans `systemd`, Allkin est

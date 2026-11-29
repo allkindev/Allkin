@@ -78,7 +78,7 @@ Vollständige Dokumentation: [docs.allk.in](https://docs.allk.in).
 Ein einziger Befehl, auf einer frischen Maschine:
 
 ```bash
-curl -fsSL https://allk.in/install.sh | sudo sh
+curl -fsSL https://allk.in/setup | sudo sh
 ```
 
 Allkin läuft unter einem eigenen Benutzer, `allkin`, Mitglied der sudo-Gruppe und berechtigt,
@@ -93,7 +93,7 @@ Allkin als Systemdienst unter `allkin`. Es fragt einmal nach, bevor es die Masch
 eine Protokolldatei.
 
 Das Skript lässt sich vor dem Ausführen lesen:
-`curl -fsSL https://allk.in/install.sh -o install.sh`, dann `sudo sh install.sh`.
+`curl -fsSL https://allk.in/setup -o install.sh`, dann `sudo sh install.sh`.
 `--from <Ordner oder .tar.gz-Archiv>` installiert eine lokale Kopie des Codes, statt ihn
 herunterzuladen. Ein erneuter Lauf des Skripts repariert eine Installation (Benutzer, sudo,
 Build, Befehl, Dienst) und lässt den Code, wie er ist. Ohne `systemd` ist Allkin installiert und

@@ -74,7 +74,7 @@ Full documentation: [docs.allk.in](https://docs.allk.in).
 One command, on a fresh machine:
 
 ```bash
-curl -fsSL https://allk.in/install.sh | sudo sh
+curl -fsSL https://allk.in/setup | sudo sh
 ```
 
 Allkin runs as a dedicated user, `allkin`, member of the sudo group and allowed to use sudo
@@ -86,7 +86,7 @@ sign-in password of the web interface and starts Allkin as a system service runn
 It asks for one confirmation before touching the machine (`--yes`: none); each action shows on
 a line of its own, the details go to a log file.
 
-The script can be read before it runs: `curl -fsSL https://allk.in/install.sh -o install.sh`,
+The script can be read before it runs: `curl -fsSL https://allk.in/setup -o install.sh`,
 then `sudo sh install.sh`. `--from <folder or .tar.gz archive>` installs a local copy of the code
 instead of downloading it. Running the script again repairs an installation (user, sudo, build,
 command, service) and leaves the code as it is. Without `systemd`, Allkin is installed and
