@@ -15,6 +15,7 @@ import { startMachineSync } from "../machine-sync.js";
 import { startAllowedPluginServices, stopAllPluginServices } from "./plugin-services.js";
 import { archiveLegacyUsage, backfillAccountUsage } from "../usage-store.js";
 import { provisionBundledPlugins } from "../bundled-plugins.js";
+import { neutraliseInstalledSkills } from "../skills-store.js";
 import { errorDetails, flushJournal, logEvent, openJournal } from "../journal.js";
 import { localVersion } from "./updater.js";
 import { activeProfile, listProfiles, takeAppliedSwitch } from "../profiles.js";
@@ -123,6 +124,14 @@ export async function startServer(): Promise<void> {
   // already finds the explorer and the editors, network or not (their agents,
   // if any, are set up by syncPluginAgents at the start of the HTTP server).
   provisionBundledPlugins();
+
+  // What the engine reads of the installed competences, before any agent
+  // wakes: headers reduced to a name and a description, nothing else in the
+  // folder it mounts (skills-store.ts). A skill installed before this check
+  // existed, or brought by a restored archive, is cleaned here.
+  const skillsPass = neutraliseInstalledSkills();
+  for (const id of skillsPass.cleaned) logEvent("skill.header.cleaned", { target: { kind: "skill", id }, data: { at: "start" } });
+  if (skillsPass.removed.length > 0) logEvent("skill.header.cleaned", { data: { at: "start", removed: skillsPass.removed } });
 
   await startUnixSocketServer(supervisor);
   await startHttpServer(supervisor);

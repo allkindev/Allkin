@@ -30,6 +30,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync,
 import { dirname, join, normalize, sep } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { ALLKIN_DIR } from "../config.js";
+import { RESTORE_DIR } from "../allkin-places.js";
 import { README_NAME, holdsSecrets, neverRestored, restorable } from "../backup-contents.js";
 import { isConfigGroup, offeredConfigGroups, withConfigGroups, type ConfigGroupId, type ConfigGroupOffer } from "../config-groups.js";
 import { currentLanguage, t } from "../i18n.js";
@@ -51,7 +52,7 @@ const JOURNAL_DAY = /^journal\/\d{4}-\d{2}-\d{2}\.jsonl$/;
 
 /* Hors de ~/.allkin : l'archive reçue ne doit pas finir dans la prochaine
    sauvegarde, et les fichiers mis de côté doivent survivre à la restauration. */
-export const RESTORE_DIR = join(dirname(ALLKIN_DIR), ".allkin-restauration");
+export { RESTORE_DIR };
 const UPLOAD_PATH = join(RESTORE_DIR, "archive.zip");
 
 /** The destination of an entry, guaranteed under the data folder being filled. */

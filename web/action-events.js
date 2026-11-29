@@ -59,6 +59,7 @@ const ACTION_EVENTS = {
   "terms.accepted": ["access", "seal-check", 0],
   "security.origin.refused": ["access", "browsers", 0],
   "security.preview.refused": ["access", "link-break", 0],
+  "skill.header.cleaned": ["access", "warning", 0],
   "allkinAccount.linked": ["access", "link", 0],
   "allkinAccount.unlinked": ["access", "link-simple-break", 0],
   "allkinAccount.changed": ["access", "credit-card", 0],

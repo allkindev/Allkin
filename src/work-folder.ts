@@ -32,6 +32,7 @@ import { ALLKIN_DIR } from "./config.js";
 import { agentDir } from "./agents-store.js";
 import { allkinHolds, allkinLock, systemRefusesReading } from "./allkin-files.js";
 import { PRIVATE_DIR } from "./private-dir.js";
+import { allkinPlaces } from "./allkin-places.js";
 import { fileURLToPath } from "node:url";
 
 /** The installation folder of Allkin (src/ or dist/ sits right under it): its code is never a work folder. */
@@ -76,7 +77,7 @@ function realOrSelf(path: string): string {
 
 /** The places of Allkin a work folder never reaches, links followed. */
 function reserved(): string[] {
-  return [ALLKIN_DIR, PRIVATE_DIR, PACKAGE_ROOT].map(realOrSelf);
+  return [...allkinPlaces(), PACKAGE_ROOT].map(realOrSelf);
 }
 
 /** Why an absolute path inside a work folder is out of reach — or null. */

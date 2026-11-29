@@ -41,10 +41,11 @@ import { ALLKIN_DIR, CONFIG_PATH } from "./config.js";
 import { hasCrontab, readManagedBlock, writeManagedBlock } from "./crontab-store.js";
 import { t } from "./i18n.js";
 import { PRIVATE_DIR } from "./private-dir.js";
+import { AUTO_BACKUP_DIR, PROFILES_DIR } from "./allkin-places.js";
 
-export const PROFILES_DIR = join(homedir(), ".allkin-profiles");
-/** The automatic backups of the profile in use (server/auto-backup.ts). */
-export const AUTO_BACKUP_DIR = join(homedir(), ".allkin-backups");
+// Where the profiles at rest and the automatic backups of the profile in use
+// are: named in allkin-places.ts, the list every guard reads.
+export { PROFILES_DIR, AUTO_BACKUP_DIR };
 
 const SWITCH_PATH = join(PROFILES_DIR, "switch.json");
 const PROFILE_FILE = "profile.json";

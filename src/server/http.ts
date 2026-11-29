@@ -613,6 +613,13 @@ const INLINE_SAFE_EXTENSIONS = new Set([
   ".txt", ".log", ".md", ".csv", ".json",
 ]);
 
+/** What a browser would run as a script, a module, a worker or a stylesheet. */
+const SCRIPT_EXTENSIONS = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".css", ".wasm", ".json5", ".jsonp"]);
+
+/** For a picture of a repository served on Allkin's address: opened in a tab,
+ *  it is a document without an origin that loads and runs nothing. */
+const INERT_DOCUMENT_POLICY = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+
 /**
  * Sends a file of an agent or of ~/.allkin. Those files are written by agents
  * and dropped by webhooks, and they are served on Allkin's own origin: an HTML
@@ -626,6 +633,11 @@ const INLINE_SAFE_EXTENSIONS = new Set([
  */
 function sendStoredFile(res: Response, filePath: string, forceDownload: boolean): void {
   const headers: Record<string, string> = { "X-Content-Type-Options": "nosniff" };
+  // A stored script never leaves with the type of a script: the pages' policy
+  // lets a page load scripts from Allkin's own address, and a file an agent
+  // wrote is at that address. As plain text — with nosniff above — no page
+  // can run it, and whoever reads it (the editor, a download) loses nothing.
+  if (SCRIPT_EXTENSIONS.has(extname(filePath).toLowerCase())) headers["Content-Type"] = "text/plain; charset=utf-8";
   const done = (error?: Error) => {
     if (error) storedFileFailed(res, error);
   };
@@ -3476,6 +3488,9 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       return;
     }
     res.type(README_IMAGE_TYPES[extension]);
+    // An SVG opened in a tab is a document of Allkin's origin: it comes from a
+    // repository, an agent's workshop among them, and runs nothing here.
+    res.setHeader("Content-Security-Policy", INERT_DOCUMENT_POLICY);
     // Une image d'aide ne change qu'à une mise à jour d'Allkin : une heure de
     // cache épargne une requête à chaque ouverture de l'onglet.
     res.setHeader("Cache-Control", "private, max-age=3600");
@@ -3768,6 +3783,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         return;
       }
       res.setHeader("Cache-Control", "private, max-age=3600");
+      // The picture of a model comes from a repository: shown, never run.
+      res.setHeader("Content-Security-Policy", INERT_DOCUMENT_POLICY);
       res.type(icon.type).send(icon.data);
     } catch (error) {
       sendPluginError(res, error);
@@ -7405,6 +7422,19 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
 
   const httpServer = createHttpServer(app);
   const wss = new WebSocketServer({ noServer: true });
+  /* A socket whose peer breaks the protocol — a frame that is not masked, an
+     unknown opcode, a text that is not UTF-8 — emits "error", and an "error"
+     nobody listens to is an exception nobody catches: one such frame, sent by
+     a page with a session or mangled by a proxy on the way, stopped the
+     server and every agent with it. Every socket accepted here, whichever
+     route accepts it (conversation, activity, live view of a browser), gets
+     its listener before anything else; ws closes the connection itself. */
+  const acceptUpgrade = wss.handleUpgrade.bind(wss);
+  wss.handleUpgrade = ((req, socket, head, done) =>
+    acceptUpgrade(req, socket, head, (ws, request) => {
+      ws.on("error", (error) => console.error(`[ws] connection closed on a protocol error: ${error instanceof Error ? error.message : String(error)}`));
+      done(ws, request);
+    })) as typeof wss.handleUpgrade;
 
   // Un agent peut avoir plusieurs sessions vivantes en parallèle (la
   // conversation ouverte dans le navigateur, plus tout ce que déclenchent le

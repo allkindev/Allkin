@@ -186,7 +186,9 @@ export function registerBrowserRoutes(app: Express, deps: BrowserRoutesDeps): { 
           return;
         }
         if (msg.type === "mouse" || msg.type === "wheel" || msg.type === "key" || msg.type === "text" || msg.type === "touch") {
-          void current.input(msg);
+          // A gesture on a page that is closing, or a malformed one, fails:
+          // a rejection nobody handles would stop the server.
+          current.input(msg).catch(() => {});
         }
       });
     });

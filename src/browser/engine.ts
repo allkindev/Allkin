@@ -15,9 +15,13 @@
  * at the door; the full Chromium is the same browser as a desktop Chrome,
  * which is what an agent of the user should look like, no more: nothing
  * here hides what the browser is beyond that). Its sandbox stays on: never
- * `--no-sandbox`. What it reaches is filtered on every request and
- * on the address resolved: the machine's own network stays out unless the
- * setting opens it, the forbidden sites of the Settings always.
+ * `--no-sandbox`. What it reaches is filtered twice: on every request, by
+ * its address (the route below, which also answers the agent why), and on
+ * every connection, by a proxy of Allkin's own that resolves the name and
+ * connects to the address it judged (net-filter.ts, 2026-11-29: a redirect
+ * never reached the route, and went inside). The machine's own network
+ * stays out unless the setting opens it, the forbidden sites of the Settings
+ * always.
  *
  * The agent reads the page as Playwright's aria snapshot with refs
  * (`[ref=e12]`) and acts by ref (`aria-ref=e12`). The live view gets the
@@ -54,6 +58,7 @@ import { ensureAgentDataDir } from "../agent-data.js";
 import { SHARE_DIR } from "../share.js";
 import { logEvent } from "../journal.js";
 import { preferences } from "../preferences.js";
+import { filterProxy, isPrivateAddress, type Verdict } from "./net-filter.js";
 import { computerName, openCdpChannel, type CdpChannel } from "../server/computers.js";
 import {
   BROWSER_LIMITS,
@@ -195,24 +200,6 @@ export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
 
 /* ---- The network filter ----------------------------------------------------- */
 
-const PRIVATE_V4 = [
-  [/^127\./, "loopback"],
-  [/^10\./, "private"],
-  [/^192\.168\./, "private"],
-  [/^172\.(1[6-9]|2\d|3[01])\./, "private"],
-  [/^169\.254\./, "link-local"],
-  [/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./, "tailscale"],
-  [/^0\./, "this"],
-] as const;
-
-function privateAddress(ip: string): boolean {
-  if (isIP(ip) === 4) return PRIVATE_V4.some(([re]) => re.test(ip));
-  const v6 = ip.toLowerCase();
-  if (v6 === "::1" || v6 === "::") return true;
-  if (v6.startsWith("::ffff:")) return privateAddress(v6.slice(7));
-  return /^(fe[89ab]|fc|fd)/.test(v6);
-}
-
 const resolved = new Map<string, { at: number; ips: string[] }>();
 
 /** The addresses a host name points to, cached a minute. */
@@ -237,6 +224,17 @@ function forbiddenSite(host: string): boolean {
   });
 }
 
+/** A host name as it is compared: no brackets, small letters, no final dot
+ *  (`localhost.` is localhost). */
+function plainHost(host: string): string {
+  return host.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
+}
+
+/** The names that are this machine or its networks, whatever they resolve to. */
+function localName(h: string): boolean {
+  return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".ts.net") || h.endsWith(".home.arpa");
+}
+
 /** null when the address may be fetched; the code why not otherwise.
  *  `remote`: the browser is on a PC, whose network is not this machine's —
  *  the address is judged as written (a literal address, a local suffix),
@@ -244,15 +242,33 @@ function forbiddenSite(host: string): boolean {
 async function checkAddress(url: URL, remote = false): Promise<BrowserFailureCode | null> {
   if (!["http:", "https:", "data:", "blob:", "about:"].includes(url.protocol)) return "blocked-network";
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (forbiddenSite(host)) return "forbidden-site";
+  const h = plainHost(url.hostname);
+  if (forbiddenSite(h)) return "forbidden-site";
   if (preferences().browser.localNetwork) return null;
-  const h = host.toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".ts.net") || h.endsWith(".home.arpa")) return "blocked-network";
-  if (isIP(h)) return privateAddress(h) ? "blocked-network" : null;
+  if (localName(h)) return "blocked-network";
+  if (isIP(h)) return isPrivateAddress(h) ? "blocked-network" : null;
   if (remote) return null;
   const ips = await hostAddresses(h);
-  return ips.some(privateAddress) ? "blocked-network" : null;
+  // A name that resolves to nothing is left to fail by itself in the browser.
+  return ips.some(isPrivateAddress) ? "blocked-network" : null;
+}
+
+/**
+ * The judge of the proxy (net-filter.ts): the same rules, asked for each
+ * connection the server's Chrome opens, and the address it must connect to —
+ * the one judged here, so that the name is resolved once. Every address of a
+ * name must be allowed: a name with one foot inside is refused whole.
+ */
+async function judgeConnection(host: string): Promise<Verdict> {
+  const h = plainHost(host);
+  if (forbiddenSite(h)) return { ok: false, reason: "forbidden-site" };
+  const open = preferences().browser.localNetwork;
+  if (!open && localName(h)) return { ok: false, reason: "blocked-network" };
+  if (isIP(h)) return open || !isPrivateAddress(h) ? { ok: true, address: h } : { ok: false, reason: "blocked-network" };
+  const ips = await hostAddresses(h);
+  if (ips.length === 0) return { ok: false, reason: "unresolved" };
+  if (!open && ips.some(isPrivateAddress)) return { ok: false, reason: "blocked-network" };
+  return { ok: true, address: ips[0]! };
 }
 
 /* How long the user's own gestures in the Chrome of their PC hold the hand
@@ -426,7 +442,12 @@ class AgentBrowser {
     const profile = browserProfileDir(this.agentId);
     mkdirSync(profile, { recursive: true, mode: 0o700 });
     try {
+      // Every connection of this Chrome goes through Allkin's proxy, the
+      // loopback included (Playwright adds `<-loopback>` to the bypass list,
+      // without which Chrome would reach 127.0.0.1 directly).
+      const proxy = await filterProxy(judgeConnection);
       return await chromium.launchPersistentContext(profile, {
+        proxy: { server: proxy.server, username: proxy.username, password: proxy.password },
         executablePath: browserExecutable(),
         // The full Chromium reads `--headless` as its new headless mode: the same browser as on a desktop, without a window.
         headless: true,
@@ -439,7 +460,9 @@ class AgentBrowser {
         acceptDownloads: true,
         // Nothing of the machine's services, nothing extra: the page is the agent's.
         // The headless mode switches navigator.webdriver on by itself (the Blink feature AutomationControlled): a desktop Chrome says false.
-        args: ["--disable-blink-features=AutomationControlled", "--disable-extensions", "--disable-background-networking", "--disable-default-apps", "--no-first-run", "--disable-sync", "--disable-features=TranslateUI"],
+        args: ["--disable-blink-features=AutomationControlled", "--disable-extensions", "--disable-background-networking", "--disable-default-apps", "--no-first-run", "--disable-sync", "--disable-features=TranslateUI",
+          // Nothing leaves beside the proxy: no UDP of WebRTC, no QUIC.
+          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
         serviceWorkers: "block",
       });
     } catch (error) {
@@ -783,6 +806,21 @@ class AgentBrowser {
         status = (await page.goto(parsed.toString(), opts))?.status();
       }
       await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => {});
+      // Where the navigation landed, redirects followed: a hop is not a
+      // request the route sees. The server's Chrome was stopped at the proxy;
+      // this is the wall of a PC's Chrome, and a second one here. The page is
+      // emptied before anything of it is read.
+      let landed: URL | null = null;
+      try {
+        landed = new URL(page.url());
+      } catch {
+        landed = null;
+      }
+      const landedCode = landed ? await checkAddress(landed, this.isRemote) : null;
+      if (landed && landedCode) {
+        await page.goto("about:blank").catch(() => {});
+        throw new BrowserFailure(landedCode, landedCode === "forbidden-site" ? `${landed.hostname} is on the list of forbidden sites` : `the page led to ${landed.hostname}, which is out of reach of the browser`);
+      }
       const { url, title } = await this.titled(page);
       const dialog = this.dialogOf(page);
       const snapshot = dialog ? "" : await this.snapshot(page);

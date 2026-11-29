@@ -22,7 +22,7 @@ import { isAbsolute, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { ALLKIN_DIR } from "./config.js";
+import { allkinPlaces } from "./allkin-places.js";
 
 export const READ_SYSTEM_TOOL_NAME = "mcp__allkin-read__read_system";
 
@@ -48,16 +48,32 @@ interface ProgramSpec {
 }
 
 /* `ps e` (BSD form: letters without a dash) prints the environment of every
-   process of the account — the provider key of the engine among them. A word
-   that follows an option taking a value (-C node, -u anto) is that value, not
-   a group of BSD options. */
+   process of the account — the provider key of the engine among them. And a
+   dash protects nothing: when ps cannot read its line the UNIX way (an unknown
+   letter, a user that does not exist), it reads the WHOLE line again the BSD
+   way, dashes ignored — `ps -xeww -o args -q <pid>` printed the environment
+   (procps-ng 4), and so could a value: `-u ew`. So the letter is refused
+   wherever ps could take it for that option: in every argument but a long
+   option (`--…`, read the same in both ways) and the value of an option that
+   takes one in both ways (a format, a sort key, a list of numbers). `-A`
+   selects every process, as `-e` did. */
 const PS_VALUED = ["-C", "-u", "-U", "-g", "-G", "-p", "-q", "-s", "-t", "-o", "-O", "-k", "--pid", "--ppid", "--user", "--User", "--group", "--Group", "--sid", "--tty", "--format", "--sort", "--cols", "--columns", "--width", "--lines", "--rows"];
+/** Options whose next argument is a value whichever way ps reads the line. */
+const PS_VALUE_BOTH_WAYS = ["-o", "-O", "-k", "--format", "--sort"];
 
 function checkPs(args: string[]): void {
   args.forEach((arg, index) => {
-    if (arg.startsWith("-") || PS_VALUED.includes(args[index - 1] ?? "")) return;
-    if (/^[a-zA-Z0-9]*e[a-zA-Z0-9]*$/.test(arg)) {
-      throw new Error(`Option refused for "ps": "${arg}" (it prints the environment of processes).`);
+    if (arg.startsWith("--")) return;
+    const previous = args[index - 1] ?? "";
+    if (PS_VALUE_BOTH_WAYS.includes(previous)) return;
+    // A list of numbers (process ids, sessions) has no letter to misread.
+    if (PS_VALUED.includes(previous) && /^[\d,\s]+$/.test(arg)) return;
+    if (arg.includes("e")) {
+      throw new Error(
+        `Argument refused for "ps": "${arg}". The letter "e" is the option that prints the environment of processes, ` +
+          'and ps may read it there. Use -A for every process (not -e), e.g. ["-A", "-o", "pid,user,etime,args"]; ' +
+          "to find a program by a name that holds an e, list them all and read the list."
+      );
     }
   });
 }
@@ -161,34 +177,66 @@ const ALLOWED: Record<string, ProgramSpec> = {
 };
 
 /**
- * Chemins qu'un agent en lecture seule n'a pas à consulter. ALLKIN_DIR y figure
- * en entier : il contient la clé API, mais aussi le `data/` et les
- * conversations de tous les autres agents — les lire reviendrait à sortir de
- * son propre dossier par un autre chemin.
+ * What a read-only agent has no business reading. Allkin's own places come
+ * whole (allkin-places.ts): the data folder holds the provider key, and the
+ * `data/` and the conversations of every other agent; the profiles at rest,
+ * the backups and what a restore set aside are copies of it; the private
+ * folder is the user's alone.
  */
-const DENIED_PATHS = [
-  ALLKIN_DIR,
-  resolve(homedir(), ".ssh"),
-  resolve(homedir(), ".aws"),
-  resolve(homedir(), ".gnupg"),
-  resolve(homedir(), ".config", "gcloud"),
-  resolve(homedir(), ".config", "gh"),
-  // The Claude CLI: account token, and the transcript of every agent's conversations.
-  resolve(homedir(), ".claude"),
-  resolve(homedir(), ".claude.json"),
-  // Automatic backups: a copy of ~/.allkin.
-  resolve(homedir(), ".allkin-backups"),
-  resolve(homedir(), ".netrc"),
-  resolve(homedir(), ".git-credentials"),
-  resolve(homedir(), ".npmrc"),
-  resolve(homedir(), ".docker"),
-  resolve(homedir(), ".kube"),
-  "/etc/shadow",
-  "/etc/gshadow",
-  "/etc/sudoers",
-  "/etc/sudoers.d",
-  "/root",
-];
+function deniedPaths(): string[] {
+  const home = homedir();
+  return [
+    ...allkinPlaces(),
+    resolve(home, ".ssh"),
+    resolve(home, ".aws"),
+    resolve(home, ".gnupg"),
+    resolve(home, ".config", "gcloud"),
+    resolve(home, ".config", "gh"),
+    // The Claude CLI: account token, and the transcript of every agent's conversations.
+    resolve(home, ".claude"),
+    resolve(home, ".netrc"),
+    resolve(home, ".git-credentials"),
+    resolve(home, ".pgpass"),
+    resolve(home, ".npmrc"),
+    resolve(home, ".docker"),
+    resolve(home, ".kube"),
+    // What was typed in a shell or a database client: passwords among it.
+    resolve(home, ".bash_history"),
+    resolve(home, ".zsh_history"),
+    resolve(home, ".psql_history"),
+    resolve(home, ".mysql_history"),
+    "/etc/shadow",
+    "/etc/gshadow",
+    "/etc/sudoers",
+    "/etc/sudoers.d",
+    "/root",
+  ];
+}
+
+/** A place as written and as the disk names it (a home behind a link): a
+ *  path is compared once resolved, so the list must be too. */
+function bothForms(place: string): string[] {
+  try {
+    const real = realpathSync(place);
+    return real === place ? [place] : [place, real];
+  } catch {
+    return [place];
+  }
+}
+
+const under = (path: string, place: string): boolean => path === place || path.startsWith(place.endsWith(sep) ? place : place + sep);
+
+/** The Claude CLI's settings and the copies it keeps of them (`.claude.json`,
+ *  `.claude.json.backup…`): the account's token is in each. */
+function claudeSettingsFile(path: string): boolean {
+  return bothForms(homedir()).some((home) => path.startsWith(resolve(home, ".claude.json")));
+}
+
+/** Programs whose words are never files: units, packages, users, objects. */
+const NO_FILE_OPERANDS = new Set(["ps", "ip", "ss", "systemctl", "journalctl", "hostnamectl", "dpkg", "rpm", "id", "groups", "which", "whoami", "uname", "uptime", "free", "lscpu", "date"]);
+
+/** The tests of find whose value is a file it reads the dates or the identity of. */
+const FIND_FILE_TESTS = new Set(["-newer", "-anewer", "-cnewer", "-samefile"]);
 
 /** Ressemble à un chemin ? Une option (-l) et un motif grep n'en sont pas. */
 function looksLikePath(arg: string): boolean {
@@ -208,8 +256,8 @@ function gluedPath(arg: string): string | null {
   return value && looksLikePath(value) ? value : null;
 }
 
-/** The environment and command line of processes, where their secrets are. */
-const DENIED_PROC = /^\/proc\/.+\/environ$/;
+/** The environment and the memory of processes, where their secrets are. */
+const DENIED_PROC = /^\/proc\/.+\/(environ|mem)$/;
 
 function expandHome(arg: string): string {
   if (arg === "~") return homedir();
@@ -222,36 +270,104 @@ function expandHome(arg: string): string {
  * résolu (et déréférencé s'il existe) avant comparaison : un lien symbolique
  * posé vers ~/.allkin ne doit pas suffire à contourner la liste.
  */
-function checkPath(arg: string, cwd: string): void {
+function resolvePath(arg: string, cwd: string): string {
   const expanded = expandHome(arg);
-  let target = isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
+  const target = isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
   try {
-    target = realpathSync(target);
+    return realpathSync(target);
   } catch {
     // Chemin inexistant : la forme résolue suffit pour juger.
+    return target;
   }
+}
+
+function checkPath(arg: string, cwd: string): void {
+  const target = resolvePath(arg, cwd);
 
   if (DENIED_PROC.test(target)) {
-    throw new Error(`Access refused to "${arg}": the environment of a process is out of reach of agents.`);
+    throw new Error(`Access refused to "${arg}": the environment and the memory of a process are out of reach of agents.`);
   }
 
-  for (const denied of DENIED_PATHS) {
-    if (target === denied || target.startsWith(denied.endsWith(sep) ? denied : denied + sep)) {
+  if (claudeSettingsFile(target) || deniedPaths().some((denied) => bothForms(denied).some((place) => under(target, place)))) {
+    throw new Error(
+      `Accès refusé à "${arg}" : ce chemin est hors de portée des agents (secrets d'Allkin, données des ` +
+        "autres agents, ou fichiers système sensibles)."
+    );
+  }
+}
+
+/* A program that goes down a tree lists what is under its starting point: from
+   the home it would name every file of ~/.allkin, of the private folder, of
+   ~/.ssh — their names, sizes and dates, never asked for one by one. So a
+   starting point that holds a place out of reach is refused to such a
+   program: `find` always, `ls` when it recurses, `du` unless it only sums up
+   or stops at the first level. */
+function walksTree(program: string, args: string[]): boolean {
+  if (program === "find") return true;
+  if (program === "ls") return args.some((arg) => arg === "--recursive" || /^-[^-]*R/.test(arg));
+  if (program === "du") {
+    const sums = args.some((arg) => arg === "--summarize" || /^-[^-]*s/.test(arg));
+    const depth = args.map((arg, index) => {
+      const glued = /^(?:-d|--max-depth=)(\d+)$/.exec(arg);
+      if (glued) return Number(glued[1]);
+      return (arg === "-d" || arg === "--max-depth") && /^\d+$/.test(args[index + 1] ?? "") ? Number(args[index + 1]) : null;
+    }).find((value) => value !== null);
+    return !sums && !(depth !== undefined && depth !== null && depth <= 1);
+  }
+  return false;
+}
+
+/** The folders a walk starts from: the operands (for find, those before its
+ *  first test), the current folder when there is none. */
+function startingPoints(program: string, args: string[], spec: ProgramSpec): string[] {
+  const points: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (arg === "--") continue;
+    if (arg.startsWith("-") && arg.length > 1) {
+      if (program === "find" && !/^-[HLP]$/.test(arg)) break;
+      continue;
+    }
+    if (program === "find" && (arg === "(" || arg === "!")) break;
+    if ((spec.valued ?? []).includes(args[index - 1] ?? "")) continue;
+    points.push(arg);
+  }
+  return points.length > 0 ? points : ["."];
+}
+
+function checkWalk(program: string, args: string[], spec: ProgramSpec, cwd: string): void {
+  if (!walksTree(program, args)) return;
+  for (const point of startingPoints(program, args, spec)) {
+    const start = resolvePath(point, cwd);
+    // The files of /etc are known by their names to everyone: only what is
+    // read in them is kept, and going down /etc stays allowed.
+    const holds = deniedPaths()
+      .filter((denied) => !denied.startsWith("/etc/"))
+      .some((denied) => bothForms(denied).some((place) => place !== start && under(place, start)));
+    if (holds) {
       throw new Error(
-        `Accès refusé à "${arg}" : ce chemin est hors de portée des agents (secrets d'Allkin, données des ` +
-          "autres agents, ou fichiers système sensibles)."
+        `"${program}" refused from "${point}": going down from there would list places out of reach of agents ` +
+          "(Allkin's own folders, the private folder, keys). Start from a more precise folder" +
+          (program === "du" ? ', or ask for the total only (["-sh", …])' : program === "ls" ? ", or list without -R" : "") +
+          "."
       );
     }
   }
 }
 
-function validate(program: string, args: string[], cwd: string): void {
+/** Throws, with the reason, when a call is refused. Exported for the checks run on it. */
+export function validateReadCall(program: string, args: string[], cwd: string): void {
   const spec = ALLOWED[program];
   if (!spec) {
     throw new Error(`Program not allowed: "${program}". Programs available for reading: ${Object.keys(ALLOWED).join(", ")}.`);
   }
 
+  // grep's first operand is its pattern, unless -e or -f gave one.
+  const patternGiven = args.some((arg) => arg === "-e" || arg === "-f" || /^--(regexp|file)(=|$)/.test(arg));
+  const patternIndex = program === "grep" && !patternGiven ? args.findIndex((arg, index) => !(arg.startsWith("-") && arg.length > 1) && !(spec.valued ?? []).includes(args[index - 1] ?? "")) : -1;
+
   let operandsOnly = false; // after "--", nothing is an option any more
+  let findTests = false; // find: its starting points are read, its tests have begun
   args.forEach((arg, index) => {
     if (/[\n\r\0]/.test(arg)) throw new Error("An argument holds a forbidden control character.");
     const isValue = !operandsOnly && (spec.valued ?? []).includes(args[index - 1] ?? "");
@@ -266,12 +382,24 @@ function validate(program: string, args: string[], cwd: string): void {
         );
       }
     }
-    if (looksLikePath(arg)) checkPath(arg, cwd);
+    // An operand names a file even when it does not look like a path: from
+    // the home, `ls private` is the private folder. Options and their values
+    // aside, every word is judged where it would land — but what is never a
+    // file: grep's pattern, and the words of the programs that take none.
+    const operand = operandsOnly || !arg.startsWith("-") || arg.length === 1;
+    if (program === "find" && !operandsOnly && arg.startsWith("-") && arg.length > 1 && !/^-[HLP]$/.test(arg)) findTests = true;
+    // find: once its tests begin, a word is the value of a test — a file only
+    // after the tests that compare with one.
+    const findFile = program === "find" && FIND_FILE_TESTS.has(args[index - 1] ?? "");
+    const word =
+      operand && !isValue && !NO_FILE_OPERANDS.has(program) && !(program === "grep" && index === patternIndex) && (program !== "find" || !findTests || findFile);
+    if (looksLikePath(arg) || word) checkPath(arg, cwd);
     const glued = gluedPath(arg);
     if (glued) checkPath(glued, cwd);
   });
 
   spec.check?.(args);
+  checkWalk(program, args, spec, cwd);
 
   if (spec.subcommands && !spec.subcommands.includes(args[0] ?? "")) {
     throw new Error(`"${program}" is only allowed with: ${spec.subcommands.join(", ")}. Received: "${args[0] ?? "(nothing)"}".`);
@@ -350,7 +478,7 @@ export function createReadSystemTool() {
       const cwd = homedir();
 
       try {
-        validate(input.program, args, cwd);
+        validateReadCall(input.program, args, cwd);
       } catch (error) {
         return {
           content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }],

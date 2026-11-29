@@ -230,6 +230,11 @@ export const JOURNAL_EVENTS = {
 
   /* A script of a competence run in its closed frame (skill-script-tool.ts, 2026-11-01). */
   "skill.script.run": { cat: "tools", level: "info" },
+  /* The header of a competence's SKILL.md held more than a name and a
+     description — commands the engine would have run (`hooks`), tools,
+     a model — and was reduced to those two (skills-store.ts): `at` install
+     or start; `removed` what was taken out of the folder the engine mounts. */
+  "skill.header.cleaned": { cat: "security", level: "warning" },
   /* The workshop's routes (2026-11-03 to 2026-11-14, gone with the Forge): the
      projects of a local repository, the target the project by its kind
      (plugin, service, skill). Nothing writes these any more; the lines of

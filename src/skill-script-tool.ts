@@ -12,10 +12,15 @@
  *   - Node's permission model confines it: it reads the skill's folder and the
  *     agent's folder, writes the agent's folder, spawns nothing
  *     (`--permission`, no `--allow-child-process`);
- *   - no network: the run is wrapped in `unshare -rn` when the machine allows
- *     user namespaces (checked once); otherwise the model is told so in the
- *     tool's description, and the permission model still forbids a child
- *     process (no curl);
+ *   - no network, and no socket of the machine: the run is wrapped in
+ *     `unshare -rnm` when the machine allows user namespaces (checked once) —
+ *     a network of its own, and a view of the disk where /run and /tmp are
+ *     empty and Allkin's control socket is a dead file. Node's permission
+ *     model knows nothing of sockets: without that view a script reached
+ *     Allkin's socket (which answers whoever can open it) and the session bus
+ *     of the account, either one a way to run anything. Where the machine
+ *     refuses user namespaces the model is told the frame is not closed, and
+ *     the permission model still forbids a child process (no curl);
  *   - an empty environment, sixty seconds, a bounded output.
  *
  * Approved like a command of the machine: a card before the run — unless the
@@ -35,6 +40,7 @@ import { appendHistoryEvent, type RiskLevel } from "./history.js";
 import { createCommandMatcher } from "./command-whitelist.js";
 import { preferences } from "./preferences.js";
 import { logEvent } from "./journal.js";
+import { SOCKET_PATH } from "./config.js";
 import { loadSkill, SKILLS_PLUGIN_ROOT } from "./skills-store.js";
 import type { CommandExecutedRecord } from "./run-command-tool.js";
 
@@ -94,11 +100,30 @@ export function listSkillScripts(skillId: string): string[] {
 
 let unshareAvailable: boolean | null = null;
 
-/** Can this machine cut a process from the network without root (`unshare -rn`)? Checked once. */
+/* What the frame runs before the script, as the root of its own user
+   namespace: an empty folder over each place where the machine keeps its
+   sockets, a dead file over Allkin's own, then the program. Its arguments are
+   positional — the socket, the folders to empty, "--", the program and its
+   arguments — so nothing of a call is ever read as shell. */
+const FRAME_SCRIPT =
+  'sock="$1"; shift; ' +
+  'while [ "$1" != "--" ]; do mount -t tmpfs tmpfs "$1" || exit 97; shift; done; shift; ' +
+  'if [ -S "$sock" ]; then mount --bind /dev/null "$sock" || exit 98; fi; ' +
+  'exec "$@"';
+
+/** Where the sockets of a machine live: session bus, service managers, agents of keys. */
+const SOCKET_FOLDERS = ["/run", "/tmp"];
+
+/** The folders the frame empties: those that hold none of what the script needs. */
+function hiddenFolders(needed: string[]): string[] {
+  return SOCKET_FOLDERS.filter((folder) => !needed.some((path) => path === folder || path.startsWith(folder + sep)));
+}
+
+/** Can this machine close the frame without root (`unshare -rnm`, and a mount in it)? Checked once. */
 export function canUnshareNetwork(): boolean {
   if (unshareAvailable === null) {
     try {
-      execFileSync("unshare", ["-rn", "true"], { stdio: "ignore", timeout: 5_000 });
+      execFileSync("unshare", ["-rnm", "--", "/bin/sh", "-c", FRAME_SCRIPT, "sh", "", "/run", "--", "true"], { stdio: "ignore", timeout: 5_000 });
       unshareAvailable = true;
     } catch {
       unshareAvailable = false;
@@ -134,6 +159,20 @@ interface RunSkillScriptInput {
   explanation?: unknown;
 }
 
+/**
+ * A call as both the card and the run read it — the same function for the
+ * two, so that what is approved is what runs. Read each on its own side
+ * (the run trimmed the names, the card did not), a name followed by a space
+ * was unknown to the card, which let it through, and known to the run.
+ */
+function readScriptCall(raw: RunSkillScriptInput): { skillId: string; script: string; args: string[] } {
+  return {
+    skillId: typeof raw.skill === "string" ? raw.skill.trim() : "",
+    script: typeof raw.script === "string" ? raw.script.trim() : "",
+    args: Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === "string") : [],
+  };
+}
+
 function deny(reason: string) {
   return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } };
 }
@@ -165,9 +204,7 @@ export function createValidateSkillScriptHook(
     const pre = input as PreToolUseHookInput;
     if (pre.tool_name !== RUN_SKILL_SCRIPT_TOOL_NAME) return {};
     const raw = (pre.tool_input ?? {}) as RunSkillScriptInput;
-    const skillId = typeof raw.skill === "string" ? raw.skill : "";
-    const script = typeof raw.script === "string" ? raw.script : "";
-    const args = Array.isArray(raw.args) ? raw.args.filter((a): a is string => typeof a === "string") : [];
+    const { skillId, script, args } = readScriptCall(raw);
     const explanation = typeof raw.explanation === "string" ? raw.explanation : "";
     // Unknown skill or script: the tool says so in its own words, no card.
     if (!skillIds().includes(skillId) || !skillScriptsDir(skillId) || !SCRIPT_NAME.test(script)) return {};
@@ -245,7 +282,10 @@ export function runSkillScript(skillDir: string, scriptPath: string, args: strin
     scriptPath,
     ...args,
   ];
-  const [file, fileArgs] = canUnshareNetwork() ? ["unshare", ["-rn", "--", process.execPath, ...nodeArgs]] : [process.execPath, nodeArgs];
+  const hidden = hiddenFolders([skillDir, dataDir, process.execPath]);
+  const [file, fileArgs] = canUnshareNetwork()
+    ? ["unshare", ["-rnm", "--", "/bin/sh", "-c", FRAME_SCRIPT, "sh", SOCKET_PATH, ...hidden, "--", process.execPath, ...nodeArgs]]
+    : [process.execPath, nodeArgs];
   return new Promise((resolvePromise) => {
     execFile(
       file,
@@ -296,7 +336,7 @@ export function createSkillScriptMcpServer(options: SkillScriptRunnerOptions) {
 
   const networkNote = canUnshareNetwork()
     ? "The script has no network access."
-    : "This machine cannot cut the script from the network; the script still cannot start another program.";
+    : "This machine cannot close the script's frame (no user namespaces): it keeps the network; it still cannot start another program.";
 
   const run = tool(
     "run_skill_script",
@@ -312,9 +352,7 @@ export function createSkillScriptMcpServer(options: SkillScriptRunnerOptions) {
       explanation: z.string().describe("Plain-language explanation of what the run does, for the user's card"),
     },
     async (input) => {
-      const skillId = input.skill.trim();
-      const script = input.script.trim();
-      const args = input.args ?? [];
+      const { skillId, script, args } = readScriptCall(input);
       const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
 
       if (!options.skillIds().includes(skillId)) {

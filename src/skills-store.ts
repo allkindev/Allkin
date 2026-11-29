@@ -29,8 +29,18 @@
  * A skill grants nothing. The `allowed-tools` field of the standard is read
  * and ignored: what an agent may do is decided by its rights, never by a text
  * it was handed.
+ *
+ * THE ENGINE READS SKILL.md TOO, and it honours more of the header than Allkin
+ * does: `hooks` (commands run on the machine around tool calls), `shell`,
+ * `allowed-tools`, `model`, `context`, `agent`. So the header of an installed
+ * skill is reduced to its `name` and its `description` before the engine can
+ * read it — when the skill is put in place, and again at every start of the
+ * server (plainSkillText, neutraliseSkillFolder, neutraliseInstalledSkills).
+ * The folder the engine mounts holds nothing but Allkin's manifest and the
+ * skills: a plugin's own `hooks/`, `commands/`, `agents/` or `.mcp.json`
+ * found at its root are moved to the bin.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SKILLS_DIR, ensureAllkinDir } from "./config.js";
 import { parseCatalogueFiles, type CatalogueFile } from "./catalogue-files.js";
@@ -143,6 +153,114 @@ export function ensureSkillsDirs(): void {
   const manifestPath = join(metaDir, "plugin.json");
   const wanted = JSON.stringify({ name: SKILLS_PLUGIN_NAME, description: "Skills installed in Allkin", version: "1.0.0" }, null, 2) + "\n";
   if (!existsSync(manifestPath) || readFileSync(manifestPath, "utf-8") !== wanted) writeFileSync(manifestPath, wanted, { mode: 0o600 });
+}
+
+/* ---------------------------------------------------------------------------
+   What the engine may read of a skill
+   ------------------------------------------------------------------------- */
+
+/**
+ * The text of a SKILL.md with its header reduced to `name` and `description`,
+ * each kept as its author wrote the line; the procedure under the header is
+ * untouched. Every other key goes — `hooks` first, which the engine would run
+ * as commands of the machine. Returns the text as it came when there is
+ * nothing to remove, and undefined when the file has no header to read (the
+ * skill is then refused where it is loaded, parseSkillHeader).
+ */
+export function plainSkillText(text: string): string | undefined {
+  const lines = text.split(/\r?\n/);
+  if (lines[0]?.trim() !== "---") return undefined;
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (end < 0) return undefined;
+  const kept: Record<"name" | "description", string | undefined> = { name: undefined, description: undefined };
+  for (const line of lines.slice(1, end)) {
+    const match = /^(name|description):\s*(.*)$/.exec(line);
+    // The last one wins, as in parseSkillHeader.
+    if (match) kept[match[1] as "name" | "description"] = `${match[1]}: ${match[2]!.trim()}`;
+  }
+  const header = ["---", ...(kept.name ? [kept.name] : []), ...(kept.description ? [kept.description] : []), "---"];
+  const plain = [...header, ...lines.slice(end + 1)].join("\n");
+  return plain === text ? text : plain;
+}
+
+/**
+ * Makes the SKILL.md of a skill's folder safe for the engine: a plain file
+ * (never a link, which its target's owner could rewrite afterwards) whose
+ * header is the plain one. True when the file had to be changed.
+ */
+export function neutraliseSkillFolder(dir: string): boolean {
+  const path = join(dir, SKILL_FILE);
+  let link = false;
+  try {
+    link = lstatSync(path).isSymbolicLink();
+  } catch {
+    return false; // no SKILL.md: the skill does not load
+  }
+  let text: string;
+  try {
+    text = readFileSync(path, "utf-8");
+  } catch {
+    return false;
+  }
+  const plain = plainSkillText(text);
+  if (plain === undefined || (plain === text && !link)) return false;
+  // Written beside, then moved into place: a session that starts meanwhile
+  // reads the old file or the new one, never a half of it.
+  const beside = `${path}.${process.pid}.plain`;
+  writeFileSync(beside, plain, { mode: 0o600 });
+  if (link) rmSync(path, { force: true });
+  renameSync(beside, path);
+  return true;
+}
+
+/** What the engine's plugin folder may hold at its root. */
+const PLUGIN_ROOT_ENTRIES = new Set([".claude-plugin", "skills", ".trash"]);
+
+/**
+ * The pass of every start of the server, and of every installation: the
+ * skills in place get their plain header, and whatever sits at the root of
+ * the plugin folder beside Allkin's manifest and the skills — a restored
+ * archive can bring `hooks/hooks.json` there, which the engine would load —
+ * goes to the bin. Returns what was changed, for the journal.
+ */
+export function neutraliseInstalledSkills(): { cleaned: string[]; removed: string[] } {
+  const cleaned: string[] = [];
+  const removed: string[] = [];
+  if (!existsSync(SKILLS_DIR)) return { cleaned, removed };
+  for (const name of readdirSync(SKILLS_DIR)) {
+    if (PLUGIN_ROOT_ENTRIES.has(name)) continue;
+    try {
+      const bin = join(skillsTrashDir(), `.foreign-${new Date().toISOString().replace(/[:.]/g, "-")}`);
+      mkdirSync(bin, { recursive: true, mode: 0o700 });
+      renameSync(join(SKILLS_DIR, name), join(bin, name));
+      removed.push(name);
+    } catch (error) {
+      console.error(`[skills] ${name} could not be moved out of the plugin folder: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  // Allkin's manifest is the only file of its folder.
+  const metaDir = join(SKILLS_DIR, ".claude-plugin");
+  if (existsSync(metaDir)) {
+    for (const name of readdirSync(metaDir)) {
+      if (name === "plugin.json") continue;
+      try {
+        rmSync(join(metaDir, name), { recursive: true, force: true });
+        removed.push(`.claude-plugin/${name}`);
+      } catch {
+        // Left where it is: said at the next start.
+      }
+    }
+  }
+  if (existsSync(SKILLS_FOLDER)) {
+    for (const id of readdirSync(SKILLS_FOLDER)) {
+      try {
+        if (neutraliseSkillFolder(join(SKILLS_FOLDER, id))) cleaned.push(id);
+      } catch (error) {
+        console.error(`[skills] ${id}: header not cleaned: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+  return { cleaned, removed };
 }
 
 /* ---------------------------------------------------------------------------

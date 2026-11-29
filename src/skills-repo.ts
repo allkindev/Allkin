@@ -16,10 +16,11 @@
  *   skills/<id>/SKILL.md, skill.json, README*.md, …
  */
 import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CACHE_DIR } from "./config.js";
 import { listFolderFiles, MAX_FILE_BYTES } from "./catalogue-files.js";
+import { logEvent } from "./journal.js";
 import { currentLanguage, t } from "./i18n.js";
 import { ALLKIN_VALIDATION, fetchBytes, fetchPluginCatalogue, pluginsRepoUrl, type CatalogueReadOptions, type PluginCatalogue } from "./plugins-repo.js";
 import { compareVersions } from "./plugins-store.js";
@@ -28,6 +29,7 @@ import {
   ensureSkillsDirs,
   isValidSkillId,
   loadSkill,
+  neutraliseSkillFolder,
   readSkillFolder,
   SKILL_MANIFEST_FILE,
   skillDir,
@@ -189,6 +191,12 @@ function stagingDir(id: string): string {
 
 /** Moves the staged folder into place, the previous version into the bin. */
 function putInPlace(id: string, staging: string): { previousVersion?: string; version: string } {
+  // Before anything reads it — the engine above all: the header of SKILL.md
+  // reduced to its name and its description (skills-store.ts).
+  if (neutraliseSkillFolder(staging)) {
+    console.warn(`[skills] ${id}: header of SKILL.md reduced to its name and description`);
+    logEvent("skill.header.cleaned", { target: { kind: "skill", id }, data: { at: "install" } });
+  }
   const { manifest } = readSkillFolder(staging, id);
   const previous = loadSkill(id);
   if (previous) {
@@ -245,7 +253,9 @@ export function installSkillFromDirectory(id: string, sourceDir: string): { prev
   const staging = stagingDir(id);
   try {
     mkdirSync(dirname(staging), { recursive: true, mode: 0o700 });
-    cpSync(sourceDir, staging, { recursive: true });
+    // A link is never copied: its target would stay in the hands of whoever
+    // owns the source folder, an agent's workshop among them.
+    cpSync(sourceDir, staging, { recursive: true, filter: (source) => !lstatSync(source).isSymbolicLink() });
     rmSync(join(staging, VALIDATION_FILE), { force: true }); // a local folder validates nothing
     if (!existsSync(join(staging, "README.md"))) throw new SkillError(t("stores.pluginsRepo.readmeMissing"));
     if (!existsSync(join(staging, SKILL_MANIFEST_FILE))) throw new SkillError(t("stores.skills.fileMissing", { file: SKILL_MANIFEST_FILE }));

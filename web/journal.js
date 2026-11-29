@@ -309,6 +309,15 @@ const JOURNAL_TYPES = {
   "security.preview.refused": {
     tone: "warn",
   },
+  // A competence whose SKILL.md held more than a name and a description:
+  // which one, and what was taken out of the folder the engine reads.
+  "skill.header.cleaned": {
+    tone: "warn",
+    detail: (e) => [
+      ...(e.target?.id ? [{ code: String(e.target.id) }] : []),
+      ...(Array.isArray(e.data?.removed) ? e.data.removed.map((name) => ({ code: String(name) })) : []),
+    ],
+  },
 
   /* What an agent may do. */
   "agent.rights.changed": {
