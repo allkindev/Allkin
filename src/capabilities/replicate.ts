@@ -2,7 +2,7 @@
  * Replicate: video generation. A prediction is started on a model by name
  * (POST /models/<owner>/<name>/predictions), polled until it succeeds, and
  * its output — the address of a file — is fetched. Base path /v1, a bearer
- * token (the service `replicate` of allkin-services).
+ * token (the service `replicate` of the Allkin Hub).
  *
  * The polling is done here, not by the agent: a video takes minutes, and the
  * tool only returns once the file is in `data/`.

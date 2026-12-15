@@ -1,6 +1,6 @@
 /**
  * ElevenLabs: text to speech, POST /v1/text-to-speech/<voice>, MP3 bytes
- * back. The key goes in xi-api-key (the service `elevenlabs` of allkin-services).
+ * back. The key goes in xi-api-key (the service `elevenlabs` of the Allkin Hub).
  */
 import { prepareRequest, type ServiceConnection } from "../services-store.js";
 import { providerError, sniffMediaExt, type MediaBytes, type TtsProvider, type TtsRequest } from "./types.js";

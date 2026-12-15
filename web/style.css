@@ -3760,6 +3760,18 @@ button.home-fact:hover { background: color-mix(in srgb, var(--accent) 12%, trans
 .scope-checkbox-list { display: flex; flex-direction: column; gap: var(--sp-1); }
 .scope-checkbox-list .checkbox-label { font-size: var(--text-sm); }
 
+/* The products of an account (Gmail, Calendar… of a Google account): one
+   block each — its tile and its name, then the permissions to ask — filling
+   columns as the page allows. */
+.service-product-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.service-product { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.service-product-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.service-product-head .service-tile { flex: none; width: var(--tile-size); height: var(--tile-size); min-width: 0; border-radius: 6px; }
+.service-product-head .service-tile > svg { width: 64%; height: 64%; }
+.service-product-head span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-product .checkbox-label { display: flex; flex-direction: row; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); font-weight: 400; letter-spacing: normal; text-transform: none; color: var(--text-dim); }
+.service-product .checkbox-label:has(input:checked) { color: var(--text); }
+
 
 /* A machine over SSH (services/ssh): the private key's field over its
    button, the host's key as a fingerprint, red while it is one the user has
@@ -6810,9 +6822,9 @@ button.header-windows.active { background: var(--accent-soft); color: var(--acce
    and the split pane keep their place: the windows' tabs stay exactly where
    they are with the bar folded (no margin of their own: asked on 2026-10-13,
    the gap after the logo's separator changed with the bar). */
-#app-screen.sidebar-autohide .chat > :not(.chat-header):not(.emergency-banner):not(.split-pane):not(.chat-input-bar) { margin-left: var(--rail-w); }
+#app-screen.sidebar-autohide .chat > :not(.chat-header):not(.emergency-banner):not(.connection-banner):not(.split-pane):not(.chat-input-bar) { margin-left: var(--rail-w); }
 #app-screen.sidebar-autohide .chat > .chat-input-bar { left: var(--rail-w); }
-#app-screen.sidebar-docked .chat > :not(.chat-header):not(.emergency-banner):not(.split-pane):not(.chat-input-bar) { margin-left: var(--side-w); }
+#app-screen.sidebar-docked .chat > :not(.chat-header):not(.emergency-banner):not(.connection-banner):not(.split-pane):not(.chat-input-bar) { margin-left: var(--side-w); }
 #app-screen.sidebar-docked .chat > .chat-input-bar { left: var(--side-w); }
 
 @keyframes sidebar-slide-in {
@@ -8488,44 +8500,135 @@ button.ws-row-act.is-danger:hover { background: color-mix(in srgb, #e5484d 14%, 
 .msg-image-card.is-missing .msg-image-act:last-child,
 .msg-image-card.is-missing .msg-image-act:first-child { display: none; }
 
+/* ---- The image viewer (2026-12-07, web/chat-images.js) ----------------------
+   An image of a conversation in large, over everything: a dark ground in both
+   themes — an image is judged on a ground that does not change with the
+   theme —, the image placed by the script (a transform: its zoom and its
+   place), the cross at the top right, and at the foot the caption over the
+   bar of the zoom. The colours of the viewer are its own tokens, set once
+   here. The menus of the image open over it. */
 .image-lightbox {
+  --lb-ground: rgba(6, 9, 12, 0.95);
+  --lb-ctl: rgba(24, 30, 40, 0.86);
+  --lb-ctl-hover: rgba(255, 255, 255, 0.16);
+  --lb-line: rgba(255, 255, 255, 0.14);
+  --lb-text: #f1f5f9;
+  --lb-dim: #cbd5e1;
   position: fixed;
   inset: 0;
   z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-3);
-  padding: calc(var(--safe-top, 0px) + var(--sp-5, 1.5rem)) var(--sp-4) calc(var(--safe-bottom, 0px) + var(--sp-4));
-  background: rgba(6, 9, 9, 0.86);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  cursor: zoom-out;
+  background: var(--lb-ground);
+  color: var(--lb-text);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.image-lightbox img {
-  max-width: 100%;
-  max-height: calc(100% - 4rem);
-  border-radius: 10px;
+.image-lightbox-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: zoom-out; }
+.image-lightbox-stage img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  max-height: none;
+  border-radius: 6px;
   box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.7);
+  cursor: zoom-in;
+  opacity: 0;
+  transform-origin: center;
+  -webkit-touch-callout: none;
 }
-.image-lightbox p { margin: 0; max-width: 60ch; color: #e6eaea; font-size: var(--text-sm); text-align: center; }
-.image-lightbox-close {
+.image-lightbox.is-ready .image-lightbox-stage img { opacity: 1; }
+.image-lightbox.is-animating .image-lightbox-stage img { transition: transform 0.18s ease; }
+.image-lightbox.is-zoomed .image-lightbox-stage img { cursor: zoom-out; border-radius: 0; }
+.image-lightbox.is-dragging .image-lightbox-stage,
+.image-lightbox.is-dragging .image-lightbox-stage img { cursor: grabbing; }
+.image-lightbox.is-missing .image-lightbox-stage img,
+.image-lightbox.is-missing .image-lightbox-bar { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .image-lightbox.is-animating .image-lightbox-stage img { transition: none; }
+}
+.image-lightbox-caption {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom, 0px) + var(--sp-3) + max(var(--page-ctl-h), var(--ctl-h)) + 8px + var(--sp-2));
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: min(60ch, calc(100vw - 2 * var(--sp-4)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lb-dim);
+  font-size: var(--text-sm);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.image-lightbox-caption:empty { display: none; }
+/* Zoomed, the image takes the room: its caption steps aside. */
+.image-lightbox.is-zoomed .image-lightbox-caption { opacity: 0; }
+.image-lightbox.is-missing .image-lightbox-caption { top: 50%; bottom: auto; white-space: normal; }
+.image-lightbox-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom, 0px) + var(--sp-3));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--lb-line);
+  border-radius: calc(var(--ctl-radius) + 4px);
+  background: var(--lb-ctl);
+}
+.image-lightbox-rule { align-self: stretch; width: 1px; margin: 4px 2px; background: var(--lb-line); }
+.image-lightbox button,
+.image-lightbox button:hover:not(:disabled) {
+  display: grid;
+  place-items: center;
+  width: max(var(--page-ctl-h), var(--ctl-h));
+  height: max(var(--page-ctl-h), var(--ctl-h));
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ctl-radius);
+  background: transparent;
+  color: var(--lb-text);
+  box-shadow: none;
+  transform: none;
+}
+.image-lightbox button:hover:not(:disabled),
+.image-lightbox button[aria-expanded="true"] { background: var(--lb-ctl-hover); }
+.image-lightbox button:disabled { opacity: 0.4; cursor: default; }
+.image-lightbox button:focus-visible { outline: 2px solid var(--lb-text); outline-offset: -2px; }
+.image-lightbox button svg { width: 18px; height: 18px; }
+.image-lightbox button.image-lightbox-level,
+.image-lightbox button.image-lightbox-level:hover:not(:disabled) {
+  width: auto;
+  min-width: 4.25rem;
+  padding: 0 var(--sp-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.image-lightbox button.image-lightbox-close,
+.image-lightbox button.image-lightbox-close:hover:not(:disabled) {
   position: absolute;
   top: calc(var(--safe-top, 0px) + var(--sp-3));
   right: var(--sp-3);
-  display: grid;
-  place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  box-shadow: none;
+  border: 1px solid var(--lb-line);
+  background: var(--lb-ctl);
 }
+.image-lightbox button.image-lightbox-close:hover:not(:disabled) { background: var(--lb-ctl-hover); }
+/* The menus of the image (a right click, the bar's "⋯") open over the viewer. */
+body:has(.image-lightbox) .hub-menu-backdrop { z-index: 1001; }
+body:has(.image-lightbox) .tl-menu.hub-menu { z-index: 1002; }
+body:has(.image-lightbox) .tl-menu.hub-menu.hub-submenu { z-index: 1003; }
+/* A long press on a picture of a thread opens Allkin's menu, not the system's. */
+.msg-image-thumb img,
+.msg-body .md-img[data-zoom],
+.msg-files-img img { -webkit-touch-callout: none; }
+button.msg-files-img { cursor: zoom-in; }
 
 /* ---- Paramètres › Images : l'image d'essai -------------------------------- */
 /* ---- Settings › Models (2026-10-14): one card per capability ---- */
@@ -10414,6 +10517,82 @@ button.sm-emergency.is-paused:hover { background: var(--accent, #6366f1); color:
 }
 .emergency-resume:hover { background: #fff; color: #be123c; }
 
+/* ---- The connection indicator (2026-12-07) --------------------------------
+   What the connection watch found (web/connection.js), shown: a banner above
+   the tab bar while the connection is lost — the emergency stop's banner, its
+   place and its red —, a capsule at the very top of the screen while it is
+   unstable. Nothing while it is good. Drawn by renderConnection (app.js). */
+.connection-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: none;
+  padding: 0.45rem 1rem;
+  /* The emergency banner's fixed red, for the same reason: white must read on it in both themes. */
+  background: #be123c;
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.connection-banner.hidden { display: none; }
+.connection-banner .icon { width: 18px; height: 18px; flex: none; }
+.connection-banner-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 0.5rem; }
+.connection-banner-text b { font-weight: 700; white-space: nowrap; }
+.connection-banner-text span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.92; }
+.connection-retry {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  padding: 0.25rem 0.8rem;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.connection-retry:hover { background: #fff; color: #be123c; }
+.connection-retry.hidden { display: none; }
+
+.connection-capsule {
+  /* The amber of an unstable connection: a fixed hue, white reads on it in both themes. */
+  --connection-unstable: #f59e0b;
+  position: fixed;
+  top: calc(var(--safe-top) + var(--sp-2));
+  left: 50%;
+  z-index: 79; /* under a toast, which steps down while the capsule is there */
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 5px 14px 5px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: var(--text-sm);
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.35), 0 2px 6px rgba(15, 23, 42, 0.08);
+  pointer-events: none; /* it says, it does nothing: what is under it stays in reach */
+}
+.connection-capsule.hidden { display: none; }
+:root[data-theme="dark"] .connection-capsule { box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.7); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .connection-capsule { box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.7); }
+}
+.connection-capsule-glyph { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--connection-unstable); color: #fff; }
+.connection-capsule-glyph .icon { width: 16px; height: 16px; }
+.connection-capsule b { font-weight: 600; white-space: nowrap; }
+.connection-capsule-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+/* A toast shown meanwhile goes under the capsule, not over it. */
+:root.has-connection-capsule .toast { top: calc(var(--safe-top) + var(--sp-2) + 46px); }
+@media (max-width: 640px) {
+  .connection-banner-text { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+
 /* Rules imposed on agents: a long text, edited in place. */
 .rules-text {
   width: 100%;
@@ -10436,7 +10615,7 @@ button.sm-emergency.is-paused:hover { background: var(--accent, #6366f1); color:
 }
 .split-menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.chat.is-split > :not(.chat-header):not(.emergency-banner):not(.split-pane):not(.chat-input-bar) { margin-right: var(--split-w); }
+.chat.is-split > :not(.chat-header):not(.emergency-banner):not(.connection-banner):not(.split-pane):not(.chat-input-bar) { margin-right: var(--split-w); }
 .chat.is-split > .chat-input-bar { right: var(--split-w); }
 .split-pane {
   position: absolute;
@@ -16742,10 +16921,6 @@ button.launcher-app.is-add .launcher-app-ico svg { width: 16px; height: 16px; }
 .pref-list-field { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .repos-row-lock { flex-shrink: 0; display: inline-flex; width: 1rem; height: 1rem; color: var(--text-faint); }
 .repos-row-lock svg { width: 1rem; height: 1rem; }
-.repos-row-icon--agents { color: #0891b2; background: color-mix(in srgb, #0891b2 14%, transparent); }
-.repos-row-icon--integrations { color: #2563eb; background: color-mix(in srgb, #2563eb 14%, transparent); }
-.repos-row-icon--skills { color: #db2777; background: color-mix(in srgb, #db2777 14%, transparent); }
-.repos-row-icon--services { color: #ea580c; background: color-mix(in srgb, #ea580c 14%, transparent); }
 /* The sheet "Create a repository for Allkin": a document in the one window. */
 .modal.repos-guide { width: min(46rem, 100%); }
 .repos-guide-body { font-size: var(--text-md); line-height: 1.55; }
@@ -17098,6 +17273,22 @@ button.msg-files-row {
 button.msg-files-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); box-shadow: none; transform: none; }
 .msg-files-open { display: grid; color: var(--text-faint); }
 .msg-files-open svg { width: 14px; height: 14px; }
+/* Files a tool saved for the user (the attachments of a mail): the same
+   block, alone in the thread, each row ending with its download. */
+.msg-saved-files { width: min(440px, 100%); }
+.msg-files-line { display: flex; align-items: center; gap: var(--sp-1); }
+.msg-files-line .msg-files-row { flex: 1; min-width: 0; }
+.msg-files-dl {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--list-row-h);
+  height: var(--list-row-h);
+  border-radius: var(--ctl-radius);
+  color: var(--text-dim);
+}
+.msg-files-dl:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+.msg-files-dl svg { width: 16px; height: 16px; }
 
 @media (max-width: 720px) {
   .att-rows { max-height: 112px; }

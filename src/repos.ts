@@ -2,19 +2,19 @@
  * Repositories — where agents, integrations, competences and services come
  * from.
  *
- * Allkin reads **four repositories of its own**, on GitHub (decided on
- * 2026-11-03, in place of the Allkin Exchange of 2026-10-27, which was
- * reserved to subscribers and had a page of its own; both are gone):
+ * Allkin reads **one repository of its own**, on GitHub — the Allkin Hub
+ * (2026-12-15; four repositories, one per kind, from 2026-11-03 to then, and
+ * the Allkin Exchange before them):
  *
- *   allkindev/allkin-agents        agents/<id>/     models of agents
- *   allkindev/allkin-integrations  plugins/<id>/    integrations (plugins)
- *   allkindev/allkin-skills        skills/<id>/     competences (skills)
- *   allkindev/allkin-services      services/<id>/   declarative services
+ *   allkindev/allkin-hub   agents/<id>/     models of agents
+ *                          plugins/<id>/    integrations (plugins)
+ *                          skills/<id>/     competences (skills)
+ *                          services/<id>/   declarative services
  *
- * They are built into Allkin: listed first, read by everyone, never removed
- * nor edited from the interface (Settings › System › Repositories shows them
- * locked). Their catalogues are signed by the owner (catalogue-signature.ts):
- * what comes from them is validated by construction.
+ * It is built into Allkin: listed first, read by everyone, never removed nor
+ * edited from the interface (Settings › System › Repositories shows it
+ * locked). Its catalogue is signed by the owner (catalogue-signature.ts):
+ * what comes from it is validated by construction.
  *
  * The user adds others from the same section, of two kinds:
  *
@@ -36,7 +36,7 @@
  * carries the id of the plugin and leaves with it; the folder itself stays.
  *
  * The added ones live in config.json (`repos`). The order is the order of
- * precedence: Allkin's four, then the others as they were added — an id
+ * precedence: Allkin's own, then the others as they were added — an id
  * already seen in an earlier source is ignored in the later ones.
  */
 import { existsSync, statSync } from "node:fs";
@@ -56,10 +56,6 @@ export class RepoError extends Error {
   }
 }
 
-/** What a repository of Allkin's is for (the label of its row, nothing else:
- *  every repository is read for everything it holds). */
-export type RepoKind = "agents" | "integrations" | "skills" | "services";
-
 export interface RepoSource {
   /** Stable identifier, used in addresses and in the catalogue entries. */
   id: string;
@@ -73,16 +69,14 @@ export interface RepoSource {
   /** The workshop of this agent (agent-workshop.ts): there while the agent
    *  holds a workshop competence, removed with it or with the agent. */
   agent?: string;
-  /** One of Allkin's four: not stored, not removable, not editable. */
+  /** Allkin's own: not stored, not removable, not editable. */
   builtin?: true;
-  kind?: RepoKind;
   /** The page of the repository (GitHub), for the row in the settings. */
   homepage?: string;
 }
 
 interface BuiltinRepoDefinition {
   id: string;
-  kind: RepoKind;
   name: string;
   /** GitHub `owner/name`. */
   github: string;
@@ -90,20 +84,21 @@ interface BuiltinRepoDefinition {
 
 const GITHUB_OWNER = "allkindev";
 
-/** Allkin's four, in their order of precedence. */
+/** Allkin's own, in the order of precedence: the Allkin Hub, alone. */
 const BUILTIN_REPOS: readonly BuiltinRepoDefinition[] = [
-  { id: "allkin-agents", kind: "agents", name: "Allkin Agents", github: `${GITHUB_OWNER}/allkin-agents` },
-  { id: "allkin-integrations", kind: "integrations", name: "Allkin Integrations", github: `${GITHUB_OWNER}/allkin-integrations` },
-  { id: "allkin-skills", kind: "skills", name: "Allkin Skills", github: `${GITHUB_OWNER}/allkin-skills` },
-  { id: "allkin-services", kind: "services", name: "Allkin Services", github: `${GITHUB_OWNER}/allkin-services` },
+  { id: "allkin-hub", name: "Allkin Hub", github: `${GITHUB_OWNER}/allkin-hub` },
 ];
 
 export const BUILTIN_REPO_IDS: readonly string[] = BUILTIN_REPOS.map((r) => r.id);
 
+/** The four repositories the Hub took the place of (2026-11-03 to
+ *  2026-12-15), one per kind. */
+export const FORMER_REPO_IDS: readonly string[] = ["allkin-agents", "allkin-integrations", "allkin-skills", "allkin-services"];
+
 /** The ids of the sources of before — the Exchange (`allkin`, also the two
- *  repositories' before it) and the experimental repository —: still reserved,
- *  so that an added source never takes them. */
-const LEGACY_REPO_IDS: readonly string[] = ["allkin", "experimental"];
+ *  repositories' before it), the experimental repository and the four the Hub
+ *  replaced —: still reserved, so that an added source never takes them. */
+const LEGACY_REPO_IDS: readonly string[] = ["allkin", "experimental", ...FORMER_REPO_IDS];
 
 const rawRoot = (github: string) => `https://raw.githubusercontent.com/${github}/main`;
 
@@ -114,14 +109,13 @@ function builtinUrl(def: BuiltinRepoDefinition): string {
   return typeof override === "string" && override.trim() ? override.trim().replace(/\/+$/, "") : rawRoot(def.github);
 }
 
-/** Allkin's four repositories, as sources. */
-export function builtinRepos(): (RepoSource & { url: string; builtin: true; kind: RepoKind })[] {
+/** Allkin's own repository, as a source. */
+export function builtinRepos(): (RepoSource & { url: string; builtin: true })[] {
   return BUILTIN_REPOS.map((def) => ({
     id: def.id,
     name: def.name,
     url: builtinUrl(def),
     builtin: true,
-    kind: def.kind,
     homepage: `https://github.com/${def.github}`,
   }));
 }
@@ -131,7 +125,7 @@ export function isBuiltinRepoId(id: string): boolean {
 }
 
 /**
- * May this source say "validated"? Only one of Allkin's four, at its built-in
+ * May this source say "validated"? Only Allkin's own, at its built-in
  * address: everything there was published by the owner. Elsewhere the status
  * is a claim written by whoever holds the files — a third-party repository, a
  * local folder, a workspace an agent writes in: taken from them, anyone would
@@ -145,15 +139,15 @@ export function repoValidates(repoId: string): boolean {
 
 /**
  * Is the catalogue of this source signed by the owner of Allkin (see
- * catalogue-signature.ts)? Allkin's four are, at their built-in address; an
- * address put in their place by the configuration is someone else's
+ * catalogue-signature.ts)? Allkin's own is, at its built-in address; an
+ * address put in its place by the configuration is someone else's
  * repository, and so is anything the user added.
  */
 export function repoIsSigned(repoId: string): boolean {
   return repoValidates(repoId);
 }
 
-/** Every source, in the order of precedence: Allkin's four, then the added ones. */
+/** Every source, in the order of precedence: Allkin's own, then the added ones. */
 export function allRepos(): RepoSource[] {
   return [...builtinRepos(), ...listExtraRepos()];
 }
@@ -249,7 +243,7 @@ export function addRepo(input: { name?: string; location: string; plugin?: strin
     if (!existsSync(path) || !statSync(path).isDirectory()) throw new RepoError(t("stores.repos.folderNotFound", { path }));
     source = { path };
   }
-  // One of Allkin's four, at its GitHub address or at the one put in its place: already read.
+  // Allkin's own, at its GitHub address or at the one put in its place: already read.
   if (source.url && (builtinRepos().some((r) => r.url === source.url) || BUILTIN_REPOS.some((def) => rawRoot(def.github) === source.url))) {
     throw new RepoError(t("stores.repos.builtinAlready"), 409);
   }
@@ -284,7 +278,7 @@ function defaultName(source: Pick<RepoSource, "url" | "path">): string {
 }
 
 /** Removes a source from the list. Nothing is deleted on disk, and what was
- *  installed from it stays installed. One of Allkin's four is refused. */
+ *  installed from it stays installed. Allkin's own is refused. */
 export function removeRepo(id: string, options: { byPlugin?: boolean } = {}): void {
   if (isBuiltinRepoId(id)) throw new RepoError(t("stores.repos.builtinLocked"), 403);
   const repos = listExtraRepos();

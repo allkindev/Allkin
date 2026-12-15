@@ -20,6 +20,7 @@ import { errorDetails, flushJournal, logEvent, openJournal } from "../journal.js
 import { localVersion } from "./updater.js";
 import { activeProfile, listProfiles, takeAppliedSwitch } from "../profiles.js";
 import { startEventActions, watchJournalForActions } from "./actions.js";
+import { startMailWatch } from "../mail-watch.js";
 
 const SYSTEM = { kind: "system" } as const;
 
@@ -137,6 +138,8 @@ export async function startServer(): Promise<void> {
   await startHttpServer(supervisor);
   // The actions on an event may run: what matched since the start goes first.
   startEventActions(supervisor);
+  // The mailboxes an action waits on: a mail that arrives is a line of the journal.
+  startMailWatch();
   // Après le serveur web : une interface de plugin doit pouvoir être jointe dès
   // que son service répond.
   startAllowedPluginServices();

@@ -1,7 +1,7 @@
 /**
  * OpenAI: images (POST /images/generations), text to speech (POST
  * /audio/speech) and transcription (POST /audio/transcriptions, a multipart
- * upload). Base path /v1, a bearer key — the service `openai` of allkin-services.
+ * upload). Base path /v1, a bearer key — the service `openai` of the Allkin Hub.
  */
 import { prepareRequest, type ServiceConnection } from "../services-store.js";
 import { sniffImageExt, type GeneratedImage, type ImageProvider, type ImageRequest } from "../image-gen/types.js";

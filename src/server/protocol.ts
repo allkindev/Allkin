@@ -1,7 +1,7 @@
 import type { Attachment } from "../attachments.js";
 import type { EngineCommand } from "../engine-commands.js";
 import type { FormSpec, FormValues } from "../form-tool.js";
-import type { AgentExchangeRecord, ContextCompactRecord, ImageRecord, MediaRecord, MemoryRecord } from "../history.js";
+import type { AgentExchangeRecord, ContextCompactRecord, ImageRecord, MediaRecord, MemoryRecord, MessageFile } from "../history.js";
 import type { RelayedEvent } from "../journal.js";
 import type { SubagentActivity } from "../runtime/agent-session.js";
 import type { TurnUsageRecord } from "../usage-store.js";
@@ -124,6 +124,9 @@ export type WorkerToParentMessage =
   | { type: "image_generated"; sessionId: string; timestamp: string; image: ImageRecord }
   // A video or an audio made during the turn (media-tools.ts): shown at once.
   | { type: "media_generated"; sessionId: string; timestamp: string; media: MediaRecord }
+  // Files a tool saved in the agent's folder during the turn (the
+  // attachments of a mail, gmail-tool.ts): their block in the thread at once.
+  | { type: "files_saved"; sessionId: string; timestamp: string; files: MessageFile[] }
   // A memory kept, rewritten or forgotten by the agent (memory-tool.ts): its
   // line in the thread at once (it is in the history too, for reloads).
   | { type: "memory_changed"; sessionId: string; timestamp: string; memory: MemoryRecord }

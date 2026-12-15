@@ -1,7 +1,7 @@
 /**
  * Deepgram: transcription (POST /listen, the audio as the body) and text to
  * speech (POST /speak). Base path /v1, the key with the Token scheme
- * (the service `deepgram` of allkin-services).
+ * (the service `deepgram` of the Allkin Hub).
  */
 import { prepareRequest, type ServiceConnection } from "../services-store.js";
 import { providerError, sniffMediaExt, type MediaBytes, type TextResult, type TranscribeProvider, type TranscribeRequest, type TtsProvider, type TtsRequest } from "./types.js";

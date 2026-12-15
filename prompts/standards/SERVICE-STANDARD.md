@@ -16,7 +16,7 @@ Allkin, the agent never sees it.
 
 One folder, named by the service's **identifier** (lowercase letters, digits,
 hyphens; never renamed; must not be the identifier of one of Allkin's own
-services — the ones of its repository `allkin-services`, which keep theirs):
+services — the ones of its repository `allkin-hub`, which keep theirs):
 
 ```
 services/<id>/
@@ -52,6 +52,7 @@ languages under `locales` (§5).
 | `needsBaseUrl: true` | self-hosted: the form asks the user for the address |
 | `baseUrlTemplate` | the address varies by one identifier: `{ "template": "https://{value}.example.com/api", "label": "Account", "note", "placeholder", "pattern" }` (with `needsBaseUrl: true`) |
 | `extraHosts` | other hosts the API answers with links to. No secret is ever sent there |
+| `uploadBaseUrl` | root of the API's upload endpoints, on the **same host** as `apiBaseUrl` (`https://www.googleapis.com/upload/drive/v3`): a call that carries a file of the agent (`body_file`) goes there, the path unchanged |
 
 ### Presentation — should
 
@@ -132,17 +133,20 @@ every call, declared in `sessionLogin`:
 **`oauth2`** — `tokenUrl`, plus:
 
 - on behalf of a person (`oauthGrant` absent or `authorization_code`):
-  `authorizeUrl` and `commonScopes: [{ "value", "label" }]`;
+  `authorizeUrl` and `commonScopes: [{ "value", "label" }]`; `baseScopes`
+  (a list of scope values) for what every connection asks whatever is ticked;
 - as an application (`"oauthGrant": "client_credentials"`): no `authorizeUrl`;
   `tokenClientAuth` (`body` or `basic`), `tokenGrantType`, `oauthAccountField`
   when the token request carries a third value.
 
 **Reserved to Allkin's own repositories** — the catalogue its owner signs:
 request signing (`requestSigning`), the mail transport (`mail`, IMAP and
-SMTP), a machine over SSH (`ssh`) and the tools of Home Assistant's WebSocket
-API (`homeAssistant`). Each moves credentials another way than a secret set in
-an HTTP request, so Allkin takes them from nowhere else: a definition of any
-other repository that declares one is refused whole.
+SMTP), a machine over SSH (`ssh`), the tools of Home Assistant's WebSocket
+API (`homeAssistant`), the core's handling of a Gmail mailbox (`gmail`) and
+the account a service borrows its token from (`account`). Each moves
+credentials another way than a secret set in an HTTP request, so Allkin takes
+them from nowhere else: a definition of any other repository that declares
+one is refused whole.
 
 ## 4. The help: `README.md`
 

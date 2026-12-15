@@ -144,7 +144,9 @@ function enabledServicesBlock(agentId: string): string {
     const scopes = s.scopes?.length ? ` (scopes: ${s.scopes.join(", ")})` : "";
     const preset = PROVIDER_PRESETS[s.provider];
     const bloc = [`- ${s.id} — ${s.label} [${s.provider}]${scopes}`];
-    if (preset?.agentGuide) bloc.push(`    ${preset.agentGuide}`);
+    // A Gmail mailbox has its own tools (gmail-tool.ts): their rule below
+    // says how it is worked in, in place of the guide of the API's paths.
+    if (preset?.agentGuide && !preset.gmail) bloc.push(`    ${preset.agentGuide}`);
     // Le lien n'est utile qu'à un agent qui peut aller le lire.
     if (preset?.docUrl && rights.canBrowseWeb) {
       bloc.push(`    Complete documentation, if the note is not enough: ${preset.docUrl}`);
@@ -170,6 +172,12 @@ function enabledServicesBlock(agentId: string): string {
   }
   // Home Assistant: the tools of its WebSocket API beside call_external_service (ha-tool.ts).
   if (services.some((s) => PROVIDER_PRESETS[s.provider]?.homeAssistant)) fin.push("", rule("services.home-assistant"));
+
+  // Gmail: the tools of a mailbox, in place of call_external_service (gmail-tool.ts).
+  if (services.some((s) => PROVIDER_PRESETS[s.provider]?.gmail)) {
+    fin.push("", rule("services.gmail"));
+    if (rights.servicesReadOnly) fin.push("", rule("services.gmail-read-only"));
+  }
 
   /* Le mot sur les appels validés ne s'ajoute que si l'un des services accordés
      en déclare — sinon c'est du bruit, et une promesse fausse : un agent averti

@@ -1,14 +1,15 @@
 import { tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { PROVIDER_PRESETS, fetchSameHost, forcerParamImpose, getService, prepareRequest } from "./services-store.js";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, extname, join } from "node:path";
+import { PROVIDER_PRESETS, fetchSameHost, forcerParamImpose, getService, prepareRequest, serviceSecrets, type ServiceConnection } from "./services-store.js";
 import { recordServiceCall } from "./service-usage.js";
 import { appendHistoryEvent } from "./history.js";
-import { ensureAgentDataDir } from "./agent-data.js";
+import { ensureAgentDataDir, resolveDataPath } from "./agent-data.js";
 import { extraire, ExtractionError } from "./json-extract.js";
 import { xmlVersObjet, XmlError } from "./xml-to-json.js";
 import { appelMail } from "./mail-transport.js";
+import { gmailCall } from "./gmail-api.js";
 import { extractEmbeddedImage } from "./image-gen/types.js";
 
 export const CALL_EXTERNAL_SERVICE_TOOL_NAME = "mcp__allkin-services__call_external_service";
@@ -62,17 +63,83 @@ const MAX_BODY_CHARS = 8_000;
  * pour dire vingt-cinq fois la même chose. L'explication vit dans le guide du
  * service, où elle n'est lue qu'une fois.
  */
-function masquerSecret(
-  texte: string,
-  service: { apiKey?: string; accessToken?: string; refreshToken?: string; clientSecret?: string; exposeSecret?: boolean }
-): string {
+function masquerSecret(texte: string, service: ServiceConnection): string {
   if (service.exposeSecret) return texte;
   // Every secret of the connection, not only the key: an API that echoes the
-  // token it was called with would hand it to the agent.
-  for (const secret of [service.apiKey, service.accessToken, service.refreshToken, service.clientSecret]) {
-    if (secret && secret.length >= 12 && texte.includes(secret)) texte = texte.replaceAll(secret, "«clé masquée»");
+  // token it was called with would hand it to the agent. The service is read
+  // again: the call itself may have renewed its token — or its account's.
+  for (const secret of serviceSecrets(getService(service.id) ?? service)) {
+    if (secret.length >= 12 && texte.includes(secret)) texte = texte.replaceAll(secret, "«clé masquée»");
   }
   return texte;
+}
+
+/** The same mask, for the other tools that hand an agent what a service answered (gmail-tool.ts). */
+export const maskServiceSecrets = masquerSecret;
+
+/** A file sent as the body of a call is read whole in memory: up to there. */
+const BODY_FILE_MAX = 100 * 1024 * 1024;
+
+/** What a file is, from its name, for the services that file it by type. */
+const FILE_TYPES: Record<string, string> = {
+  ".txt": "text/plain", ".md": "text/markdown", ".csv": "text/csv", ".html": "text/html", ".json": "application/json", ".xml": "application/xml",
+  ".pdf": "application/pdf", ".zip": "application/zip",
+  ".doc": "application/msword", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xls": "application/vnd.ms-excel", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".ppt": "application/vnd.ms-powerpoint", ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".odt": "application/vnd.oasis.opendocument.text", ".ods": "application/vnd.oasis.opendocument.spreadsheet",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+};
+
+class BodyFileError extends Error {}
+
+/**
+ * The body of a call that carries a file of the agent (`body_file`).
+ *
+ * Alone, the file is the body, as it is. With `body` beside it — the JSON
+ * that describes the file: its name, its folder — the two leave together as
+ * one `multipart/related` body, description first: the form Google's upload
+ * endpoints read (`uploadType=multipart`).
+ */
+function fileBody(agentId: string, relative: string, described: string | undefined, contentType: string | undefined): { corps: Buffer; contentType: string } {
+  let path: string;
+  try {
+    path = resolveDataPath(agentId, relative);
+  } catch (error) {
+    throw new BodyFileError(`body_file "${relative}" refused: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  let size: number;
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new Error("not a file");
+    size = stat.size;
+  } catch {
+    throw new BodyFileError(`body_file not found in your files: ${relative}`);
+  }
+  if (size > BODY_FILE_MAX) throw new BodyFileError(`body_file too large: ${Math.round(size / 1024 / 1024)} MB, at most ${BODY_FILE_MAX / 1024 / 1024} MB.`);
+  const type = contentType && /^[\w.+-]+\/[\w.+-]+$/.test(contentType) ? contentType : (FILE_TYPES[extname(path).toLowerCase()] ?? "application/octet-stream");
+  const bytes = readFileSync(path);
+  if (described === undefined) return { corps: bytes, contentType: type };
+  let metadata: unknown;
+  try {
+    metadata = JSON.parse(described);
+  } catch {
+    throw new BodyFileError("With body_file, body is the JSON that describes the file (its name, its folder), or is left out.");
+  }
+  // A description without a name takes the file's: an upload named "Untitled" helps nobody.
+  if (metadata && typeof metadata === "object" && !Array.isArray(metadata) && !("name" in metadata) && !("title" in metadata)) {
+    metadata = { name: basename(path), ...(metadata as Record<string, unknown>) };
+  }
+  const boundary = `allkin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return {
+    corps: Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${type}\r\n\r\n`),
+      bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]),
+    contentType: `multipart/related; boundary=${boundary}`,
+  };
 }
 
 /**
@@ -168,6 +235,17 @@ function createCallExternalServiceTool(
         ),
       query: z.record(z.string(), z.string()).optional().describe("Paramètres de requête"),
       body: z.string().optional().describe("Corps de la requête (JSON déjà sérialisé si besoin)"),
+      body_file: z
+        .string()
+        .optional()
+        .describe(
+          "Path of a file of yours to send as the body of the request, as it is — the way to upload a document, " +
+            "an image, an archive (their content cannot go through `body`). Alone, the file is the whole body. " +
+            "With `body` beside it (the JSON that describes the file: its name, its folder), both leave together " +
+            "as one multipart/related upload — what Google's APIs read with uploadType=multipart. " +
+            "The guide of the service says when to use it."
+        ),
+      content_type: z.string().optional().describe("With body_file: the type of the file (e.g. application/pdf), when its name does not say it"),
       save_as: z
         .string()
         .optional()
@@ -244,9 +322,39 @@ function createCallExternalServiceTool(
            extract, mise de côté des grosses réponses, trace — s'applique tel
            quel. Voir mail-transport.ts. */
         const mail = PROVIDER_PRESETS[service.provider]?.mail;
+        /* A Gmail mailbox: what a model cannot write or read by hand — a
+           message with attachments, a body in base64url — is done by the
+           core, on the very path the agent named (gmail-api.ts). Whatever
+           it does not handle goes to the API below, untouched. */
+        const gmail =
+          !mail && !args.body_file && PROVIDER_PRESETS[service.provider]?.gmail
+            ? await gmailCall(service, args.method, args.path, args.query ?? {}, args.body, { agentId, saveAs: Boolean(args.save_as) })
+            : null;
         const res = mail
           ? await appelMail(service, mail, args.method, args.path, args.query ?? {}, args.body, { agentId })
-          : await (async () => {
+          : gmail ??
+            (await (async () => {
+              /* A file as the body: its bytes, read from the agent's files,
+                 sent to the upload address of the service when its
+                 definition names one. No signature covers it (a signing API
+                 fingerprints a text body), so it is refused there. */
+              if (args.body_file) {
+                if (service.requestSigning) throw new BodyFileError("body_file is not available on this service: its requests are signed.");
+                // The pinned parameter holds in the description too (see forcerParamImpose).
+                const file = fileBody(agentId, args.body_file, forcerParamImpose(service, args.body), args.content_type);
+                /* The description beside the file and the `uploadType` of the
+                   address are one protocol — Google's: said here, so that an
+                   upload does not fail on a parameter the model forgot. */
+                const upload = Boolean(PROVIDER_PRESETS[service.provider]?.uploadBaseUrl);
+                const query = { ...(args.query ?? {}) };
+                if (upload && !query.uploadType && !/[?&]uploadType=/.test(args.path)) query.uploadType = args.body === undefined ? "media" : "multipart";
+                const { url, headers } = await prepareRequest(service, args.path, query, args.method, "", { upload: true });
+                return fetchSameHost(url, {
+                  method: args.method,
+                  headers: { ...headers, "Content-Type": file.contentType },
+                  body: new Uint8Array(file.corps),
+                });
+              }
               const brut = forcerParamImpose(service, args.body);
               const { corps, contentType } = encoderCorps(service.provider, brut);
               const { url, headers } = await prepareRequest(
@@ -261,7 +369,7 @@ function createCallExternalServiceTool(
                 headers: { ...headers, ...(corps ? { "Content-Type": contentType } : {}) },
                 body: corps,
               });
-            })();
+            })());
 
         /* Enregistrement demandé : on prend les octets, jamais le texte. Un PDF
            lu en UTF-8 est irrécupérable, et le convertir en base64 pour le

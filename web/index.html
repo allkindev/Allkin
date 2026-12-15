@@ -1236,8 +1236,12 @@
 
                        The list depends on the right "Can talk to other agents"
                        (Rights): without it the tool is not mounted at all, so the
-                       list is locked and says why — see syncAgentDependencies(). -->
-                  <div class="set-group hidden" id="config-allowed-agents-group">
+                       list is locked and says why — see syncAgentDependencies().
+
+                       "Every agent" (2026-12-04) opens them all, those created
+                       later included: the list is then hidden — kept as it is,
+                       it comes back once the option is off. -->
+                  <div class="set-group" id="config-allowed-agents-group">
                     <div class="config-group-head">
                       <h2 class="set-group-title" data-i18n="agent.reach.agents.title"></h2>
                       <button type="button" class="secondary config-group-add" id="config-allowed-agents-add" data-i18n-title="agent.reach.agents.add" data-i18n-aria-label="agent.reach.agents.add" aria-haspopup="dialog">
@@ -1248,6 +1252,20 @@
                       <p class="set-explain" data-i18n-html="agent.reach.agents.explainHtml"></p>
                     </div>
                     <p class="set-lock-note hidden" id="config-allowed-agents-lock" data-i18n="agent.reach.agents.locked"></p>
+                    <div class="set-card set-card--list">
+                      <div class="option-row">
+                        <label class="option-label" for="config-all-agents">
+                          <span class="option-title" data-i18n="agent.reach.agents.all.title"></span>
+                          <span class="option-note" data-i18n="agent.reach.agents.all.note"></span>
+                        </label>
+                        <div class="option-action">
+                          <span class="switch-control">
+                            <input type="checkbox" id="config-all-agents" name="canTalkToAllAgents" />
+                            <span class="switch" aria-hidden="true"></span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
                     <!-- Filled by renderConfigAllowedAgents(), as .option-row: a row
                          born in JS must read like a row of the markup. -->
                     <div class="set-card set-card--list" id="config-allowed-agents-list"></div>
@@ -2885,6 +2903,14 @@
     <div class="page-progress" id="page-progress" aria-hidden="true"></div>
     <!-- Emergency stop in force: said above every page, with the way out.
          See "Emergency stop" in app.js. -->
+    <!-- The connection to Allkin is lost (2026-12-07, web/connection.js): said
+         above every page, where the emergency stop's banner goes, with the
+         way to try again. See "The connection indicator" in app.js. -->
+    <div class="connection-banner hidden" id="connection-banner" role="alert">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M138,204a10,10,0,1,1-10-10A10,10,0,0,1,138,204ZM52.44,36A6,6,0,0,0,43.56,44L61.33,63.58a169.41,169.41,0,0,0-41.14,25,6,6,0,1,0,7.62,9.27A157.58,157.58,0,0,1,69.91,73l26.48,29.13a122.21,122.21,0,0,0-44.12,22.19,6,6,0,0,0,7.46,9.41,110,110,0,0,1,45.87-21.47l31.13,34.25A74.4,74.4,0,0,0,128,146a73.44,73.44,0,0,0-43.53,14.15A6,6,0,0,0,88,171a5.93,5.93,0,0,0,3.53-1.15,62,62,0,0,1,59.76-7.31L203.56,220a6,6,0,0,0,8.88-8.08ZM235.81,88.55A170.32,170.32,0,0,0,128,50a173.45,173.45,0,0,0-21.76,1.38,6,6,0,1,0,1.52,11.9A160.58,160.58,0,0,1,128,62,158.26,158.26,0,0,1,228.19,97.82a6,6,0,1,0,7.62-9.27Zm-39.54,45.2A6,6,0,0,0,200,135a6,6,0,0,0,3.73-10.7,122.26,122.26,0,0,0-50.9-23.81,6,6,0,1,0-2.43,11.75A110,110,0,0,1,196.27,133.75Z"/></g></svg>
+      <span class="connection-banner-text"><b data-i18n="connection.lost"></b><span id="connection-banner-detail"></span></span>
+      <button type="button" class="connection-retry" id="connection-retry" data-i18n="common.retry"></button>
+    </div>
     <div class="emergency-banner hidden" id="emergency-banner" role="status">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218ZM110,96v64a6,6,0,0,1-12,0V96a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V96a6,6,0,0,1,12,0Z"/></g></svg>
       <span class="emergency-text" id="emergency-text"></span>
@@ -3682,6 +3708,19 @@
               </div>
             </div>
 
+            <!-- A product added on its own, while an account could carry it. -->
+            <div class="set-group" data-field="offer">
+              <div class="set-card set-card--list">
+                <div class="option-row">
+                  <div class="option-label">
+                    <span class="option-title" id="service-offer-title"></span>
+                    <span class="option-note" id="service-offer-note"></span>
+                  </div>
+                  <div class="option-action"><button type="button" class="secondary" id="service-offer-open-btn"></button></div>
+                </div>
+              </div>
+            </div>
+
             <div class="set-group" data-field="oauth">
               <h2 class="set-group-title">OAuth2</h2>
               <div class="set-card set-card--explain">
@@ -3717,6 +3756,30 @@
                   </label>
                   <div class="option-action"><input type="text" id="service-scopes" name="scopesText" /></div>
                 </div>
+              </div>
+            </div>
+
+            <!-- A product connected through an account (2026-11-30): no
+                 identifiers of its own, the account's sign-in. -->
+            <div class="set-group" data-field="via">
+              <h2 class="set-group-title" data-i18n="services.form.via.title"></h2>
+              <div class="set-card set-card--list">
+                <div class="option-row">
+                  <div class="option-label">
+                    <span class="option-title" id="service-via-name"></span>
+                    <span class="option-note" data-i18n="services.form.via.note"></span>
+                  </div>
+                  <div class="option-action"><button type="button" class="secondary" id="service-via-open-btn" data-i18n="services.form.via.open"></button></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- An account: its products, each with the permissions to ask. -->
+            <div class="set-group" data-field="products">
+              <h2 class="set-group-title" data-i18n="services.form.products"></h2>
+              <div class="set-card set-card--explain">
+                <p class="set-explain" data-i18n="services.form.products.hint"></p>
+                <div class="service-product-list" id="service-product-list"></div>
               </div>
             </div>
 
@@ -4834,6 +4897,7 @@
 <script src="/object-icons.js"></script>
 <script src="/action-events.js"></script>
 <script src="/ansi.js"></script>
+<script src="/connection.js"></script>
 <script src="/app.js"></script>
 <script src="/home-widgets.js"></script>
 <script src="/skills.js"></script>
@@ -4841,6 +4905,7 @@
 <script src="/work-folder.js"></script>
 <script src="/work-file.js"></script>
 <script src="/slash-commands.js"></script>
+<script src="/chat-images.js"></script>
 <script src="/shortcuts.js"></script>
 <script src="/action-page.js"></script>
 <script src="/journal.js"></script>

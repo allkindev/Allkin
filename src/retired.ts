@@ -21,7 +21,12 @@
  *     the name it was started under. It is set aside: an agent is talked to
  *     with `allkin <agent> ["<message>"]` or `allkin -a <agent> -m "<message>"`
  *     (cli.ts). The links left next to the command are taken away; an agent
- *     may now bear the name of a command of the system.
+ *     may now bear the name of a command of the system;
+ *   - the FOUR REPOSITORIES of Allkin's (2026-12-15) — one per kind, agents,
+ *     integrations, competences, services — are one, the Allkin Hub
+ *     (repos.ts). The copies of their catalogues kept on the disk go, the
+ *     list of services handed to the Hub first, so that the services exist
+ *     until its catalogue has been read once.
  *
  * The one thing kept: what Coder had made. Its workspace (plugins/, services/,
  * skills/) is moved to the shared folder before the agent goes — the user's
@@ -35,10 +40,11 @@ import { basename, dirname, join } from "node:path";
 import { agentDir, listAgents, removeAgent } from "./agents-store.js";
 import { removeSystemCategory } from "./categories-store.js";
 import { loadPlugin } from "./plugins-store.js";
-import { uninstallPlugin } from "./plugins-repo.js";
-import { removePluginRepo } from "./repos.js";
+import { cachePath as pluginCatalogueCachePath, uninstallPlugin } from "./plugins-repo.js";
+import { builtinRepos, FORMER_REPO_IDS, removePluginRepo } from "./repos.js";
+import { adoptFormerServiceList, remoteCachePath as serviceListCachePath } from "./services-repo.js";
 import { ensureShareDir } from "./share.js";
-import { ALLKIN_DIR } from "./config.js";
+import { ALLKIN_DIR, CACHE_DIR } from "./config.js";
 
 /** The integrations that left Allkin's repositories for good. */
 const RETIRED_PLUGIN_IDS = ["forge"] as const;
@@ -115,6 +121,31 @@ export function retirePlugins(): string[] {
     }
   }
   return retired;
+}
+
+/**
+ * The four repositories the Allkin Hub took the place of (2026-12-15): what
+ * was kept of their catalogues is removed. The services were all in one of
+ * them: its list, signed, goes to the Hub first (services-repo.ts).
+ */
+export function retireFormerRepos(): void {
+  try {
+    const [hub] = builtinRepos();
+    if (hub && adoptFormerServiceList("allkin-services", "https://raw.githubusercontent.com/allkindev/allkin-services/main", hub)) {
+      console.log("[retired] the list of services of the former repository handed to the Allkin Hub");
+    }
+    let removed = 0;
+    for (const id of FORMER_REPO_IDS) {
+      for (const path of [pluginCatalogueCachePath(id), serviceListCachePath(id), join(CACHE_DIR, "allkin-service-readmes", id)]) {
+        if (!existsSync(path)) continue;
+        rmSync(path, { recursive: true, force: true });
+        removed += 1;
+      }
+    }
+    if (removed > 0) console.log("[retired] the kept catalogues of Allkin's four former repositories removed");
+  } catch (error) {
+    console.error(`[retired] former repositories: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** What the agent of the page kept, gone with it (2026-11-20). */

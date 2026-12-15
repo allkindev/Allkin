@@ -24,8 +24,9 @@ export type DelegateFn = (targetAgentId: string, message: string, depth: number)
 
 /**
  * @param allowedAgentIds Agents que celui-ci a le droit de solliciter, tels que
- *   résolus par reachableAgents() (agent-rights.ts). `undefined` = tous (never
- *   since 2026-11-14: resolveRights gives every agent a list). C'est
+ *   résolus par reachableAgents() (agent-rights.ts). `undefined` = every
+ *   agent, read at each call — one created after the session started
+ *   included (the agent's `canTalkToAllAgents`, 2026-12-04). C'est
  *   la même liste que celle affichée dans son prompt : l'outil ne doit ni en
  *   refuser une qui y figure, ni en accepter une qui n'y figure pas.
  */

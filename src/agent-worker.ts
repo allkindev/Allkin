@@ -34,6 +34,7 @@ import {
 import { createReadSystemMcpServer, READ_SYSTEM_TOOL_NAME } from "./read-system-tool.js";
 import { createSshMcpServer, machinePatterns, SSH_SERVER_NAME, sshServiceIds, sshToolNames } from "./ssh-tool.js";
 import { createHaMcpServer, HA_SERVER_NAME, HA_TOOL_NAMES, haServiceIds } from "./ha-tool.js";
+import { createGmailMcpServer, GMAIL_SERVER_NAME, gmailServiceIds, gmailToolNames } from "./gmail-tool.js";
 import { createSkillScriptMcpServer, RUN_SKILL_SCRIPT_TOOL_NAME, SKILL_SCRIPT_SERVER_NAME, skillsWithScripts } from "./skill-script-tool.js";
 import { COMPUTER_SCREEN_TOOL_NAMES, COMPUTER_TOOL_NAMES, COMPUTERS_SERVER_NAME, createComputersMcpServer, type ComputerLink, type ComputerRefNames } from "./computers-tool.js";
 import { BROWSER_ACT_TOOL_NAMES, BROWSER_READ_TOOL_NAMES, BROWSER_SERVER_NAME, createBrowserMcpServer, type BrowserLink, type BrowserRefNames } from "./browser-tool.js";
@@ -186,6 +187,11 @@ function getOrCreateSession(
      read goes and only the service's "Act without approval" lets a change
      through, nobody being there for the card. */
   const haIds = haServiceIds(enabledServiceIds);
+  /* The Gmail mailboxes among them (gmail-tool.ts): the tools of a mailbox,
+     in every session — a supervised one too, where what waits for the user
+     (sending, deleting for good) only goes with the service's "Act without
+     approval", nobody being there for the card. */
+  const gmailIds = gmailServiceIds(enabledServiceIds);
   // Only the skills still installed: one removed since is not mounted.
   const skillIds = installedSkillIds(agentMeta?.skillIds);
   // The right and the competence "Manage actions": what changes the actions.
@@ -385,6 +391,18 @@ function getOrCreateSession(
           }),
         }
       : {}),
+    ...(gmailIds.length > 0
+      ? {
+          [GMAIL_SERVER_NAME]: createGmailMcpServer({
+            enabledServiceIds: gmailIds,
+            sessionPath: sessionFilePath(agentId, sessionId),
+            agentId,
+            readOnly: rights.servicesReadOnly,
+            // An attachment saved in the agent's folder: its block in the thread at once.
+            onFiles: (files, timestamp) => send({ type: "files_saved", sessionId, timestamp, files }),
+          }),
+        }
+      : {}),
     ...(enabledServiceIds.length > 0
       ? {
           "allkin-services": createServiceCallMcpServer(
@@ -416,6 +434,7 @@ function getOrCreateSession(
     ...(enabledServiceIds.length > 0 ? [CALL_EXTERNAL_SERVICE_TOOL_NAME] : []),
     ...(sshIds.length > 0 ? sshToolNames(rights.servicesReadOnly) : []),
     ...(haIds.length > 0 ? HA_TOOL_NAMES : []),
+    ...(gmailIds.length > 0 ? gmailToolNames(rights.servicesReadOnly) : []),
     ...(scriptSkillIds.length > 0 ? [RUN_SKILL_SCRIPT_TOOL_NAME] : []),
     ...(canGenerateImages ? [GENERATE_IMAGE_TOOL_NAME] : []),
     ...[...mediaCapabilities].map((capability) => MEDIA_TOOL_NAMES[capability]),
@@ -445,6 +464,7 @@ function getOrCreateSession(
       ? { ssh: { serviceIds: () => sshIds, autoApproveCommands: approvesAhead ? () => getAgent(agentId)?.autoApproveCommands ?? [] : () => [] } }
       : {}),
     ...(haIds.length > 0 ? { homeAssistant: { serviceIds: () => haIds, readOnly: () => rights.servicesReadOnly } } : {}),
+    ...(gmailIds.length > 0 ? { gmail: { serviceIds: () => gmailIds, readOnly: () => rights.servicesReadOnly } } : {}),
     // A pattern `skill:<id> *` approves the scripts of one competence ahead — the owner's say, like the others.
     ...(scriptSkillIds.length > 0
       ? { skillScripts: { skillIds: () => scriptSkillIds, autoApproveCommands: approvesAhead ? () => getAgent(agentId)?.autoApproveCommands ?? [] : () => [] } }

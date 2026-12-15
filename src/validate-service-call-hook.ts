@@ -31,7 +31,7 @@
 import type { HookCallback, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import { appendHistoryEvent } from "./history.js";
 import { createCommandMatcher } from "./command-whitelist.js";
-import { getService, PROVIDER_PRESETS } from "./services-store.js";
+import { getService, PROVIDER_PRESETS, type ServiceConnection } from "./services-store.js";
 import { CALL_EXTERNAL_SERVICE_TOOL_NAME } from "./service-call-tool.js";
 import type { SensitivePath } from "./services/types.js";
 
@@ -136,10 +136,52 @@ export function createValidateServiceCallHook(
     // avec un message qui lui appartient — on ne se met pas en travers.
     if (!service) return {};
 
-    const rules = PROVIDER_PRESETS[service.provider]?.sensitivePaths;
-    if (!rules?.length) return {};
+    return judgeServiceCalls({
+      sessionPath,
+      requestApproval,
+      service,
+      calls: [{ method, path: rawPath }],
+      tool: CALL_EXTERNAL_SERVICE_TOOL_NAME,
+    });
+  };
+}
 
-    const path = normalizePath(rawPath);
+type HookAnswer = Awaited<ReturnType<HookCallback>>;
+
+/**
+ * The verdict of a service's rules on what a tool call is about to run.
+ *
+ * One place for every tool that reaches a service: `call_external_service`,
+ * whose call names its path, and the tools that are sugar over an API (Gmail's,
+ * gmail-tool.ts), which hand over the calls they will make. A refusal of one
+ * call refuses the whole; several calls that wait for the user are one card.
+ *
+ * `summary` says the call on the card by what matters in it — who a mail goes
+ * to, its subject — in place of the method and the path, which mean little to
+ * a person; the rule's own label and warning stay beside it. Worked out only
+ * when a card or a refusal needs it: it may cost a read of the service.
+ */
+export async function judgeServiceCalls(options: {
+  sessionPath: string;
+  requestApproval: ApprovalRequester;
+  service: ServiceConnection;
+  calls: { method: string; path: string }[];
+  tool: string;
+  summary?: () => Promise<string | undefined>;
+}): Promise<HookAnswer> {
+  const { sessionPath, requestApproval, service, calls, tool } = options;
+  const rules = PROVIDER_PRESETS[service.provider]?.sensitivePaths;
+  if (!rules?.length) return {};
+
+  const said = async (call: { method: string; path: string }): Promise<string> => {
+    // A summary that cannot be read (the service does not answer) leaves the call itself.
+    const words = options.summary ? await options.summary().catch(() => undefined) : undefined;
+    return words ?? `${call.method} ${call.path}`;
+  };
+  let refused: { call: { method: string; path: string }; rule: SensitivePath } | undefined;
+  let asked: { call: { method: string; path: string }; rule: SensitivePath } | undefined;
+  for (const call of calls) {
+    const path = normalizePath(call.path);
     if (path === null) {
       return {
         hookSpecificOutput: {
@@ -150,75 +192,76 @@ export function createValidateServiceCallHook(
         },
       };
     }
-
-    const rule = ruleFor(rules, method, path);
-    if (!rule) return {};
-
+    const rule = ruleFor(rules, call.method.toUpperCase(), path);
     // Exception explicite : la règle existe justement pour dire « celui-là,
     // laisse-le passer » avant une règle plus large. Rien à demander, rien à
     // journaliser de particulier — l'appel est tracé comme tous les autres.
-    if (rule.action === "allow") return {};
+    if (!rule || rule.action === "allow") continue;
+    if (rule.action === "deny") refused ??= { call, rule };
+    else asked ??= { call, rule };
+  }
 
-    /* L'utilisateur a levé la validation sur cette connexion (« Agir sans
-       validation »). Seule la QUESTION est levée : un « deny » reste un refus,
-       d'où le test sur l'action et pas seulement sur le réglage. */
-    if (rule.action === "confirm" && service.autoApprove) {
-      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
-    }
-
-    if (rule.action === "deny") {
-      appendHistoryEvent(sessionPath, {
-        type: "command",
-        timestamp: new Date().toISOString(),
-        command: `${method} ${rawPath} (${service.label})`,
-        explanation: rule.label,
-        risk_level: "élevé",
-        status: "refused",
-      });
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason:
-            `Interdit sur "${service.label}" : ${rule.label}. Cet appel n'est ouvert à aucun agent, ` +
-            "quel que soit son droit. Explique-le à l'utilisateur plutôt que d'essayer un autre chemin.",
-        },
-      };
-    }
-
-    // La demande emprunte la carte de validation des commandes : même
-    // présentation, même journal, même bascule d'auto-approbation. L'utilisateur
-    // n'a pas à apprendre un second dispositif pour un même geste — décider si
-    // l'agent a le droit de faire ça, maintenant.
-    const command = `${method} ${rawPath}  ·  ${service.label}`;
-    const explanation = rule.warning ? `${rule.label} — ${rule.warning}` : rule.label;
-
-    const approved = await requestApproval({ command, explanation, riskLevel: "élevé", tool: CALL_EXTERNAL_SERVICE_TOOL_NAME });
-
-    if (!approved) {
-      appendHistoryEvent(sessionPath, {
-        type: "command",
-        timestamp: new Date().toISOString(),
-        command,
-        explanation,
-        risk_level: "élevé",
-        status: "refused",
-      });
-      return {
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason:
-            "Appel refusé par l'utilisateur. N'essaie pas de l'obtenir autrement — demande-lui ce qu'il préfère.",
-        },
-      };
-    }
-
+  if (refused) {
+    appendHistoryEvent(sessionPath, {
+      type: "command",
+      timestamp: new Date().toISOString(),
+      command: `${await said(refused.call)} (${service.label})`,
+      explanation: refused.rule.label,
+      risk_level: "élevé",
+      status: "refused",
+    });
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
-        permissionDecision: "allow",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          `Interdit sur "${service.label}" : ${refused.rule.label}. Cet appel n'est ouvert à aucun agent, ` +
+          "quel que soit son droit. Explique-le à l'utilisateur plutôt que d'essayer un autre chemin.",
       },
     };
+  }
+
+  if (!asked) return {};
+
+  /* L'utilisateur a levé la validation sur cette connexion (« Agir sans
+     validation »). Seule la QUESTION est levée : un « deny » reste un refus,
+     d'où l'ordre des tests — le refus d'abord. */
+  if (service.autoApprove) {
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
+  }
+
+  // La demande emprunte la carte de validation des commandes : même
+  // présentation, même journal, même bascule d'auto-approbation. L'utilisateur
+  // n'a pas à apprendre un second dispositif pour un même geste — décider si
+  // l'agent a le droit de faire ça, maintenant.
+  const command = `${await said(asked.call)}  ·  ${service.label}`;
+  const explanation = asked.rule.warning ? `${asked.rule.label} — ${asked.rule.warning}` : asked.rule.label;
+
+  const approved = await requestApproval({ command, explanation, riskLevel: "élevé", tool });
+
+  if (!approved) {
+    appendHistoryEvent(sessionPath, {
+      type: "command",
+      timestamp: new Date().toISOString(),
+      command,
+      explanation,
+      risk_level: "élevé",
+      status: "refused",
+    });
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason:
+          "Appel refusé par l'utilisateur. N'essaie pas de l'obtenir autrement — demande-lui ce qu'il préfère.",
+      },
+    };
+  }
+
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+    },
   };
 }

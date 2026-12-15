@@ -115,6 +115,11 @@ export interface AgentMeta {
    *  l'agent aussi sûrement que canTalkToAgents à faux. Sans effet si
    *  canTalkToAgents est faux : l'outil n'est alors pas monté du tout. */
   allowedAgentIds?: string[];
+  /** May call on every agent, those created later included (2026-12-04): the
+   *  list above is then not read — it is kept, and counts again once this is
+   *  off. Only a human sets it; never brought by an import. No effect without
+   *  canTalkToAgents. */
+  canTalkToAllAgents?: boolean;
   /** Affiche les échanges avec les autres agents dans le fil de conversation.
    *  Réglage d'affichage : le serveur enregistre et diffuse ces échanges dans
    *  tous les cas, seule leur visibilité change. */
@@ -549,6 +554,8 @@ export interface CreateAgentInput {
   canManageAgents?: boolean;
   canTalkToAgents?: boolean;
   allowedAgentIds?: string[];
+  /** Every agent, whatever the list (a copy keeps it; see AgentMeta). */
+  canTalkToAllAgents?: boolean;
   showAgentExchanges?: boolean;
   /** Afficher dans le fil les appels aux services externes. Comme
    *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
@@ -616,6 +623,7 @@ export function createAgent(input: CreateAgentInput, origin: { via?: "duplicate"
     // Like canTalkToAgents: allowed when absent, so only a refusal is written.
     ...(input.canRemember === false ? { canRemember: false } : {}),
     ...(input.allowedAgentIds ? { allowedAgentIds: input.allowedAgentIds } : {}),
+    ...(input.canTalkToAllAgents ? { canTalkToAllAgents: true } : {}),
     ...(input.showAgentExchanges ? { showAgentExchanges: true } : {}),
     ...(input.showServiceCalls ? { showServiceCalls: true } : {}),
     ...(input.autoApproveAll ? { autoApproveAll: true } : {}),
@@ -780,6 +788,7 @@ export interface AgentRightsPatch {
   /** Liste = restreindre à ces agents ; `null` = retirer la restriction (tous),
    *  comme categoryId ; absent = ne pas toucher au réglage existant. */
   allowedAgentIds?: string[] | null;
+  canTalkToAllAgents?: boolean;
   showAgentExchanges?: boolean;
   /** Afficher dans le fil les appels aux services externes. Comme
    *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
@@ -847,6 +856,7 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
           canRemember: current.canRemember,
           memoryReview: current.memoryReview,
           allowedAgentIds: current.allowedAgentIds,
+          canTalkToAllAgents: current.canTalkToAllAgents,
           showAgentExchanges: current.showAgentExchanges,
           canSchedule: current.canSchedule,
           canBrowseWeb: current.canBrowseWeb,
@@ -876,6 +886,7 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
         // agent qu'on a restreint une fois.
         allowedAgentIds:
           patch.allowedAgentIds !== undefined ? (patch.allowedAgentIds ?? undefined) : current.allowedAgentIds,
+        canTalkToAllAgents: patch.canTalkToAllAgents ?? current.canTalkToAllAgents,
         showAgentExchanges: patch.showAgentExchanges ?? current.showAgentExchanges,
         showServiceCalls: patch.showServiceCalls ?? current.showServiceCalls,
         autoApproveAll: patch.autoApproveAll ?? current.autoApproveAll,
@@ -902,6 +913,7 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
         canRemember: current.canRemember,
         memoryReview: current.memoryReview,
         allowedAgentIds: current.allowedAgentIds,
+        canTalkToAllAgents: current.canTalkToAllAgents,
         showAgentExchanges: current.showAgentExchanges,
         canSchedule: current.canSchedule,
         canBrowseWeb: current.canBrowseWeb,

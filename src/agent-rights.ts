@@ -95,8 +95,10 @@ export interface AgentRights {
   /** The agents this one may call on. Since 2026-10-28 (the owner's rule) the
    *  list is empty by default — the right to talk opens nobody by itself —,
    *  and an agent.json without the key holds none. The agents from before kept what
-   *  they had (relations-migration.ts). Never read directly: go through
-   *  reachableAgents(), which applies canTalkToAgents too. */
+   *  they had (relations-migration.ts). `undefined` is every agent, those
+   *  created later included: the agent's `canTalkToAllAgents`, set by a human
+   *  (2026-12-04). Never read directly: go through reachableAgents(), which
+   *  applies canTalkToAgents too. */
   allowedAgentIds?: string[];
 }
 
@@ -197,7 +199,9 @@ export function resolveRights(meta: AgentMeta | undefined): AgentRights {
     subagentsPerMessage: clampSubagents(meta?.subagentsPerMessage),
     subagentModel: meta?.subagentModel?.trim() ?? "",
     servicesReadOnly: meta?.servicesReadOnly ?? false,
-    allowedAgentIds: meta?.allowedAgentIds ?? [],
+    // No list at all when every agent is opened: nothing to keep up to date
+    // when an agent is created, the tool and the prompt read who exists.
+    allowedAgentIds: meta?.canTalkToAllAgents === true && !meta.plugin ? undefined : (meta?.allowedAgentIds ?? []),
   };
 }
 
@@ -217,7 +221,7 @@ export function resolveRights(meta: AgentMeta | undefined): AgentRights {
  * se disent pareil dans le prompt : personne à qui parler.
  */
 export function reachableAgents(meta: AgentMeta | undefined, others: AgentMeta[]): AgentMeta[] {
-  // An agent's list is explicit (empty by default).
+  // An agent's list is explicit (empty by default), or absent: every agent.
   const rights = resolveRights(meta);
   if (!rights.canTalkToAgents) return [];
   if (!rights.allowedAgentIds) return others;

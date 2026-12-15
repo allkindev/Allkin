@@ -1,5 +1,5 @@
 /**
- * Catalogue of plugins — Allkin's four repositories and the sources the user
+ * Catalogue of plugins — Allkin's own repository and the sources the user
  * adds (see repos.ts), read as one catalogue.
  *
  * Même contrat que le dépôt de modèles (voir agent-models-repo.ts) : le
@@ -231,7 +231,7 @@ const isoDate = (value: unknown): string | undefined => (typeof value === "strin
 
 /**
  * An agent of a repository (2026-10-27; the models of agents of
- * allkin-agents since 2026-11-03): the content of an export, unzipped in
+ * Allkin's own repository since 2026-11-03): the content of an export, unzipped in
  * agents/<id>/ of the repository — agent.json (the card), CLAUDE.md (the
  * role), READMEs, optionally memory, dependencies and a picture. Installed
  * through the identity card of an import (fetchCatalogueAgentArchive zips the
@@ -293,7 +293,7 @@ function extname(path: string): string {
 }
 
 /** The cache of one remote source. */
-function cachePath(repoId: string): string {
+export function cachePath(repoId: string): string {
   return join(CACHE_DIR, `allkin-plugins-${repoId}.json`);
 }
 
@@ -486,7 +486,7 @@ async function fetchRemoteCatalogue(repo: RemoteRepo, refresh: boolean, strict =
 }
 
 /**
- * The catalogue of every source, merged: Allkin's four first, then the added
+ * The catalogue of every source, merged: Allkin's own first, then the added
  * ones, in their order. A source that does not answer is skipped and named in
  * `failed` — it must not hide the others —, unless nothing at all could be
  * read: the first failure is then the error of the catalogue. An id already

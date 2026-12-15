@@ -107,6 +107,9 @@ export interface HistoryEvent {
     | "agent_exchange"
     | "image"
     | "media"
+    // Files a tool saved in the agent's folder for the user to open — the
+    // attachments of a mail (gmail-tool.ts): `files`.
+    | "files"
     | "form"
     | "compact_summary"
     | "memory"
@@ -141,8 +144,9 @@ export interface HistoryEvent {
    *  laissait une trace, un appel à Gmail ou à un agenda n'en laissait aucune —
    *  alors que le second touche des données qui ne sont pas sur la machine. */
   service?: ServiceCallRecord;
-  /** "user_message" events only: the files sent with the message, as their
-   *  copies in the agent's Upload/ (attachments.ts) — the thread shows them. */
+  /** "user_message" events: the files sent with the message, as their
+   *  copies in the agent's Upload/ (attachments.ts) — the thread shows them.
+   *  "files" events: the files a tool saved in the agent's folder. */
   files?: MessageFile[];
   /** Renseigné pour les seuls événements "image". */
   image?: ImageRecord;

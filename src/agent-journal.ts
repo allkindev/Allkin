@@ -19,6 +19,7 @@ const SWITCHES = [
   "canReadSystem",
   "canManageAgents",
   "canTalkToAgents",
+  "canTalkToAllAgents",
   "canSchedule",
   "canBrowseWeb",
   "canRemember",

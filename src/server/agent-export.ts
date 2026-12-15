@@ -220,7 +220,7 @@ function agentDependencies(agent: AgentMeta, aliases?: Map<string, string>): Age
 
 /* ---- The README of a model (2026-11-21, the owner's request) ----
    An exported agent is a model of agent: the same folder as one of
-   allkin-agents, its README.md at the root saying how to use it and what it
+   the Allkin Hub's, its README.md at the root saying how to use it and what it
    needs — not what it does, which its description says. The agent keeps it in
    its own folder (agents/<id>/README.md, out of data/: no tool of the agent
    writes there), written in the export window, brought by an import, and
@@ -418,7 +418,7 @@ export interface AgentImportOverrides {
 /** The rights a card may grant at the import (2026-11-22, the owner: the
  *  rights of an Allkin model switched on at once, those of any other archive
  *  switched on by hand): each key of the card → the fields of the archive it
- *  brings back, as the archive has them. `allowedAgentIds` and the services
+ *  brings back, as the archive has them. `allowedAgentIds`, "every agent" and the services
  *  are never among them (a service is replaced on the card, see `services`). */
 export const GRANTABLE_RIGHTS: Record<string, readonly (keyof AgentMeta)[]> = {
   system: ["canAdminSystem", "canReadSystem"],
@@ -710,6 +710,7 @@ export const RIGHTS_NEVER_IMPORTED = [
   "autoApproveCommands",
   "enabledServiceIds",
   "allowedAgentIds",
+  "canTalkToAllAgents",
 ] as const;
 
 /** The name a skill of the archive is shown under: its own here, else the one

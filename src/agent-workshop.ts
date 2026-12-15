@@ -10,7 +10,7 @@
  *   - that folder registered as a repository of the user's own (repos.ts,
  *     `agent`), so that what the agent makes shows in the Add window of the
  *     Integrations page and on the Services page — pending, like anything
- *     that does not come from Allkin's four. ONLY THE USER INSTALLS;
+ *     that does not come from Allkin's own repository. ONLY THE USER INSTALLS;
  *   - the workshop tools (workshop-tool.ts), read-only on that folder.
  *
  * A competence never widens a right: no shell, no network, no installation

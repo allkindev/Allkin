@@ -1065,10 +1065,18 @@ function showToast(message, kind = "ok") {
 }
 
 async function api(path, options) {
-  const res = await fetch(path, {
-    ...options,
-    headers: { "Content-Type": "application/json", ...(options && options.headers) },
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options && options.headers) },
+    });
+  } catch (err) {
+    // The request never reached the server: the connection watch asks the
+    // wire at once (web/connection.js). An aborted request says nothing.
+    if (!err || err.name !== "AbortError") netWatch.probe();
+    throw err;
+  }
   // Un 401 signifie « ta session ne vaut plus rien » — sauf sur les routes qui
   // servent justement à en obtenir une : là, il signifie « mauvais mot de
   // passe », et son message doit arriver tel quel à l'utilisateur. Les routes
@@ -3716,6 +3724,8 @@ el("ob-step-provider").addEventListener("submit", async (e) => {
 });
 
 function closeSockets() {
+  // Closed on purpose: nothing is watched until the next sign-in (web/connection.js).
+  if (state.activityWs) netWatch.socketClosed(state.activityWs, { ended: true });
   if (state.ws) state.ws.close();
   if (state.activityWs) state.activityWs.close();
 }
@@ -3873,11 +3883,10 @@ let shownScroll = null;
  * et la clé recalculée au retour n'était ni l'une ni l'autre : rien à
  * restaurer, la conversation repartait en bas.
  *
- * L'identifiant de l'ONGLET règle tout cela. Il est unique, connu dès
- * l'activation, et il désigne exactement ce qu'on veut retrouver : une vue
- * ouverte. Changer de session dans un onglet recharge son contenu et le ramène
- * en bas, ce qui est le comportement attendu — la position mémorisée ne se
- * rapportait de toute façon plus au même texte.
+ * What the window itself is settles it: its agent and its path, known as
+ * soon as it is activated and unchanged by what loads afterwards. Another
+ * session shown in the same window reloads its content and opens at its
+ * foot (loadChatContent): the position remembered was not about that text.
  */
 function scrollKeyFor(view) {
   const tab = activeTab();
@@ -3889,13 +3898,46 @@ function scrollKeyFor(view) {
 
      Le mode d'un onglet fichier, lui, change ce qu'on lit (aperçu ou source) :
      deux positions distinctes, donc deux clés. */
-  const base = `${view}:${tab.id}`;
+  /* What the window shows — its agent and its path, which is what makes it
+     one window (findTab) —, never its id: an id is a number given in the
+     order of the windows at each load of the page, and the positions are
+     kept across a reload. Keyed by id, a window closed before the reload
+     handed every later window the position of its neighbour. */
+  const base = `${view}:${tab.agentId ?? ""}:${tab.path ?? ""}`;
   const suffix = tabKindDef(view)?.scrollKeySuffix?.(tab);
   return suffix ? `${base}:${suffix}` : base;
 }
 
+/** Scrollers whose content is being drawn (a thread emptied, then replayed):
+ *  their position passes by 0 and says nothing until the drawing is done, so
+ *  it is not remembered meanwhile — what was remembered before stands. */
+const scrollHeld = new WeakSet();
+
 function rememberScroll() {
-  if (shownScroll?.element) scrollMemory.set(shownScroll.key, shownScroll.element.scrollTop);
+  const shown = shownScroll;
+  if (!shown?.element || scrollHeld.has(shown.element)) return;
+  // Written last: what is kept across a reload is the last positions used.
+  scrollMemory.delete(shown.key);
+  scrollMemory.set(shown.key, shown.element.scrollTop);
+}
+
+/**
+ * The content of `element` is drawn, whole, in its final layout: the position
+ * remembered for it is put back one last time — as far as the content goes
+ * when it grew shorter — and forgotten, so that nothing brings the reader back
+ * to it later (applyScroll keeps a position that did not hold, for the views
+ * whose content comes in several times). `restore: false` only forgets it: the
+ * caller placed the reader itself. Returns whether a position was put back.
+ */
+function settleScroll(element, { restore = true } = {}) {
+  scrollHeld.delete(element);
+  const shown = shownScroll;
+  if (!shown || shown.element !== element) return false;
+  const target = shown.target;
+  shown.target = undefined;
+  if (!restore || target === undefined) return false;
+  element.scrollTop = target;
+  return true;
 }
 
 function restoreScroll() {
@@ -4765,7 +4807,8 @@ function restoreTabs(serverCopy) {
   const local = readLocalTabs();
   if (local && Array.isArray(local.scroll)) {
     for (const [key, top] of local.scroll) {
-      if (typeof key === "string" && typeof top === "number") scrollMemory.set(key, top);
+      // A key of before (a window's id, see scrollKeyFor) names no window any more.
+      if (typeof key === "string" && typeof top === "number" && !/^[^:]*:tab-\d+(?::|$)/.test(key)) scrollMemory.set(key, top);
     }
   }
   let saved = local && Array.isArray(local.tabs) ? local : null;
@@ -10080,7 +10123,10 @@ function restoreStashedChat(agentId, sessionId, chatTab) {
   if (stash.work) setThinking(true, stash.work);
   applyExchangeVisibility();
   applyAutoApprove();
+  // Its own position: the one remembered for the window was another session's.
+  settleScroll(container, { restore: false });
   container.scrollTop = stash.scrollTop;
+  noteChatFoot();
   updateChatScrollArrows();
   renderedChat = { agentId, sessionId };
   markAgentReadIfVisible(agentId);
@@ -10171,6 +10217,10 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
     state.currentSessionId = renderedChat.sessionId;
     markCurrentSessions();
     markAgentReadIfVisible(agentId);
+    // Where it was left, once and for all (showView put the position back).
+    settleScroll(el("chat-messages"));
+    noteChatFoot();
+    updateChatScrollArrows();
     return;
   }
   // Another session of the same agent: the thread shown is set aside, whole,
@@ -10181,9 +10231,20 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
     stashShownChat();
     if (restoreStashedChat(agentId, wantedSessionId, chatTab)) return;
   }
-  clearChat();
+  // `opts.quiet` (2026-12-07, a conversation revived after a cut): the thread
+  // stays on screen while the server is asked, and is drawn again in one go
+  // once it answered — no empty thread, no loading page; the reader stays
+  // where they were. A failure leaves the thread as it is, without a word:
+  // the caller tries again.
+  const quiet = opts.quiet === true;
+  const thread = el("chat-messages");
+  if (!quiet) {
+    // Emptied, then replayed: its position means nothing until it is drawn.
+    scrollHeld.add(thread);
+    clearChat();
+  }
   const token = ++chatLoadToken;
-  setChatLoading(true);
+  if (!quiet) setChatLoading(true);
 
   try {
     // Chargés avant de rejouer l'historique : appendMessage a besoin de savoir
@@ -10200,12 +10261,24 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
 
     const { events, sessionId, pendingApprovals, pendingForms } = feed;
     if (chatLoadToken !== token) return;
+    // Read again in place: where the reader is now — they may have scrolled
+    // while the server was asked —, or null at the foot of the thread.
+    const keepTop = quiet && thread.scrollHeight - thread.scrollTop - thread.clientHeight >= 80 ? thread.scrollTop : null;
+    scrollHeld.add(thread);
+    if (quiet) clearChat();
+    // The indicator centres the empty thread: it goes before the replay, or
+    // every position below would be measured on a layout that is not the
+    // thread's (half of it out of reach above).
+    setChatLoading(false);
     state.currentAgentId = agentId;
     // The session shown is the one the server served: the composer writes to
     // it, and the window remembers it for the next visit.
     state.currentSessionId = sessionId;
     // The row of this session, under its agent in the sidebar's lists.
     markCurrentSessions();
+    // The position remembered for the window is this session's only when the
+    // window comes back to the session it showed: another one opens at its foot.
+    const sameSession = !chatTab?.sessionId || chatTab.sessionId === sessionId;
     if (chatTab && chatTab.sessionId !== sessionId) {
       chatTab.sessionId = sessionId;
       // A window pinned to a session that is no longer active follows the
@@ -10260,6 +10333,7 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
       else if (event.type === "context_compacted") appendContextLine(event.compact, event.timestamp);
       else if (event.type === "image") appendImageCard(agentId, event.image, event.timestamp);
       else if (event.type === "media") appendMediaCard(agentId, event.media, event.timestamp);
+      else if (event.type === "files") appendSavedFiles(agentId, event.files, event.timestamp);
       else if (event.type === "memory") appendMemoryLine(event.memory, event.timestamp, agentId);
       else if (event.type === "work_folder" && typeof appendWorkFolderLine === "function") appendWorkFolderLine(event.workFolder, event.timestamp);
       else if (event.type === "work_file" && typeof appendWorkFileLine === "function") appendWorkFileLine(event.workFile, event.timestamp);
@@ -10292,16 +10366,26 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
     // seulement ce qui arrivera ensuite.
     applyExchangeVisibility();
     applyAutoApprove();
-    // Chaque message ajouté fait suivre le bas de la conversation : la position
-    // mémorisée ne peut être reposée qu'ici, une fois le rejeu terminé. Sans
-    // mémoire — conversation neuve — on reste donc en bas, sur le dernier message.
-    applyScroll();
+    // Every message added follows the foot of the thread: the reader is
+    // placed here, once the replay is done, and the position remembered for
+    // the window is forgotten either way — nothing brings them back to it.
+    if (quiet) {
+      // Read again in place: someone reading above the foot stays there (what
+      // arrived meanwhile is under them, the arrow down says so).
+      settleScroll(thread, { restore: false });
+      thread.scrollTop = keepTop ?? thread.scrollHeight;
+    } else if (!settleScroll(thread, { restore: sameSession })) {
+      // Nothing remembered — a conversation never shown here: its last message.
+      thread.scrollTop = thread.scrollHeight;
+    }
+    noteChatFoot();
+    updateChatScrollArrows();
 
     connectWebSocket(agentId, state.currentSessionId);
     renderedChat = { agentId, sessionId: state.currentSessionId };
     markAgentReadIfVisible(agentId, events);
   } catch (err) {
-    if (chatLoadToken === token) appendSystemNote(t("chat.load.failed", { message: err.message }));
+    if (chatLoadToken === token && !quiet) appendSystemNote(t("chat.load.failed", { message: err.message }));
   } finally {
     if (chatLoadToken === token) setChatLoading(false);
   }
@@ -12017,6 +12101,7 @@ function applyRightsToForm(form, agent) {
   const access = agent.canAdminSystem ? "admin" : agent.canReadSystem ? "read" : "none";
   for (const radio of form.elements.systemAccess) radio.checked = radio.value === access;
   form.elements.canTalkToAgents.checked = agent.canTalkToAgents !== false;
+  form.elements.canTalkToAllAgents.checked = agent.canTalkToAllAgents === true;
   form.elements.canManageAgents.checked = agent.canManageAgents ?? false;
   form.elements.showAgentExchanges.checked = agent.showAgentExchanges ?? false;
   form.elements.showServiceCalls.checked = agent.showServiceCalls ?? false;
@@ -12256,10 +12341,17 @@ function syncAgentDependencies() {
   // Agents it can call on: without the right to talk, the tool is not mounted.
   const canTalk = form.elements.canTalkToAgents.checked;
   for (const button of el("config-allowed-agents-list").querySelectorAll("button")) button.disabled = !canTalk;
-  el("config-allowed-agents-add").disabled = !canTalk;
+  el("config-allowed-agents-add").disabled = !canTalk || configLists.relations.items.length === 0;
   el("config-allowed-agents-list").classList.toggle("is-locked", !canTalk);
   const lockNote = el("config-allowed-agents-lock");
   lockNote.classList.toggle("hidden", canTalk);
+  // "Every agent" (2026-12-04), those created later included: the list means
+  // nothing while it is on — hidden with its +, kept as it is, back once off.
+  const everyAgent = form.elements.canTalkToAllAgents;
+  everyAgent.disabled = !canTalk;
+  everyAgent.closest(".option-row").classList.toggle("is-locked", !canTalk);
+  el("config-allowed-agents-list").classList.toggle("hidden", everyAgent.checked || configLists.relations.items.length === 0);
+  el("config-allowed-agents-add").classList.toggle("hidden", everyAgent.checked);
 
   // Read-only services: nothing to restrict when no service is granted.
   const hasService = configLists.services.ids.length > 0;
@@ -12569,8 +12661,7 @@ function renderConfigAllowedAgents(agent) {
   const others = (state.agents ?? []).filter((a) => a.id !== agent.id && !a.plugin && !a.disabled);
   configLists.relations.items = others.map((a) => ({ id: a.id, name: a.name, note: a.description || "", source: a }));
   configLists.relations.ids = configListIdsOf("relations", agent);
-  // Nobody else yet: nothing to list.
-  el("config-allowed-agents-group").classList.toggle("hidden", others.length === 0);
+  // Nobody else yet: nothing to list, and "Every agent" alone to set ahead.
   drawConfigList("relations");
 }
 
@@ -16703,6 +16794,7 @@ const HUB_ICONS = {
   split: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M200,42H56A14,14,0,0,0,42,56V200a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V56A14,14,0,0,0,200,42ZM54,200V56a2,2,0,0,1,2-2h66V202H56A2,2,0,0,1,54,200Zm148,0a2,2,0,0,1-2,2H134V54h66a2,2,0,0,1,2,2Z"/></g>',
   splitOff: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,34H48A14,14,0,0,0,34,48V208a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V48A14,14,0,0,0,208,34Zm2,174a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V48a2,2,0,0,1,2-2H208a2,2,0,0,1,2,2ZM164.24,100.24,136.48,128l27.76,27.76a6,6,0,1,1-8.48,8.48L128,136.48l-27.76,27.76a6,6,0,0,1-8.48-8.48L119.52,128,91.76,100.24a6,6,0,0,1,8.48-8.48L128,119.52l27.76-27.76a6,6,0,0,1,8.48,8.48Z"/></g>',
   workspace: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM40,54H216a2,2,0,0,1,2,2V98H38V56A2,2,0,0,1,40,54ZM38,200V110H98v92H40A2,2,0,0,1,38,200Zm178,2H110V110H218v90A2,2,0,0,1,216,202Z"/></g>',
+  zoomIn: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M150,112a6,6,0,0,1-6,6H118v26a6,6,0,0,1-12,0V118H80a6,6,0,0,1,0-12h26V80a6,6,0,0,1,12,0v26h26A6,6,0,0,1,150,112Zm78.24,116.24a6,6,0,0,1-8.48,0l-51.38-51.38a86.15,86.15,0,1,1,8.48-8.48l51.38,51.38A6,6,0,0,1,228.24,228.24ZM112,186a74,74,0,1,0-74-74A74.09,74.09,0,0,0,112,186Z"/></g>',
   pin: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M233.91,82.79,173.22,22.1a14,14,0,0,0-19.81,0L98.93,76.77c-9.52-3.25-34-8.34-59.71,12.41A14,14,0,0,0,38.1,110l49.71,49.71-44.05,44a6,6,0,1,0,8.48,8.48l44.05-44.05L146,217.89a14,14,0,0,0,9.9,4.11q.49,0,1,0a14,14,0,0,0,10.19-5.54c19.72-26.21,17.15-47.23,12.46-59.3l54.37-54.55A14,14,0,0,0,233.91,82.79ZM225.42,94.1h0l-57.27,57.46a6,6,0,0,0-1.11,6.92c9.94,19.88-1.71,40.32-9.54,50.72a2,2,0,0,1-3,.2L46.58,101.51a2,2,0,0,1,.18-3c12.5-10.09,24.5-12.76,33.7-12.76a42.13,42.13,0,0,1,17.25,3.41A6,6,0,0,0,104.64,88L161.9,30.59a2,2,0,0,1,2.83,0l60.69,60.68A2,2,0,0,1,225.42,94.1Z"/></g>',
   unpin: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M52.44,36A6,6,0,0,0,43.56,44L71.27,74.51C61.78,76,50.6,80,39.22,89.18A14,14,0,0,0,38.1,110l49.71,49.71-44.05,44a6,6,0,1,0,8.48,8.48l44.05-44.05L146,217.89a14,14,0,0,0,9.9,4.11q.49,0,1,0a14,14,0,0,0,10.19-5.54,85.51,85.51,0,0,0,12.44-22.84l24,26.45a6,6,0,1,0,8.87-8.08ZM157.49,209.21a2,2,0,0,1-3,.2L46.58,101.51a2,2,0,0,1,.18-3c13.18-10.64,25.84-12.9,34.79-12.7L170,183.11C167.83,193.74,162.11,203.07,157.49,209.21Zm76.42-106.62-44.65,44.78a6,6,0,1,1-8.5-8.47l44.65-44.79a2,2,0,0,0,0-2.84L164.73,30.59a2,2,0,0,0-2.83,0L120.68,71.94a6,6,0,0,1-8.5-8.47l41.23-41.36a14,14,0,0,1,19.81,0l60.69,60.69A14,14,0,0,1,233.91,102.59Z"/></g>',
 };
@@ -17630,9 +17722,11 @@ async function setServicePaused(service, paused) {
 }
 
 async function deleteService(service) {
+  // An account takes its products with it.
+  const products = servicesCache.filter((one) => one.accountId === service.id).map((one) => one.label);
   const ok = await appConfirm({
     title: t("services.delete.title", { name: service.label }),
-    text: t("services.delete.text"),
+    text: products.length ? t("services.delete.text.account", { names: products.join(", ") }) : t("services.delete.text"),
     okLabel: t("common.delete"),
     danger: true,
   });
@@ -17740,6 +17834,32 @@ function champsDuPreset(preset) {
     expose: cle,
     autoApprove,
     ssh: false,
+  };
+}
+
+/** The definitions that may be connected through this one (their `account`),
+ *  by name: the products of an account. */
+function accountProductsOf(provider) {
+  return Object.entries(presetsCache)
+    .filter(([, preset]) => preset.account === provider)
+    .sort((a, b) => String(a[1].label).localeCompare(String(b[1].label), I18n.locale, { sensitivity: "base" }));
+}
+
+/** The fields of the page for this service: the definition's, then what an
+ *  account changes — its products in place of scopes of its own, and for a
+ *  product connected through an account, no identifiers at all. */
+function champsDuService(preset, provider, existant) {
+  const champs = champsDuPreset(preset);
+  const linked = Boolean(existant?.accountId);
+  const products = !linked && accountProductsOf(provider).length > 0;
+  return {
+    ...champs,
+    oauth: champs.oauth && !linked,
+    googleScopes: champs.googleScopes && !linked && !products,
+    products,
+    via: linked,
+    // Offered on a new one only: a saved service keeps the way it was connected.
+    offer: !existant && Boolean(preset.account) && Boolean(presetsCache[preset.account]),
   };
 }
 
@@ -17856,14 +17976,14 @@ function openServicePicker() {
  *  last; a search keeps the headings of what it finds. */
 /* ---- Repositories ----
    Where agents, integrations, competences and services come from
-   (src/repos.ts): Allkin's four — agents, integrations, competences,
-   services —, locked, then the ones added here (an https address, the page
+   (src/repos.ts): Allkin's own, the Allkin Hub — agents, integrations,
+   competences, services —, locked, then the ones added here (an https address, the page
    of a GitHub repository or a folder of this machine) and the ones a plugin
    brings. The list is a group of Settings › System (2026-11-03; a window of
    the Integrations and Services pages until then). */
 
 /** The ids of Allkin's own repositories, past and present: what comes from them is Allkin's. */
-const BUILTIN_REPO_IDS = new Set(["allkin-agents", "allkin-integrations", "allkin-skills", "allkin-services", "allkin", "experimental"]);
+const BUILTIN_REPO_IDS = new Set(["allkin-hub", "allkin-agents", "allkin-integrations", "allkin-skills", "allkin-services", "allkin", "experimental"]);
 
 // One icon per kind of source: Allkin's own, a folder, an address.
 const REPO_ICONS = {
@@ -17890,7 +18010,7 @@ async function afterReposChanged() {
   }
 }
 
-/** The group of the Settings: one row per source, Allkin's four locked. */
+/** The group of the Settings: one row per source, Allkin's own locked. */
 async function renderSettingsRepos() {
   const list = el("settings-repos-list");
   let repos = [];
@@ -17901,7 +18021,7 @@ async function renderSettingsRepos() {
   }
   list.replaceChildren();
   for (const repo of repos) {
-    const kind = repo.builtin ? repo.kind : repo.local ? "local" : "remote";
+    const kind = repo.builtin ? "builtin" : repo.local ? "local" : "remote";
     const row = document.createElement("div");
     row.className = "repos-row";
     // The full address is one hover away: the line itself stays short.
@@ -17909,7 +18029,7 @@ async function renderSettingsRepos() {
 
     const tile = document.createElement("span");
     tile.className = `repos-row-icon repos-row-icon--${kind}`;
-    tile.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${REPO_ICONS[repo.builtin ? "builtin" : kind]}</svg>`;
+    tile.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${REPO_ICONS[kind]}</svg>`;
 
     const text = document.createElement("div");
     text.className = "repos-row-text";
@@ -17918,8 +18038,8 @@ async function renderSettingsRepos() {
     name.textContent = repo.name;
     const sub = document.createElement("div");
     sub.className = "repos-row-sub";
-    // One of Allkin's says what it holds; the others, where they are.
-    if (repo.builtin) sub.textContent = `${t(`repos.builtin.kind.${repo.kind}`)} · ${(repo.homepage ?? repo.location).replace(/^https?:\/\//, "")}`;
+    // Allkin's own says what it holds; the others, where they are.
+    if (repo.builtin) sub.textContent = `${t("repos.builtin.holds")} · ${(repo.homepage ?? repo.location).replace(/^https?:\/\//, "")}`;
     else if (repo.missing) sub.textContent = t("repos.missing");
     else {
       sub.classList.add("repos-row-sub--path");
@@ -18230,6 +18350,8 @@ async function openServiceConfigPage(providerKey, existant) {
   }
   const preset = presets[providerKey] ?? {};
   const edition = Boolean(existant);
+  // The products of an account are read from the catalogue the page holds.
+  if (Object.keys(presets).length) presetsCache = presets;
   Object.assign(servicePage, { provider: providerKey, existant, preset, redirectUri: oauthRedirectUri });
   // What it serves to the agents: rows of its own, for a saved service.
   void renderServiceCapabilities(edition ? existant : null);
@@ -18237,8 +18359,9 @@ async function openServiceConfigPage(providerKey, existant) {
   el("oauth-redirect-uri").textContent = oauthRedirectUri;
   poserVignette(el("service-form-icon"), preset);
   el("service-form-title").textContent = edition ? existant.label : preset.label ?? t("services.one");
+  const viaAccount = edition && existant.accountId ? servicesCache.find((one) => one.id === existant.accountId) : null;
   el("service-form-sub").textContent = edition
-    ? [preset.label, t("services.form.addedOn", { date: new Date(existant.createdAt).toLocaleDateString(I18n.locale, { day: "numeric", month: "long", year: "numeric" }) })].filter(Boolean).join(" · ")
+    ? [preset.label, viaAccount ? t("services.form.via.short", { name: viaAccount.label }) : "", t("services.form.addedOn", { date: new Date(existant.createdAt).toLocaleDateString(I18n.locale, { day: "numeric", month: "long", year: "numeric" }) })].filter(Boolean).join(" · ")
     : preset.description ?? "";
   const statusPill = el("service-form-status");
   statusPill.classList.toggle("hidden", !edition);
@@ -18254,7 +18377,8 @@ async function openServiceConfigPage(providerKey, existant) {
   // Toujours sur « Service » à l'ouverture : c'est ce qu'on vient faire.
   switchServiceTab("form");
 
-  const champs = champsDuPreset(preset);
+  const champs = champsDuService(preset, providerKey, existant);
+  servicePage.champs = champs;
   // querySelectorAll : plusieurs rangées peuvent relever du même groupe
   // logique (les quatre réglages fins de la clé, par exemple).
   for (const [nom, visible] of Object.entries(champs)) {
@@ -18416,6 +18540,55 @@ async function openServiceConfigPage(providerKey, existant) {
   );
   if (preset.ssh) fillSshGroup(edition ? existant : null);
 
+  // A product connected through an account: which one, and the way to it.
+  if (champs.via) {
+    setHelpTitle(el("service-via-name"), t("services.form.via.name", { name: viaAccount?.label ?? existant.accountId }));
+    el("service-via-open-btn").classList.toggle("hidden", !viaAccount);
+  }
+  // A product added on its own: the account that could carry it.
+  if (champs.offer) {
+    const account = presets[preset.account];
+    const existing = servicesCache.find((one) => one.provider === preset.account && !one.accountId);
+    setHelpTitle(el("service-offer-title"), t("services.form.offer.title", { account: account.label }));
+    el("service-offer-note").textContent = t("services.form.offer.note", { product: preset.label, account: account.label });
+    el("service-offer-open-btn").textContent = t(existing ? "services.form.offer.open" : "services.form.offer.add", { account: account.label });
+  }
+  // An account: one block per product, its permissions as boxes — ticked
+  // from what was saved; an account of before the products is read from
+  // its scopes.
+  const productList = el("service-product-list");
+  productList.replaceChildren();
+  if (champs.products) {
+    for (const [id, product] of accountProductsOf(providerKey)) {
+      const block = document.createElement("div");
+      block.className = "service-product";
+      const head = document.createElement("div");
+      head.className = "service-product-head";
+      const tile = document.createElement("span");
+      tile.className = "service-tile";
+      poserVignette(tile, product);
+      const name = document.createElement("span");
+      name.textContent = product.label;
+      head.append(tile, name);
+      head.title = product.description ?? "";
+      block.appendChild(head);
+      const saved = edition ? existant.products?.[id] ?? (existant.products ? [] : existant.scopes ?? []) : [];
+      for (const scope of product.commonScopes ?? []) {
+        const label = document.createElement("label");
+        label.className = "checkbox-label";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.name = "productScope";
+        input.dataset.product = id;
+        input.value = scope.value;
+        input.checked = saved.includes(scope.value);
+        label.append(input, ` ${scope.label}`);
+        block.appendChild(label);
+      }
+      productList.appendChild(block);
+    }
+  }
+
   const scopeListEl = el("google-scope-list");
   scopeListEl.innerHTML = "";
   for (const scope of preset.commonScopes ?? []) {
@@ -18445,6 +18618,21 @@ for (const bouton of document.querySelectorAll("#service-tabs .hub-tab")) {
 for (const id of ["service-config-back-btn", "service-cancel-btn"]) {
   el(id).addEventListener("click", () => showServicePanel("browse"));
 }
+
+// A product's account: its page.
+el("service-via-open-btn").addEventListener("click", () => {
+  const account = servicesCache.find((one) => one.id === servicePage.existant?.accountId);
+  if (account) void openServiceConfigPage(account.provider, account);
+});
+
+// A product added on its own: the account that carries it — the one already
+// there, or a new one.
+el("service-offer-open-btn").addEventListener("click", () => {
+  const provider = servicePage.preset?.account;
+  if (!provider) return;
+  const existing = servicesCache.find((one) => one.provider === provider && !one.accountId);
+  void openServiceConfigPage(provider, existing ?? null);
+});
 
 el("copy-redirect-uri-btn").addEventListener("click", async () => {
   try {
@@ -18606,7 +18794,7 @@ el("service-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = el("service-form");
   const { preset, provider: providerChoisi, existant } = servicePage;
-  const champs = champsDuPreset(preset);
+  const champs = servicePage.champs ?? champsDuService(preset, providerChoisi, existant);
 
   const body = {
     label: form.elements.label.value,
@@ -18633,9 +18821,16 @@ el("service-form").addEventListener("submit", async (e) => {
     body.clientId = form.elements.clientId.value;
     body.clientSecret = form.elements.clientSecret.value;
     if (preset.oauthAccountField) body.apiKey = form.elements.apiKey.value;
-    body.scopes = champs.customOauth
-      ? form.elements.scopesText.value.split(/\s+/).filter(Boolean)
-      : [...form.querySelectorAll('input[name="presetScope"]:checked')].map((c) => c.value);
+    if (champs.products) {
+      // An account: what is ticked, product by product. The server makes a
+      // service of each, and asks the provider for all of it at once.
+      body.products = {};
+      for (const box of form.querySelectorAll('input[name="productScope"]:checked')) (body.products[box.dataset.product] ??= []).push(box.value);
+    } else {
+      body.scopes = champs.customOauth
+        ? form.elements.scopesText.value.split(/\s+/).filter(Boolean)
+        : [...form.querySelectorAll('input[name="presetScope"]:checked')].map((c) => c.value);
+    }
     if (champs.customOauth) {
       body.authorizeUrl = form.elements.authorizeUrl.value;
       body.tokenUrl = form.elements.tokenUrl.value;
@@ -18681,15 +18876,25 @@ el("service-form").addEventListener("submit", async (e) => {
     if (firstKey) body.hostKey = firstKey;
 
     bouton.textContent = t("common.saving");
+    let saved = null;
     if (existant) {
-      await api(`/api/services/${existant.id}`, { method: "PATCH", body: JSON.stringify(body) });
+      saved = (await api(`/api/services/${existant.id}`, { method: "PATCH", body: JSON.stringify(body) }))?.service;
     } else {
       const cree = await api("/api/services", { method: "POST", body: JSON.stringify(body) });
+      saved = cree?.service;
       // Le statut stocké doit venir d'une sonde réelle sur l'enregistrement,
       // pas du brouillon : on repasse dessus une fois qu'il existe.
       if (cree?.service?.id) {
         await api("/api/services/test", { method: "POST", body: JSON.stringify({ serviceId: cree.service.id }) }).catch(() => {});
       }
+    }
+    /* A service that asks the user's consent at its provider, just added —
+       or one that was connected and whose identifiers or permissions this
+       save changed —: the consent is the next step, so the page goes there.
+       A service that was already waiting stays where it is. */
+    if (saved?.id && saved.clientId && !saved.accountId && serviceNeedsConsent(saved) && (!existant || existant.status === "connected")) {
+      window.location.href = `/api/services/${encodeURIComponent(saved.id)}/oauth/start`;
+      return;
     }
     showServicePanel("browse");
     showToast(firstKey ? essai.message : t(existant ? "services.saved" : "services.added", { name: body.label }));
@@ -20597,10 +20802,38 @@ el("history-scroll-bottom-btn").addEventListener("click", () => {
 
 // ---- WebSocket / chat ----
 
+/* ---- The foot of the thread, held ----
+   The pictures of a thread are fetched as they near the screen, after the
+   thread is drawn, and make it taller: a reader placed at the foot would find
+   themselves above it, the last message pushed out of view. While the reader
+   is at the foot, a thread that grows by itself keeps them there; a scroll of
+   their own away from it frees them. Told apart by the height: a scroll while
+   the thread kept its height is the reader's. */
+let chatAtFoot = false;
+let chatFootHeight = 0;
+
+/** The reader was placed, or scrolled: whether they are at the foot. */
+function noteChatFoot() {
+  const c = el("chat-messages");
+  chatFootHeight = c.scrollHeight;
+  chatAtFoot = c.scrollHeight - c.scrollTop - c.clientHeight < 4;
+}
+
+/** The thread changed height by itself: at the foot, the reader stays there. */
+function holdChatFoot() {
+  const c = el("chat-messages");
+  if (c.clientHeight === 0) return; // not on screen: nothing to hold
+  if (chatAtFoot) c.scrollTop = c.scrollHeight;
+  else if (c.scrollHeight - c.scrollTop - c.clientHeight < 4) chatAtFoot = true;
+  chatFootHeight = c.scrollHeight;
+}
+
 function clearChat() {
   // Le fil vidé ne décrit plus rien : le prochain passage doit le recharger.
   renderedChat = null;
   el("chat-messages").innerHTML = "";
+  chatAtFoot = false;
+  chatFootHeight = el("chat-messages").scrollHeight;
   /* La case n'est PLUS remise à zéro ici : l'auto-approbation est retenue sur
      l'agent, et l'éteindre à l'écran pendant qu'elle reste active côté serveur
      ferait croire à une protection qui n'existe plus. C'est applyAutoApprove()
@@ -21018,8 +21251,8 @@ function appendImageCard(agentId, record, timestamp) {
   img.loading = "lazy";
   // Fichier déplacé ou supprimé depuis : la carte le dit au lieu d'une icône cassée.
   img.addEventListener("error", () => card.classList.add("is-missing"));
+  // A click enlarges it, a right click opens its menu (web/chat-images.js).
   thumb.appendChild(img);
-  thumb.addEventListener("click", () => openImageLightbox(src, title));
 
   const caption = document.createElement("figcaption");
   const prompt = document.createElement("p");
@@ -21091,14 +21324,10 @@ async function useImageAsAvatar(agentId, src, path) {
   }
 }
 
-/* Images du dossier de l'agent posées dans un message (markdown.js) : un clic
-   les agrandit, et un fichier introuvable se signale au lieu d'une icône
-   cassée. Délégué au document : les messages arrivent et se rejouent sans
-   cesse, un écouteur par image serait à reposer à chaque fois. */
-document.addEventListener("click", (e) => {
-  const img = e.target.closest?.("img.md-img[data-zoom]");
-  if (img) openImageLightbox(img.src, img.alt);
-});
+/* Pictures of the agent's folder shown in a message (markdown.js): a file
+   that cannot be found says so instead of a broken icon. Delegated to the
+   document: messages come and are replayed all the time. A click enlarges
+   them, a right click opens their menu (web/chat-images.js). */
 document.addEventListener(
   "error",
   (e) => {
@@ -21111,38 +21340,6 @@ document.addEventListener(
   },
   true
 );
-
-/** L'image en grand, par-dessus tout. Échap, un clic ou la croix referment. */
-function openImageLightbox(src, caption) {
-  const box = document.createElement("div");
-  box.className = "image-lightbox";
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", t("chat.image"));
-  const img = document.createElement("img");
-  img.src = src;
-  img.alt = caption ?? "";
-  const legend = document.createElement("p");
-  legend.textContent = caption ?? "";
-  const close = document.createElement("button");
-  close.type = "button";
-  close.className = "image-lightbox-close";
-  close.setAttribute("aria-label", t("common.close"));
-  close.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><g class="ph-light" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g><g class="ph-duo" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z" opacity="0.2"/><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></g></svg>';
-  box.append(close, img, legend);
-  const fermer = () => {
-    box.remove();
-    document.removeEventListener("keydown", onKey, true);
-  };
-  const onKey = (e) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      fermer();
-    }
-  };
-  box.addEventListener("click", fermer);
-  document.addEventListener("keydown", onKey, true);
-  document.body.appendChild(box);
-}
 
 /** The summary a compacted session starts from: a folded card at the top
  *  of the thread, the text rendered as markdown. */
@@ -21867,6 +22064,10 @@ function connectWebSocket(agentId, sessionId) {
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${protocol}//${location.host}/ws?agentId=${agentId}&sessionId=${sessionId}`);
   state.ws = ws;
+  // Open again: a conversation that was being revived is (see "A conversation revived").
+  ws.addEventListener("open", () => {
+    if (state.ws === ws) chatRevived();
+  });
 
 
   ws.addEventListener("message", (event) => {
@@ -21955,6 +22156,9 @@ function connectWebSocket(agentId, sessionId) {
     } else if (msg.type === "media_generated") {
       inSessionThread(msg.sessionId, () => appendMediaCard(state.currentAgentId, msg.media, msg.timestamp));
       if (own) markAgentReadIfVisible(state.currentAgentId);
+    } else if (msg.type === "files_saved") {
+      inSessionThread(msg.sessionId, () => appendSavedFiles(state.currentAgentId, msg.files, msg.timestamp));
+      if (own) markAgentReadIfVisible(state.currentAgentId);
     } else if (msg.type === "memory_changed") {
       // Tied to its conversation: another session of the agent keeps its line in its own thread.
       inSessionThread(msg.sessionId, () => appendMemoryLine(msg.memory, msg.timestamp));
@@ -22022,9 +22226,125 @@ function connectWebSocket(agentId, sessionId) {
       void refreshEntryScreen();
       return;
     }
-    appendSystemNote(t("chat.connectionLost"));
+    // A socket lost counts for the connection watch (web/connection.js).
+    netWatch.socketDropped();
+    // The conversation comes back by itself once the wire does.
+    chatLost(agentId);
   });
 }
+
+/* ---- A conversation revived (2026-12-07) ----
+   The conversation's socket lost, the conversation comes back by itself: it
+   is read again from the server, in place (loadChatContent, `quiet`), which
+   opens its socket again. What happened during the cut — the end of an
+   answer, a card waiting — is in what the server serves: nothing is replayed
+   by hand, nothing is asked of the user.
+
+   When to try is the connection watch's word (web/connection.js), never a
+   judgement of its own on the wire: at once while the watch says the wire
+   alive, else when the watch says it back — which the banner's "Try again"
+   brings too. A try that fails waits before the next, 1 s then twice as
+   long up to 30 s, until a socket opens. Only the conversation on screen is
+   revived: one left behind is read again when it is shown, as ever. */
+const CHAT_REVIVE_SOON_MS = 400;
+const CHAT_REVIVE_MAX_MS = 30_000;
+/** The conversation being revived: { agentId, delay, timer, running, held }. */
+let chatRevive = null;
+
+function chatLost(agentId) {
+  if (chatRevive?.agentId !== agentId) {
+    clearTimeout(chatRevive?.timer);
+    chatRevive = { agentId, delay: 1_000, timer: null, running: false, held: false, first: true };
+  }
+  if (chatRevive.first) {
+    // The first try leaves at once: a socket lost alone is back before one notices.
+    chatRevive.first = false;
+    planChatRevive(CHAT_REVIVE_SOON_MS);
+    return;
+  }
+  // A socket that opened and fell again, or never opened: the wait grows.
+  noteChatLost();
+  planChatRevive(chatRevive.delay);
+  chatRevive.delay = Math.min(chatRevive.delay * 2, CHAT_REVIVE_MAX_MS);
+}
+
+function planChatRevive(delay) {
+  if (!chatRevive) return;
+  clearTimeout(chatRevive.timer);
+  chatRevive.timer = setTimeout(() => void tryChatRevive(), delay);
+}
+
+/** The socket of the conversation is open: nothing is being revived any more. */
+function chatRevived() {
+  clearTimeout(chatRevive?.timer);
+  chatRevive = null;
+}
+
+/** Said in the thread while the conversation waits for the wire — once, and
+ *  without taking the reader away from what they read. The thread drawn
+ *  again takes it away. */
+function noteChatLost() {
+  const thread = el("chat-messages");
+  if (thread.querySelector(".chat-lost-note")) return;
+  const atFoot = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  const note = document.createElement("div");
+  note.className = "thinking chat-lost-note";
+  note.setAttribute("role", "status");
+  note.textContent = t("chat.connectionLost");
+  thread.appendChild(note);
+  if (atFoot) thread.scrollTop = thread.scrollHeight;
+}
+
+async function tryChatRevive() {
+  const revive = chatRevive;
+  if (!revive || revive.running) return;
+  const agentId = revive.agentId;
+  // Another conversation took the socket, or this one has it back already.
+  if (state.wsAgentId !== agentId) return chatRevived();
+  if (state.ws && state.ws.readyState <= WebSocket.OPEN) return;
+  // Not on screen any more (another window shown, its session closed): it
+  // is read again when it is shown, a closed socket never being reused.
+  if (renderedChat?.agentId !== agentId || el("chat-messages").getClientRects().length === 0) return chatRevived();
+  // The wire is not there, or nobody looks: the watch or the page's return
+  // says when (see the listeners below).
+  const wire = netWatch.snapshot().state;
+  if (document.visibilityState !== "visible" || !wire || wire === "lost") {
+    revive.held = true;
+    if (wire === "lost") noteChatLost();
+    return;
+  }
+  revive.held = false;
+  revive.running = true;
+  try {
+    const tab = !chatPanelsLentTo() && activeTab()?.kind === "chat" && activeTab().agentId === agentId ? activeTab() : null;
+    await loadChatContent(agentId, renderedChat.sessionId, { quiet: true, ...(chatPanelsLentTo() ? { detached: true } : tab ? { tab } : {}) });
+  } finally {
+    revive.running = false;
+  }
+  if (chatRevive !== revive) return; // revived, or another conversation's turn
+  // Read again, its socket opening: its `open` ends the revival, its `close` plans the next try.
+  if (state.wsAgentId === agentId && state.ws && state.ws.readyState <= WebSocket.OPEN) return;
+  // The server did not answer: later, a little longer each time.
+  noteChatLost();
+  planChatRevive(revive.delay);
+  revive.delay = Math.min(revive.delay * 2, CHAT_REVIVE_MAX_MS);
+}
+
+// The wire is back, or the page is seen again: the conversation that waited tries now.
+netWatch.on((now) => {
+  if (chatRevive?.held && now.state && now.state !== "lost") planChatRevive(CHAT_REVIVE_SOON_MS);
+  // The banner that comes or goes moves the foot of the thread: the note of
+  // the cut, read at the foot, stays in view.
+  if (el("chat-messages").querySelector(".chat-lost-note")) {
+    requestAnimationFrame(() => {
+      const thread = el("chat-messages");
+      if (thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120) thread.scrollTop = thread.scrollHeight;
+    });
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (chatRevive?.held && document.visibilityState === "visible") planChatRevive(CHAT_REVIVE_SOON_MS);
+});
 
 // ---- Pastille « non lu » ----
 // Compteur tenu côté serveur (read-state.ts) ; ce socket ne fait que réveiller
@@ -22088,14 +22408,22 @@ document.addEventListener("visibilitychange", () => {
 // connectWebSocket) — un ping ici pour ce même agent est donc ignoré.
 let activitySocketRetryDelay = 1000;
 const ACTIVITY_SOCKET_MAX_RETRY_DELAY = 30_000;
+/* The next try, when one waits: its timer and its time — the connection
+   banner counts the seconds down, and its button tries at once (2026-12-07). */
+let activityRetryTimer = null;
+let activityRetryAt = 0;
 
 function connectActivitySocket() {
+  clearTimeout(activityRetryTimer);
+  activityRetryAt = 0;
   if (state.activityWs) state.activityWs.close();
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(`${protocol}//${location.host}/ws/activity`);
   state.activityWs = ws;
   ws.addEventListener("open", () => {
     activitySocketRetryDelay = 1000;
+    // The wire is measured on this socket from now on (web/connection.js).
+    netWatch.socketOpened(ws);
     // Inside Allkin Client: this computer, when the client lets agents reach it.
     void announceComputer(ws);
     // The files the page shows, watched again, and the locks of now (web/work-file.js).
@@ -22103,6 +22431,12 @@ function connectActivitySocket() {
   });
   ws.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data);
+    // The answer to the connection watch's heartbeat: its own, heard by
+    // nobody else (web/connection.js).
+    if (msg.type === "net_pong") {
+      netWatch.pong(msg);
+      return;
+    }
     // The tools' interfaces that listen (Allkin.core.onActivity) hear every
     // message first, whatever it is about.
     for (const listener of ACTIVITY_LISTENERS) {
@@ -22272,22 +22606,34 @@ function connectActivitySocket() {
   // reconnexion silencieuse est donc sans risque, et évite de dépendre d'un
   // rechargement de page pour retrouver des statuts vivants.
   ws.addEventListener("close", (event) => {
-    if (state.activityWs !== ws) return; // remplacé entre-temps, rien à faire
+    if (state.activityWs !== ws) {
+      // Replaced meanwhile: nothing to do, and no loss for the connection watch.
+      netWatch.socketClosed(ws);
+      return;
+    }
     // The Chrome of this PC opened for an agent cannot outlive the wire: closed (2026-11-06).
     closeComputerTubes();
     // Session révoquée : se reconnecter en boucle ne ferait que collectionner
     // des 401 — on repasse par l'écran d'entrée.
     if (event.code === 4001) {
+      netWatch.socketClosed(ws, { ended: true });
       void refreshEntryScreen();
       return;
     }
+    // Lost while the page is seen: a drop for the connection watch. A hidden
+    // page's socket is closed by the browser itself, which says nothing.
+    netWatch.socketClosed(ws, { dropped: document.visibilityState === "visible" });
     /* Hidden, the page waits to be seen again — unless Allkin Client lets
        agents reach this computer: then it comes back at once, within the
        server's grace, so that a request in flight is not lost (2026-10-28). */
     if (document.visibilityState !== "visible" && !computerRelay.declared) return; // on retentera au retour
-    setTimeout(() => {
+    const delay = computerRelay.declared ? Math.min(activitySocketRetryDelay, 3_000) : activitySocketRetryDelay;
+    clearTimeout(activityRetryTimer);
+    activityRetryAt = Date.now() + delay;
+    activityRetryTimer = setTimeout(() => {
+      activityRetryAt = 0;
       if (state.activityWs === ws) connectActivitySocket();
-    }, computerRelay.declared ? Math.min(activitySocketRetryDelay, 3_000) : activitySocketRetryDelay);
+    }, delay);
     activitySocketRetryDelay = Math.min(activitySocketRetryDelay * 2, ACTIVITY_SOCKET_MAX_RETRY_DELAY);
   });
 }
@@ -22313,6 +22659,19 @@ function updateChatScrollArrows() {
 }
 el("chat-messages").addEventListener("scroll", updateChatScrollArrows, { passive: true });
 window.addEventListener("resize", updateChatScrollArrows);
+// The foot held (see clearChat): a scroll at an unchanged height is the
+// reader's; a picture that arrives or fails (neither event bubbles, hence the
+// capture) and a window resized change the height under them.
+el("chat-messages").addEventListener(
+  "scroll",
+  () => {
+    if (el("chat-messages").scrollHeight === chatFootHeight) noteChatFoot();
+    else holdChatFoot();
+  },
+  { passive: true },
+);
+for (const type of ["load", "error"]) el("chat-messages").addEventListener(type, holdChatFoot, true);
+window.addEventListener("resize", holdChatFoot);
 {
   let pending = false;
   new MutationObserver(() => {
@@ -23414,13 +23773,35 @@ function openMessageFile(agentId, file) {
   else window.open(dataFileUrl(agentId, file.path, true), "_blank");
 }
 
-/** The block of files at the foot of a user's message. */
-function renderMessageFiles(body, files, agentId) {
+const GLYPH_DOWNLOAD = "M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0Zm-98.24,4.24a6,6,0,0,0,8.48,0l40-40a6,6,0,0,0-8.48-8.48L134,129.51V32a6,6,0,0,0-12,0v97.51L92.24,99.76a6,6,0,0,0-8.48,8.48Z";
+
+/**
+ * Files a tool saved in the agent's folder for the user — the attachments of
+ * a mail (2026-12-15): the block of a message's files, alone in the thread,
+ * each row opening its file and ending with its download.
+ */
+function appendSavedFiles(agentId, files, timestamp) {
+  if (!agentId || !Array.isArray(files) || files.length === 0) return;
+  const container = el("chat-messages");
+  const card = document.createElement("div");
+  card.className = "msg-saved-files";
+  card.title = timestamp ? new Date(timestamp).toLocaleString(I18n.locale) : "";
+  const cut = files[0].path.lastIndexOf("/");
+  const where = cut > 0 ? t("chat.files.in", { folder: files[0].path.slice(0, cut + 1) }) : t("chat.files.inAgent");
+  renderMessageFiles(card, files, agentId, { where, download: true });
+  container.appendChild(card);
+  container.scrollTop = container.scrollHeight;
+}
+
+/** The block of files at the foot of a user's message — or alone in the
+ *  thread, for the files a tool saved (`where` says their folder, `download`
+ *  ends each row with its download). */
+function renderMessageFiles(body, files, agentId, { where = t("chat.files.where"), download = false } = {}) {
   body.querySelector(".msg-files")?.remove();
   if (!agentId || files.length === 0) return;
   const box = document.createElement("div");
   box.className = "msg-files";
-  box.innerHTML = `<div class="msg-files-head">${glyphSvg(GLYPH_PAPERCLIP)}<span>${escapeHtml(tn("chat.files.count", files.length))}</span><span class="msg-files-where">${escapeHtml(t("chat.files.where"))}</span></div>`;
+  box.innerHTML = `<div class="msg-files-head">${glyphSvg(GLYPH_PAPERCLIP)}<span>${escapeHtml(tn("chat.files.count", files.length))}</span><span class="msg-files-where">${escapeHtml(where)}</span></div>`;
   const pictures = files.filter((file) => fileKind(file.name, file.mimeType) === "image");
   const others = files.filter((file) => !pictures.includes(file));
   if (pictures.length) {
@@ -23430,16 +23811,20 @@ function renderMessageFiles(body, files, agentId) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "msg-files-img";
-      button.title = t("chat.files.open", { path: file.path });
-      button.setAttribute("aria-label", t("chat.files.open", { path: file.path }));
+      button.title = file.path;
+      button.setAttribute("aria-label", t("chat.image.enlarge"));
       const img = document.createElement("img");
-      img.alt = "";
+      img.alt = file.name;
       img.loading = "lazy";
       img.src = dataFileUrl(agentId, file.path);
       // The copy is gone (moved, deleted): the glyph stands for it.
       img.addEventListener("error", () => { button.innerHTML = fileGlyph("image"); }, { once: true });
       button.appendChild(img);
-      button.addEventListener("click", () => openMessageFile(agentId, file));
+      // A click enlarges the picture, a right click opens its menu
+      // (web/chat-images.js); without its picture, the tab says what is wrong.
+      button.addEventListener("click", () => {
+        if (!button.querySelector("img")) openMessageFile(agentId, file);
+      });
       strip.appendChild(button);
     }
     box.appendChild(strip);
@@ -23453,7 +23838,21 @@ function renderMessageFiles(body, files, agentId) {
       + `<span class="att-row-meta"><span>${escapeHtml(file.size ? `${typeDeFichier(file.name)} · ${formatSize(file.size)}` : typeDeFichier(file.name))}</span></span>`
       + `<span class="msg-files-open">${glyphSvg(GLYPH_OPEN)}</span>`;
     row.addEventListener("click", () => openMessageFile(agentId, file));
-    box.appendChild(row);
+    if (!download) {
+      box.appendChild(row);
+      continue;
+    }
+    const line = document.createElement("div");
+    line.className = "msg-files-line";
+    const link = document.createElement("a");
+    link.className = "msg-files-dl";
+    link.href = dataFileUrl(agentId, file.path, true);
+    link.download = file.name;
+    link.title = t("chat.files.download", { name: file.name });
+    link.setAttribute("aria-label", link.title);
+    link.innerHTML = glyphSvg(GLYPH_DOWNLOAD);
+    line.append(row, link);
+    box.appendChild(line);
   }
   body.appendChild(box);
 }
@@ -23476,6 +23875,15 @@ el("chat-form").addEventListener("submit", (e) => {
   // the engine's own answer would be "Not logged in · Please run /login".
   if (authState.noProvider) {
     void offerProviderSetup();
+    return;
+  }
+
+  // The conversation's socket is not open (a cut, a reconnection under way):
+  // nothing would leave. The message and its files stay in the send box
+  // (2026-12-07; shown as sent and dropped without a word until then).
+  if (state.ws?.readyState !== WebSocket.OPEN) {
+    showToast(t("chat.send.notConnected"), "ko");
+    if (chatRevive?.held) planChatRevive(0);
     return;
   }
 
@@ -23541,7 +23949,7 @@ function openHelpView() {
    the menu ends on the model Administrator, to create. */
 
 /** The competence that makes an agent know Allkin, and the model of agent
- *  that carries it (their ids in ~/allkin-skills and ~/allkin-agents). */
+ *  that carries it (their ids in the Allkin Hub). */
 const HELP_ADMIN_SKILL = "allkin-admin";
 const HELP_ADMIN_MODEL = "administrator";
 /** The agent asked last, kept per device. */
@@ -28689,6 +29097,98 @@ function addFact(list, label, value) {
   list.append(dt, dd);
 }
 
+/* ---- The banners above the tab bar ----------------------------------------
+   The emergency stop's and the lost connection's sit above the tab bar: the
+   sidebar, hung under the tab bar, steps down by their height (--banner-h).
+   One measure for both, taken again when either changes size. */
+function syncBannerHeight() {
+  let height = 0;
+  for (const id of ["connection-banner", "emergency-banner"]) height += el(id).offsetHeight; // hidden: 0
+  el("app-screen").style.setProperty("--banner-h", `${height}px`);
+}
+if (typeof ResizeObserver === "function") {
+  const bannerSizes = new ResizeObserver(syncBannerHeight);
+  for (const id of ["connection-banner", "emergency-banner"]) bannerSizes.observe(el(id));
+}
+
+/* ---- The connection indicator (2026-12-07) -----------------------------------
+   What the connection watch found (web/connection.js), shown — the watch
+   detects, this draws: a capsule at the very top of the screen while the
+   connection is unstable, a banner above the tab bar while it is lost
+   (styles D and C, chosen among five). Nothing while it is good. The split
+   screen's pane shows neither: the page that holds it does. */
+const CONNECTION_GLYPH_UNSTABLE = '<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M138,204a10,10,0,1,1-10-10A10,10,0,0,1,138,204Zm65.73-79.66a122,122,0,0,0-151.46,0,6,6,0,0,0,7.46,9.41,110,110,0,0,1,136.54,0A6,6,0,0,0,200,135a6,6,0,0,0,3.73-10.7Zm-32.2,35.81a74,74,0,0,0-87.06,0,6,6,0,0,0,7.06,9.7,62,62,0,0,1,72.94,0,6,6,0,0,0,8.38-1.32A6,6,0,0,0,171.53,160.15Z"/></g></svg>';
+/** What the capsule says after its title, by reason — the first that applies. */
+const CONNECTION_UNSTABLE_REASONS = ["slow", "lossy", "flapping", "irregular"];
+let connectionTick = null;
+
+function connectionCapsule() {
+  let node = document.getElementById("connection-capsule");
+  if (node) return node;
+  node = document.createElement("div");
+  node.id = "connection-capsule";
+  node.className = "connection-capsule hidden";
+  node.setAttribute("role", "status");
+  const glyph = document.createElement("span");
+  glyph.className = "connection-capsule-glyph";
+  glyph.innerHTML = CONNECTION_GLYPH_UNSTABLE;
+  const title = document.createElement("b");
+  const detail = document.createElement("span");
+  detail.className = "connection-capsule-detail";
+  node.append(glyph, title, detail);
+  document.body.appendChild(node);
+  return node;
+}
+
+/** While the connection is lost: what happens next, in a sentence. */
+function connectionLostDetail(now) {
+  if (now.reasons.includes("offline")) return t("connection.lost.offline");
+  const seconds = Math.ceil((activityRetryAt - Date.now()) / 1000);
+  return activityRetryAt && seconds > 0 ? t("connection.lost.retryIn", { seconds }) : t("connection.lost.retrying");
+}
+
+function renderConnection(now = netWatch.snapshot()) {
+  const status = PANE_MODE ? null : now.state;
+
+  const unstable = status === "unstable";
+  const capsule = unstable ? connectionCapsule() : document.getElementById("connection-capsule");
+  if (capsule) {
+    capsule.classList.toggle("hidden", !unstable);
+    if (unstable) {
+      const reason = CONNECTION_UNSTABLE_REASONS.find((name) => now.reasons.includes(name));
+      const ms = Math.max(now.rtt ?? 0, now.median ?? 0);
+      capsule.querySelector("b").textContent = t("connection.unstable");
+      capsule.querySelector(".connection-capsule-detail").textContent = reason ? t(`connection.unstable.${reason}`, { ms: ms.toLocaleString(I18n.locale) }) : "";
+    }
+  }
+  document.documentElement.classList.toggle("has-connection-capsule", unstable);
+
+  const lost = status === "lost";
+  el("connection-banner").classList.toggle("hidden", !lost);
+  if (lost) {
+    el("connection-banner-detail").textContent = connectionLostDetail(now);
+    // Offline, there is nothing to try: the browser says when it is back.
+    el("connection-retry").classList.toggle("hidden", now.reasons.includes("offline"));
+  }
+  syncBannerHeight();
+  // The seconds before the next try are counted down while the banner is there.
+  if (lost && !connectionTick) connectionTick = setInterval(() => renderConnection(), 1000);
+  else if (!lost && connectionTick) {
+    clearInterval(connectionTick);
+    connectionTick = null;
+  }
+}
+netWatch.on(renderConnection);
+
+/** "Try again" of the banner: the activity socket is opened anew at once —
+ *  a fresh one too when the old one is open but silent —, its wait forgotten. */
+function retryConnectionNow() {
+  activitySocketRetryDelay = 1000;
+  connectActivitySocket();
+  renderConnection();
+}
+el("connection-retry").addEventListener("click", retryConnectionNow);
+
 /* ---- Emergency stop -----------------------------------------------------
    One gesture stops every agent — turns in progress included — and keeps them
    stopped, across a restart of Allkin too, until the user resumes. The server
@@ -28703,7 +29203,7 @@ function renderEmergencyStop(next) {
   el("emergency-banner").classList.toggle("hidden", !paused);
   // The banner sits above the tab bar: the sidebar, hung under the tab bar,
   // steps down by its height (2026-11-04: the rail is always on screen).
-  el("app-screen").style.setProperty("--banner-h", paused ? `${el("emergency-banner").offsetHeight}px` : "0px");
+  syncBannerHeight();
   if (paused) {
     const when = since ? new Date(since).toLocaleString(I18n.locale, { dateStyle: "short", timeStyle: "short" }) : "";
     el("emergency-text").textContent = when ? t("emergency.banner.since", { when }) : t("emergency.banner");
@@ -32315,8 +32815,8 @@ function fillProfileAgents(body, agent) {
   if (!agentRights(agent).canTalkToAgents) return profileEmpty(body, t("profile.tree.agents.locked"), { locked: true });
   // The agents it may hand a task to (delegate-tool.ts): a tool's agent is never one.
   const others = state.agents.filter((a) => a.id !== agent.id && !a.plugin && !a.disabled);
-  // Empty by default since 2026-10-28.
-  const reach = others.filter((a) => (agent.allowedAgentIds ?? []).includes(a.id));
+  // Empty by default since 2026-10-28; every agent when the option says so (2026-12-04).
+  const reach = agent.canTalkToAllAgents === true ? others : others.filter((a) => (agent.allowedAgentIds ?? []).includes(a.id));
   if (reach.length === 0) return profileEmpty(body, t("profile.tree.agents.none"));
   for (const other of reach.slice(0, PROFILE_AGENTS_SHOWN)) {
     const chip = profileChip({

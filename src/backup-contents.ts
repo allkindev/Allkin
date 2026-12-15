@@ -34,6 +34,7 @@ const ROOT_LEFT_OUT = new Map<string, string>([
   ["system-history.json", "a week of this machine's curves"],
   ["firewall-trial.json", "a firewall rule being tried on this machine"],
   ["remote-actions.json", "the commands the site sent this machine"],
+  ["mail-watch.json", "where the watch of each mailbox stands: taken again, or old mail would be news"],
   ["automations", "retired on 2026-10-16"],
   ["profile.json", "the name of this profile on this machine (profiles.ts)"],
 ]);

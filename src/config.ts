@@ -210,7 +210,7 @@ export interface AllkinConfig {
   /** The terms of use accepted at the first setup (terms.ts, 2026-11-20):
    *  their version, when, by which account. */
   termsAccepted?: import("./terms.js").TermsAcceptance;
-  /** The root of the raw files of one of Allkin's four repositories, by its id,
+  /** The root of the raw files of Allkin's own repository, by its id,
    *  when it is not GitHub's (a test bench; see repos.ts). */
   repoUrls?: Record<string, string>;
   /** Sources added by hand or by a plugin (see repos.ts). */
@@ -264,9 +264,12 @@ export interface AllkinConfig {
    *  backup taken without secrets strips it (server/backup.ts); the file is
    *  0600 and config.json is hidden from the agents (allkin-files.ts). Absent
    *  = no account linked. `checkedAt`: when the site last confirmed it — an
-   *  active subscription it has not confirmed for a week opens nothing. */
+   *  active subscription it has not confirmed for a week opens nothing.
+   *  `site`: the address of the site that issued the token, the only one the
+   *  token is ever sent to. */
   allkinAccount?: {
     token: string;
+    site?: string;
     email?: string;
     name?: string;
     plan?: string | null;

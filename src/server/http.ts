@@ -156,9 +156,13 @@ import {
   writeMachineFileAsRoot,
 } from "../agent-data.js";
 import { adminAvailable, AdminError, adminReadError, adminReadStream, adminRun } from "../allkin-admin.js";
+import { isMailbox } from "../mail-watch.js";
 import {
   createService,
   getService,
+  accountOf,
+  linkedServices,
+  requestedScopes,
   isValidServiceId,
   listServices,
   PROVIDER_PRESETS,
@@ -402,7 +406,7 @@ import {
   type EngineConfig,
   type ProviderId,
 } from "../config.js";
-import { retirePageAgent, retirePlugins, retireSystemAgents } from "../retired.js";
+import { retireFormerRepos, retirePageAgent, retirePlugins, retireSystemAgents } from "../retired.js";
 import { syncAgentWorkshop, syncAgentWorkshops } from "../agent-workshop.js";
 import { addRepo, builtinRepos, isValidRepoId, listExtraRepos, removeAgentRepo, removeRepo, RepoError, repoValidates, type RepoSource } from "../repos.js";
 import { buildFastCard, stageArchive } from "./agent-import.js";
@@ -953,6 +957,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
   retireSystemAgents();
   retirePlugins();
   retirePageAgent();
+  retireFormerRepos();
   // Chaque plugin qui y a droit a son agent ; ceux d'un plugin disparu partent.
   syncPluginAgents(supervisor);
   // The workshops of the agents that hold a workshop competence (agent-workshop.ts).
@@ -2333,6 +2338,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       "canManageAgents",
       "canTalkToAgents",
       "allowedAgentIds",
+      "canTalkToAllAgents",
       "canSchedule",
       "canBrowseWeb",
       "canRemember",
@@ -2398,6 +2404,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
             : req.body?.allowedAgentIds === null
               ? null
               : undefined,
+          // Every agent, those created later included: the list is kept beside it.
+          canTalkToAllAgents: bool(req.body?.canTalkToAllAgents),
           showAgentExchanges: bool(req.body?.showAgentExchanges),
           showServiceCalls: bool(req.body?.showServiceCalls),
           canSchedule: bool(req.body?.canSchedule),
@@ -3388,15 +3396,14 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     plugin: repo.plugin ?? null,
     // The workshop of an agent (agent-workshop.ts): there while it holds the competence.
     agent: repo.agent ?? null,
-    // One of Allkin's four (2026-11-03): neither removed nor edited from here.
+    // Allkin's own: neither removed nor edited from here.
     builtin: Boolean(repo.builtin),
-    kind: repo.kind ?? null,
     homepage: repo.homepage ?? null,
     // A local folder that went away is worth saying: nothing comes from it.
     missing: repo.path ? !existsSync(repo.path) : false,
   });
 
-  /** Allkin's four first, then the ones added here (Settings › System › Repositories). */
+  /** Allkin's own first, then the ones added here (Settings › System › Repositories). */
   app.get("/api/repos", (_req: Request, res: Response) => {
     res.json({ repos: [...builtinRepos(), ...listExtraRepos()].map(repoSummary) });
   });
@@ -3704,7 +3711,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
   });
 
   /**
-   * The models of agents the repositories offer (allkin-agents, and any
+   * The models of agents the repositories offer (the Allkin Hub, and any
    * source that holds an agents/ folder; 2026-11-03): what the "New agent"
    * window lists. An agent is never "installed": it goes through the
    * identity card of an import, which creates a new one each time, granted
@@ -4349,9 +4356,25 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     res.send(readFileSync(path));
   });
 
+  /** An account that is connected: each of its products is tried with its
+   *  token, in the background — an API not enabled on the provider's side
+   *  shows on its own service, with the provider's words. */
+  function probeAccountProducts(accountId: string, only?: (product: ServiceConnection) => boolean): void {
+    if (getService(accountId)?.status !== "connected") return;
+    for (const product of linkedServices(accountId)) {
+      if (only && !only(product)) continue;
+      void probeService(product)
+        .then((result) => {
+          if (getService(product.id)) updateService(product.id, { status: result.ok ? "connected" : "error", lastError: result.ok ? undefined : result.message });
+        })
+        .catch(() => {});
+    }
+  }
+
   app.get("/api/services", (_req: Request, res: Response) => {
     // `serves`: the capabilities the service serves for the agents (its page says so).
-    res.json({ services: listServices().map((service) => ({ ...service, serves: servedCapabilities(service.id) })), usage: serviceUsage() });
+    // `mailbox`: a service an action may wait on for mail (mail-watch.ts).
+    res.json({ services: listServices().map((service) => ({ ...service, serves: servedCapabilities(service.id), mailbox: isMailbox(service.provider) })), usage: serviceUsage() });
   });
 
   // Pause / resume: a route of its own, since PATCH resets the two switches it
@@ -4392,6 +4415,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       autoApprove: body.autoApprove === true,
       // An SSH service: the fingerprint its test learnt, checked by the store.
       hostKey: typeof body.hostKey === "string" ? body.hostKey : undefined,
+      // An account: the products ticked, read by the store against the definitions.
+      products: body.products,
       // Placement du secret : seules les trois formes connues passent, tout le
       // reste retombe sur le préréglage du fournisseur (ou l'en-tête).
       secretPlacement:
@@ -4501,6 +4526,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
             ? body.hostKey
             : undefined
           : existant?.hostKey,
+      // A product of an account is tried with the account's token.
+      accountId: existant?.accountId,
     };
     if (preset?.ssh && body.sshAuth === "key") delete brouillon.clientSecret;
     if (preset?.ssh && body.sshAuth === "password") delete brouillon.apiKey;
@@ -4514,7 +4541,15 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
        donc le SEUL moment où l'utilisateur peut apprendre qu'il s'est trompé de
        secret — on la laisse s'exécuter. */
     const parRedirection = (brouillon.oauthGrant ?? "authorization_code") === "authorization_code";
-    if (brouillon.authType === "oauth2" && parRedirection && !brouillon.accessToken) {
+    let jetonPresent = Boolean(brouillon.accessToken);
+    try {
+      const compte = accountOf(brouillon);
+      if (compte) jetonPresent = Boolean(compte.accessToken);
+    } catch {
+      // A broken link: the probe says so.
+      jetonPresent = true;
+    }
+    if (brouillon.authType === "oauth2" && parRedirection && !jetonPresent) {
       res.json({
         ok: true,
         skipped: true,
@@ -4584,7 +4619,11 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         autoApprove: body.autoApprove === true,
         hostKey: typeof body.hostKey === "string" ? body.hostKey : undefined,
         sshAuth: body.sshAuth === "key" || body.sshAuth === "password" ? body.sshAuth : undefined,
+        products: body.products,
       });
+      // A product ticked on an account that stays connected (its permission
+      // was already granted): tried at once, like after a sign-in.
+      if (body.products !== undefined) probeAccountProducts(service.id, (product) => product.status === "pending");
       // The machine an agent may reach changed its proof of identity: a line.
       if (before?.hostKey !== service.hostKey) {
         logEvent(service.hostKey ? "ssh.remote.hostkey.trusted" : "ssh.remote.hostkey.forgotten", {
@@ -4651,7 +4690,14 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       res.status(400).json({ error: t("http.common.invalidId") });
       return;
     }
-    const service = getService(serviceId);
+    // A product is connected by connecting its account.
+    const asked = getService(serviceId);
+    let service = asked;
+    try {
+      service = (asked && accountOf(asked)) ?? asked;
+    } catch {
+      service = undefined;
+    }
     if (!service || service.authType !== "oauth2" || !service.authorizeUrl || !service.clientId) {
       console.log(`[oauth] start refused for "${serviceId}": service not found or misconfigured.`);
       res.status(400).json({ error: t("http.oauth.serviceMisconfigured") });
@@ -4660,7 +4706,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
 
     cleanupExpiredOAuthStates();
     const state = randomUUID();
-    pendingOAuthStates.set(state, { serviceId, createdAt: Date.now() });
+    pendingOAuthStates.set(state, { serviceId: service.id, createdAt: Date.now() });
 
     const redirectUri = resolveOAuthRedirectUri(req);
     const url = new URL(service.authorizeUrl);
@@ -4670,11 +4716,12 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     url.searchParams.set("access_type", "offline"); // Google : requis pour obtenir un refresh_token
     url.searchParams.set("prompt", "consent");
     url.searchParams.set("state", state);
-    if (service.scopes?.length) url.searchParams.set("scope", service.scopes.join(" "));
+    const scopes = requestedScopes(service);
+    if (scopes.length) url.searchParams.set("scope", scopes.join(" "));
 
     console.log(
-      `[oauth] start "${service.label}" (${serviceId}, ${service.provider}) — ` +
-        `redirect_uri=${redirectUri} scopes=[${(service.scopes ?? []).join(", ")}]`
+      `[oauth] start "${service.label}" (${service.id}, ${service.provider}) — ` +
+        `redirect_uri=${redirectUri} scopes=[${scopes.join(", ")}]`
     );
     console.log(`[oauth] -> redirecting to ${service.authorizeUrl}`);
 
@@ -4748,6 +4795,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         `[oauth] "${service.label}" (${serviceId}): connected` +
           (data.refresh_token ? " (with refresh_token)." : " (without refresh_token — reconnection required at expiry).")
       );
+      probeAccountProducts(serviceId);
       res.redirect("/");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -7827,14 +7875,29 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
            result, a goodbye) — the session checked again at each message,
            as on the conversation socket; a page whose session went is cut. */
         ws.on("message", (raw: Buffer) => {
-          if (!auth.verifySession(socketTokens.get(ws))) {
-            ws.close(4001, "session revoked");
-            return;
-          }
-          let msg: Record<string, unknown>;
+          let msg: Record<string, unknown> | undefined;
           try {
             msg = JSON.parse(raw.toString("utf-8"));
           } catch {
+            msg = undefined;
+          }
+          /* The page's heartbeat (web/connection.js, 2026-12-07): answered at
+             once, with the number it carries. It is sent by a timer, not by
+             a person: the session is checked WITHOUT refreshing its activity
+             (isLiveSession, never verifySession), or a page left open would
+             never lock itself. */
+          if (msg && typeof msg === "object" && msg.type === "net_ping") {
+            if (!auth.isLiveSession(socketTokens.get(ws))) {
+              ws.close(4001, "session revoked");
+              return;
+            }
+            if (typeof msg.id === "number" && Number.isSafeInteger(msg.id) && ws.readyState === ws.OPEN) {
+              ws.send(JSON.stringify({ type: "net_pong", id: msg.id }));
+            }
+            return;
+          }
+          if (!auth.verifySession(socketTokens.get(ws))) {
+            ws.close(4001, "session revoked");
             return;
           }
           if (!msg || typeof msg !== "object") return;

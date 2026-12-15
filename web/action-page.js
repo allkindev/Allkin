@@ -656,7 +656,11 @@ function actionFineHtml(d) {
       actor: actionToken("actor", t(`actions.page.actor.${d.actor || "any"}`)),
       level: actionToken("level", t(`actions.page.levels.${d.level || "any"}`)),
     });
-    if (d.target) {
+    if (d.eventType === ACTION_MAIL_EVENT) {
+      // A mail that arrives: in which mailbox — any of them, or one chosen here.
+      const name = d.target && d.targetOn ? d.target.name || d.target.id : "";
+      filters += `<i class="act-dot">·</i><span class="act-seg-text">${actionToken("mailbox", name ? t("actions.page.mailbox.one", { name }) : t("actions.page.mailbox.any"))}</span>`;
+    } else if (d.target) {
       const name = d.target.name || d.target.id;
       filters += `<i class="act-dot">·</i><span class="act-seg-text">${actionToken("target", d.targetOn ? t("actions.page.target.on", { name }) : t("actions.page.target.off"))}</span>`;
     }
@@ -948,10 +952,45 @@ function setActionKind(kind) {
   renderActionPage({ focus: d.open ? "" : ".act-say-text" });
 }
 
+/** The event a mailbox writes when mail arrives (src/mail-watch.ts): its
+ *  target is the mailbox, chosen among the services that are one. */
+const ACTION_MAIL_EVENT = "mail.received";
+
+/** The menu of the mailbox a "mail arrives" action waits on. */
+async function openActionMailboxes(button) {
+  const d = actionPage.draft;
+  let mailboxes = [];
+  try {
+    const { services } = await api("/api/services");
+    mailboxes = (services ?? []).filter((service) => service.mailbox).sort((a, b) => byText(a.label, b.label));
+  } catch (err) {
+    showToast(err.message, "ko");
+    return;
+  }
+  if (actionPage.draft !== d || !button.isConnected) return; // the page moved on meanwhile
+  const pick = (target) => () => {
+    d.target = target;
+    d.targetOn = Boolean(target);
+    clearActionError("target");
+    renderActionPage();
+  };
+  const chosen = d.targetOn ? d.target?.id : "";
+  openHubMenu(
+    button,
+    [
+      { label: t("actions.page.mailbox.any"), active: !chosen, onClick: pick(null) },
+      mailboxes.length ? "sep" : null,
+      ...mailboxes.map((service) => ({ label: service.label, active: chosen === service.id, onClick: pick({ kind: "service", id: service.id, name: service.label }) })),
+    ].filter(Boolean),
+    { choice: true },
+  );
+}
+
 /** The menu of a word of the second sentence. */
 function openActionToken(button) {
   const d = actionPage.draft;
   const key = button.dataset.token;
+  if (key === "mailbox") return void openActionMailboxes(button);
   const set = (field, value) => () => {
     d[field] = value;
     clearActionError(field);

@@ -31,7 +31,7 @@
  * A restart of the machine or of Allkin reports its result before it acts:
  * nobody would report it after.
  */
-import { AllkinAccountError, callSite, refreshAccount } from "./allkin-account.js";
+import { AllkinAccountError, callSite, readSiteJson, refreshAccount } from "./allkin-account.js";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ALLKIN_DIR, readConfig } from "./config.js";
@@ -174,7 +174,7 @@ async function exchange(): Promise<number> {
     return Math.min(QUIET_MS, SYNC_MS * 2 ** Math.min(failures, 4));
   }
   failures = 0;
-  const data = (await res.json().catch(() => ({}))) as { interval?: unknown; commands?: unknown };
+  const data = (await readSiteJson(res)) as { interval?: unknown; commands?: unknown };
   const remote = preferences().remoteActions;
   for (const command of Array.isArray(data.commands) ? data.commands.slice(0, 5) : []) {
     const id = Number((command as { id?: unknown })?.id);

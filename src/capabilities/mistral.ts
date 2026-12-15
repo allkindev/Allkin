@@ -1,7 +1,7 @@
 /**
  * Mistral: reading a document (OCR), POST /ocr with the file inline as a
  * data URL — a PDF or an image —, the text of every page back as Markdown.
- * Base path /v1, a bearer key (the service `mistral` of allkin-services).
+ * Base path /v1, a bearer key (the service `mistral` of the Allkin Hub).
  */
 import { prepareRequest, type ServiceConnection } from "../services-store.js";
 import { providerError, type DocumentProvider, type DocumentRequest, type TextResult } from "./types.js";

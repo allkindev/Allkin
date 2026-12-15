@@ -368,7 +368,7 @@ async function resolveSkills(opened: AgentCardSource): Promise<CardSkill[]> {
 }
 
 /** The name and description of a model in the reader's language
- *  (agent.json's `locales`, as allkin-agents writes them), else its own. */
+ *  (agent.json's `locales`, as the Allkin Hub writes them), else its own. */
 function localizedIdentity(meta: AgentCardSource["meta"]): { name: string; description: string } {
   const locales = (meta as Record<string, unknown>).locales;
   const own = locales && typeof locales === "object" ? (locales as Record<string, unknown>)[currentLanguage()] : undefined;

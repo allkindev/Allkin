@@ -25,6 +25,7 @@ import { BROWSER_ACT_TOOL_NAME, BROWSER_SERVER_NAME, createValidateBrowserHook, 
 import { COMPUTER_APPROVED_TOOL_NAMES, COMPUTERS_SERVER_NAME, createValidateComputerHook, type ComputerLink, type ComputerRefNames, type ComputerValidationState } from "../computers-tool.js";
 import { createValidateSshHook, SSH_TOOL_NAMES, type SshValidationState } from "../ssh-tool.js";
 import { createValidateHaHook, HA_COMMAND_TOOL_NAME, HA_LISTEN_TOOL_NAME, HA_TOOL_NAMES, type HaValidationState } from "../ha-tool.js";
+import { createValidateGmailHook, GMAIL_TOOL_NAMES } from "../gmail-tool.js";
 import { createValidateSkillScriptHook, RUN_SKILL_SCRIPT_TOOL_NAME, type SkillScriptValidationState } from "../skill-script-tool.js";
 import {
   createValidateAgentPromptHook,
@@ -89,7 +90,7 @@ function hookKind(matcher: string | undefined): string {
   if (matcher === SDK_FILE_TOOLS_MATCHER) return "files";
   if (matcher === "Agent") return "subtasks";
   if (matcher === REMOVE_AGENT_TOOL_NAME || matcher === UPDATE_AGENT_PROMPT_TOOL_NAME) return "agents";
-  if (matcher === CALL_EXTERNAL_SERVICE_TOOL_NAME) return "service";
+  if (matcher === CALL_EXTERNAL_SERVICE_TOOL_NAME || (matcher && GMAIL_TOOL_NAMES.includes(matcher))) return "service";
   if (matcher === PROPOSE_USER_FACT_TOOL_NAME) return "memory";
   if (matcher === SCHEDULE_CREATE_TOOL_NAME || matcher === SCHEDULE_CANCEL_TOOL_NAME || matcher === EVENT_ACTION_CREATE_TOOL_NAME) return "schedule";
   if (matcher && (COMPUTER_APPROVED_TOOL_NAMES as readonly string[]).includes(matcher)) return "computer";
@@ -539,6 +540,9 @@ export interface AgentSessionOptions {
   /** The Home Assistant services granted to the agent (ha-tool.ts): the card
    *  before each change. Absent = no Home Assistant tool, and no hook. */
   homeAssistant?: { serviceIds: () => string[]; readOnly: () => boolean };
+  /** The Gmail mailboxes granted (gmail-tool.ts): their tools are mounted,
+   *  the rules of their definition stand before each call. */
+  gmail?: { serviceIds: () => string[]; readOnly: () => boolean };
   /** The competences with scripts given to the agent (skill-script-tool.ts):
    *  the card before each run, and the agent's patterns for them (`skill:`,
    *  empty in a supervised session). Absent = no tool, and no hook. */
@@ -683,6 +687,7 @@ export class AgentSession extends EventEmitter {
   /** "Approve for this session" given on a Home Assistant card: per service (ha-tool.ts). */
   private readonly haValidation: HaValidationState = { approvedServices: new Set() };
   private readonly homeAssistant?: { serviceIds: () => string[]; readOnly: () => boolean };
+  private readonly gmail?: { serviceIds: () => string[]; readOnly: () => boolean };
   /** "Approve for this session" given on a competence's card: per competence (skill-script-tool.ts). */
   private readonly skillValidation: SkillScriptValidationState = { approvedSkills: new Set() };
   private readonly skillScripts?: { skillIds: () => string[]; autoApproveCommands: () => string[] };
@@ -755,6 +760,7 @@ export class AgentSession extends EventEmitter {
     this.computers = options.computers;
     this.ssh = options.ssh;
     this.homeAssistant = options.homeAssistant;
+    this.gmail = options.gmail;
     this.skillScripts = options.skillScripts;
     this.computerRefNames = options.computerRefNames ?? new Map();
     this.browser = options.browser;
@@ -1537,6 +1543,15 @@ export class AgentSession extends EventEmitter {
       const ha = this.homeAssistant;
       const haHook = createValidateHaHook(ha.serviceIds, this.sessionPath, this.haValidation, (proposal) => this.requestApproval(proposal), ha.readOnly);
       for (const nom of HA_TOOL_NAMES) preToolUseHooks.push({ matcher: nom, hooks: [haHook] });
+    }
+
+    /* A tool of a Gmail mailbox (gmail-tool.ts): the rules of the service's
+       definition, compared with the calls of the API the tool is about to
+       make — the card before a sending or a permanent deletion, as for
+       call_external_service. */
+    if (this.gmail) {
+      const gmailHook = createValidateGmailHook(this.gmail.serviceIds, this.sessionPath, (proposal) => this.requestApproval(proposal), this.gmail.readOnly);
+      for (const nom of GMAIL_TOOL_NAMES) preToolUseHooks.push({ matcher: nom, hooks: [gmailHook] });
     }
 
     /* A script of a competence (skill-script-tool.ts): the card, as a command

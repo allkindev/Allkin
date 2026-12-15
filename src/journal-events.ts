@@ -373,6 +373,13 @@ export const JOURNAL_EVENTS = {
      action waits for this type, about itself. */
   "webhook.called": { cat: "tasks", level: "info", coalesce: ["file", "method"] },
 
+  /* A mailbox that received mail (mail-watch.ts, 2026-11-30): the service
+     as target, `count` messages and their `ids` in that mailbox (the first
+     twenty, for the agent to read them through the service) — never a
+     sender, a subject nor a word of a message. Written only while an action
+     waits for it: a mailbox nobody waits on is not looked at. */
+  "mail.received": { cat: "tools", level: "info" },
+
   /* The shortcuts (server/shortcut-routes.ts, 2026-10-22), the shortcut as
      target: added (`kind`), changed (`fields`), removed, put in another order
      (`count`); its picture chosen and framed, or given back to the icon of its
@@ -436,6 +443,10 @@ export function canTriggerAction(type: unknown): type is JournalType {
 /** The line an action's own address writes when it is called: an action "on
  *  a webhook" waits for it, about itself — never chosen among the events. */
 export const WEBHOOK_EVENT = "webhook.called" satisfies JournalType;
+
+/** The line a mailbox that received mail writes: the mailboxes are watched
+ *  only while an action waits for it (mail-watch.ts). */
+export const MAIL_EVENT = "mail.received" satisfies JournalType;
 
 /** The types an action may be set to wait for, in the order of the catalogue. */
 export function actionTriggerTypes(): { type: JournalType; cat: JournalCategory; level: JournalLevel }[] {

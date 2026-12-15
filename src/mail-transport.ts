@@ -673,6 +673,36 @@ function erreurConnexion(error: unknown): Response {
  * sonde qui ne testerait qu'IMAP annoncerait « connecté » à un agent qui ne
  * pourra jamais répondre.
  */
+/**
+ * The messages that reached the inbox since a mark, and the mark to keep
+ * (mail-watch.ts, 2026-11-30). The mark is the folder's validity and the uid
+ * the next message will take: without one — a first look, or a folder
+ * rebuilt since — nothing is new, the mark is taken and what comes after it
+ * counts. Reads names and numbers only, never a message.
+ */
+export async function imapNewMail(service: ServiceConnection, mail: MailTransport, mark: string | undefined): Promise<{ mark: string; ids: string[] }> {
+  const client = clientImap(service, mail);
+  await client.connect();
+  try {
+    const status = await client.status("INBOX", { uidNext: true, uidValidity: true });
+    const validity = String(status.uidValidity ?? "");
+    const next = Number(status.uidNext ?? 0);
+    const fresh = { mark: `${validity}:${next}`, ids: [] as string[] };
+    const [knownValidity, knownNext] = (mark ?? "").split(":");
+    const from = Number(knownNext);
+    if (!mark || knownValidity !== validity || !Number.isFinite(from) || from <= 0 || next <= from) return fresh;
+    const verrou = await client.getMailboxLock("INBOX", { readOnly: true });
+    try {
+      const found = await client.search({ uid: `${from}:${next - 1}` }, { uid: true });
+      return { mark: fresh.mark, ids: (found || []).map(String) };
+    } finally {
+      verrou.release();
+    }
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}
+
 export async function sonderMail(service: ServiceConnection, mail: MailTransport): Promise<{ ok: boolean; message: string }> {
   const client = clientImap(service, mail);
   let dossiers = 0;

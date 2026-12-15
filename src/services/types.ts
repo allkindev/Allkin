@@ -9,7 +9,7 @@
  * That is what opens the application to any REST API without a line of code
  * per service: a folder `services/<id>/` in a repository, a `service.json`
  * of this shape, and the service exists everywhere — catalogue, form, probe
- * of the connection, tile. Allkin's own are the folders of `allkin-services`
+ * of the connection, tile. Allkin's own are the folders of the Allkin Hub
  * (services-repo.ts reads them); none is written in this folder any more.
  */
 
@@ -257,6 +257,39 @@ export interface ServiceDefinition {
    *  there is to declare: the address and the token are the connection's. */
   homeAssistant?: true;
 
+  /**
+   * A Gmail mailbox (2026-11-30): the API is called like any other, and the
+   * core adds what a model cannot do by hand (gmail-api.ts) — a message
+   * written as fields (`to`, `subject`, `text`, `attachments`) is composed
+   * and sent or left as a draft, a message read comes back decoded, an
+   * attachment is saved as a file — and watches the inbox for the actions
+   * that wait for a mail. The marker is all there is to declare.
+   */
+  gmail?: true;
+
+  /**
+   * The account this service may be connected through (2026-11-30): the id of
+   * another definition — `"google"` for Gmail, Calendar, Drive… — whose
+   * connection holds the OAuth client and the tokens. A connection made that
+   * way keeps no credentials of its own (`ServiceConnection.accountId`): it
+   * borrows the account's token on each call, bounded to its own address as
+   * ever. The user signs in once, ticks the products, and still grants each
+   * one to an agent separately.
+   *
+   * Read from Allkin's own catalogue only (services-repo.ts): a definition
+   * that names an account receives that account's token.
+   */
+  account?: string;
+
+  /**
+   * Where a call that carries a file goes (`body_file` of the call tool):
+   * the root of the API's upload endpoints, on the same host as `apiBaseUrl`
+   * — Drive's is `https://www.googleapis.com/upload/drive/v3`. The agent
+   * gives the same path as for the metadata call; the file's bytes make it
+   * an upload.
+   */
+  uploadBaseUrl?: string;
+
   /* ---- Secret ---- */
   secretPlacement?: SecretPlacement;
   /** Signature par requête. Voir RequestSigning. Quand elle est là, elle
@@ -429,6 +462,9 @@ export interface ServiceDefinition {
   authorizeUrl?: string;
   tokenUrl?: string;
   commonScopes?: { value: string; label: string }[];
+  /** Scopes every connection asks, whatever is ticked: what identifies the
+   *  account (`openid`, `email`). */
+  baseScopes?: string[];
 
   /* ---- Vérification ---- */
   /** Requête inoffensive qui prouve que la connexion marche. Absente = on ne

@@ -2,9 +2,9 @@
  * Services come from repositories — all of them.
  *
  * Allkin ships no definition of its own any more (2026-11-16): the ones that
- * lived in src/services/<id>/index.ts are folders of `allkin-services`, one
- * of Allkin's four repositories (see repos.ts), and every other repository
- * may bring more. A service is a folder holding a declarative file,
+ * lived in src/services/<id>/index.ts are folders of the Allkin Hub,
+ * Allkin's own repository (see repos.ts), and every other repository may
+ * bring more. A service is a folder holding a declarative file,
  *
  *   services/<id>/service.json     the definition — the fields of
  *                                  ServiceDefinition (services/types.ts), plus
@@ -18,7 +18,7 @@
  * refuses the whole definition.
  *
  * Loaded definitions are registered in PROVIDER_PRESETS, in the order of the
- * repositories: Allkin's four first, then the added ones, and the first to
+ * repositories: Allkin's own first, then the added ones, and the first to
  * name an id keeps it — a repository of the user's own, or the workshop of an
  * agent, never replaces GitHub's definition with its own. A local source is
  * read from disk on every load; a remote one lists its services in its
@@ -111,6 +111,8 @@ const DEFINITION_SHAPE: Record<string, Shape> = {
   authorizeUrl: "string",
   tokenUrl: "string",
   commonScopes: { list: { value: "string", label: "string" }, required: ["value", "label"] },
+  baseScopes: "strings",
+  uploadBaseUrl: "string",
   testPath: "string",
   testQuery: "stringMap",
   testMethod: ["GET", "POST"],
@@ -139,7 +141,8 @@ const DEFINITION_SHAPE: Record<string, Shape> = {
 /**
  * What only one of Allkin's own repositories may declare: a transport the
  * core runs in place of an HTTP call (a mailbox, a machine over SSH), the
- * tools of Home Assistant's WebSocket API, a request signature. Each one
+ * tools of Home Assistant's WebSocket API, a request signature, the core's
+ * handling of a Gmail mailbox, the account a service borrows its token from. Each one
  * moves credentials another way than "a secret set in a request bounded to
  * the service's host", so it is taken from the catalogue the owner signed and
  * from nowhere else: a definition of another source that names one is
@@ -151,6 +154,10 @@ const RESERVED_SHAPE: Record<string, Shape> = {
   ssh: { object: { port: "number" }, required: ["port"] },
   homeAssistant: "boolean",
   requestSigning: ["ovh-v1"],
+  // The core's own handling of a Gmail mailbox (gmail-api.ts).
+  gmail: "boolean",
+  // The account whose token the service borrows: see ServiceDefinition.account.
+  account: "string",
 };
 
 /**
@@ -311,6 +318,18 @@ export function parseServiceDefinition(raw: unknown, { trusted = false } = {}): 
   for (const key of ["authorizeUrl", "tokenUrl", "docUrl"]) {
     if (out[key] !== undefined && !/^https:\/\/[^\s]+$/.test(out[key] as string)) throw new ServiceDefinitionError(key, "value");
   }
+  if (out.account !== undefined && !ID_PATTERN.test(out.account as string)) throw new ServiceDefinitionError("account", "value");
+  // Uploads stay on the API's own host: the credentials go there too.
+  if (out.uploadBaseUrl !== undefined) {
+    let same = false;
+    try {
+      const upload = new URL(out.uploadBaseUrl as string);
+      same = upload.protocol === "https:" && typeof out.apiBaseUrl === "string" && upload.host === new URL(out.apiBaseUrl).host && !upload.search && !upload.hash;
+    } catch {
+      same = false;
+    }
+    if (!same) throw new ServiceDefinitionError("uploadBaseUrl", "value");
+  }
   for (const host of (out.extraHosts as string[] | undefined) ?? []) {
     if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?$/i.test(host)) throw new ServiceDefinitionError("extraHosts", "value");
   }
@@ -384,8 +403,35 @@ function scanLocalServices(repo: RepoSource): Found[] {
   return out;
 }
 
-function remoteCachePath(repoId: string): string {
+export function remoteCachePath(repoId: string): string {
   return join(CACHE_DIR, `allkin-services-${repoId}.json`);
+}
+
+/**
+ * The list of services a former repository of Allkin's left on the disk,
+ * handed to the one that took its place (2026-12-15, the four repositories
+ * merged into the Allkin Hub): until the new catalogue has been read once,
+ * that list is what keeps the services existing — a connection whose
+ * definition is not there is refused. Only a list that was checked against
+ * the owner's signature when it was written is taken, and only for a source
+ * that is signed itself; it is marked old, so the catalogue is read at the
+ * first occasion. Does nothing once the new source has a copy of its own.
+ */
+export function adoptFormerServiceList(formerId: string, formerUrl: string, repo: RepoSource): boolean {
+  if (!repo.url || !repoIsSigned(repo.id) || existsSync(remoteCachePath(repo.id))) return false;
+  try {
+    const cached = JSON.parse(readFileSync(remoteCachePath(formerId), "utf-8")) as { url?: string; services?: unknown; verified?: boolean };
+    if (cached?.url !== formerUrl || cached.verified !== true || !Array.isArray(cached.services)) return false;
+    mkdirSync(CACHE_DIR, { recursive: true, mode: 0o700 });
+    const path = remoteCachePath(repo.id);
+    const aside = `${path}.${process.pid}.tmp`;
+    // No `fetchedAt`: never fresh, the catalogue is read at the next load.
+    writeFileSync(aside, JSON.stringify({ url: repo.url, services: cached.services, verified: true }) + "\n", { mode: 0o600 });
+    renameSync(aside, path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function fetchText(url: string, maxBytes: number): Promise<string> {
@@ -466,7 +512,7 @@ async function fetchRemoteServices(repo: RepoSource, refresh: boolean): Promise<
 }
 
 /** Registers what the sources offered, in their order of precedence:
- *  Allkin's four, then the added ones. The first to name an id keeps it. */
+ *  Allkin's own, then the added ones. The first to name an id keeps it. */
 function register(): void {
   for (const id of external.keys()) delete PROVIDER_PRESETS[id];
   external.clear();

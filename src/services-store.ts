@@ -121,6 +121,18 @@ export interface ServiceConnection {
    * tested: no agent reaches the machine until it is.
    */
   hostKey?: string;
+  /**
+   * The connection this one borrows its token from (2026-11-30, see
+   * ServiceDefinition.account): a product of an account — Gmail through the
+   * Google account. It holds no client, no secret and no token of its own.
+   */
+  accountId?: string;
+  /**
+   * On an account: the products the user ticked, by definition id, each with
+   * the scopes ticked for it. One connection per product follows this list
+   * (syncAccountProducts), and `scopes` is the union of them all.
+   */
+  products?: Record<string, string[]>;
 }
 
 /** An SSH host's fingerprint, as the server writes it: SHA-256, base64 without padding. */
@@ -230,14 +242,146 @@ function redact(service: ServiceConnection): RedactedServiceConnection {
   return { ...rest, hasCredentials: Boolean(clientSecret || accessToken || apiKey) };
 }
 
-export function listServices(): RedactedServiceConnection[] {
+function allConnections(): ServiceConnection[] {
   ensureServicesDir();
   return readdirSync(SERVICES_DIR)
     .filter((f) => f.endsWith(".json"))
     .map((f) => getService(f.slice(0, -".json".length)))
-    .filter((s): s is ServiceConnection => s !== undefined)
+    .filter((s): s is ServiceConnection => s !== undefined);
+}
+
+export function listServices(): RedactedServiceConnection[] {
+  return allConnections()
+    .map(withAccountState)
     .map(redact)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * The connection a service borrows its token from, or undefined when it holds
+ * its own. The link is checked on every use, against the definitions in
+ * force: the service's must name the account's (only Allkin's own catalogue
+ * can, see services-repo.ts), and an account is never itself a product.
+ */
+export function accountOf(service: ServiceConnection): ServiceConnection | undefined {
+  if (!service.accountId) return undefined;
+  const account = isValidServiceId(service.accountId) ? getService(service.accountId) : undefined;
+  const wanted = PROVIDER_PRESETS[service.provider]?.account;
+  if (!account || !wanted || account.provider !== wanted || account.authType !== "oauth2" || account.accountId) {
+    throw new Error(t("stores.services.account.missing", { label: service.label }));
+  }
+  return account;
+}
+
+/** A product shows the state of its account while that one is not connected:
+ *  it has nothing of its own to be connected with. */
+function withAccountState(service: ServiceConnection): ServiceConnection {
+  if (!service.accountId) return service;
+  let account: ServiceConnection | undefined;
+  try {
+    account = accountOf(service);
+  } catch (error) {
+    return { ...service, status: "error", lastError: error instanceof Error ? error.message : String(error) };
+  }
+  if (!account) return service;
+  if (account.status !== "connected") return { ...service, status: account.status, lastError: account.lastError };
+  // Connected, and never tried itself: it has nothing of its own to wait for.
+  return service.status === "pending" ? { ...service, status: "connected" } : service;
+}
+
+/** Every secret a call of this service travels with — its own, and its
+ *  account's: what an answer must never hand back to an agent. */
+export function serviceSecrets(service: ServiceConnection): string[] {
+  let account: ServiceConnection | undefined;
+  try {
+    account = accountOf(service);
+  } catch {
+    account = undefined;
+  }
+  return [service, account]
+    .flatMap((one) => (one ? [one.apiKey, one.accessToken, one.refreshToken, one.clientSecret] : []))
+    .filter((secret): secret is string => Boolean(secret));
+}
+
+/** The definitions that may be connected through an account's, by id. */
+export function accountProducts(provider: string): [string, ServiceDefinition][] {
+  return Object.entries(PROVIDER_PRESETS).filter(([, preset]) => preset.account === provider);
+}
+
+/** The scopes an account asks for: what its definition always asks, then what is ticked. */
+export function requestedScopes(service: ServiceConnection): string[] {
+  return [...new Set([...(PROVIDER_PRESETS[service.provider]?.baseScopes ?? []), ...(service.scopes ?? [])])];
+}
+
+/**
+ * What the form sent as the products of an account, kept when it names
+ * products of that account and scopes their definitions offer; undefined
+ * when the definition is not an account's, or nothing was sent.
+ */
+function readProducts(provider: string, raw: unknown): Record<string, string[]> | undefined {
+  const products = accountProducts(provider);
+  if (!products.length || !raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [id, preset] of products) {
+    const asked = (raw as Record<string, unknown>)[id];
+    if (!Array.isArray(asked)) continue;
+    const offered = new Set((preset.commonScopes ?? []).map((scope) => scope.value));
+    const kept = asked.filter((scope): scope is string => typeof scope === "string" && offered.has(scope));
+    if (kept.length) out[id] = [...new Set(kept)];
+  }
+  return out;
+}
+
+/**
+ * One connection per product ticked on an account, none for the others.
+ *
+ * A product is a service like any other for the agents — granted one by one,
+ * bounded to its own address, guarded by its own definition —, only without
+ * credentials: it borrows the account's token. Unticking a product removes
+ * its connection, and takes it from the agents that had it.
+ *
+ * Nothing is removed while the definitions are not there (a catalogue never
+ * read on this machine): an empty list of products is not "none ticked".
+ */
+export function syncAccountProducts(accountId: string): { added: string[]; removed: string[] } {
+  const account = getService(accountId);
+  const changes = { added: [] as string[], removed: [] as string[] };
+  if (!account || account.accountId || account.authType !== "oauth2" || !account.products) return changes;
+  const linked = allConnections().filter((service) => service.accountId === account.id);
+  const labels = new Set(allConnections().map((service) => service.label));
+  for (const [provider, preset] of accountProducts(account.provider)) {
+    const wanted = Boolean(account.products[provider]?.length);
+    const existing = linked.filter((service) => service.provider === provider);
+    if (wanted && existing.length === 0) {
+      // The product's own name while it is free, the account's beside it otherwise.
+      const label = labels.has(preset.label) ? `${preset.label} (${account.label})` : preset.label;
+      const service: ServiceConnection = {
+        id: generateServiceId(label),
+        label,
+        provider,
+        authType: "oauth2",
+        createdAt: new Date().toISOString(),
+        status: "pending",
+        apiBaseUrl: preset.apiBaseUrl,
+        accountId: account.id,
+      };
+      writeService(service);
+      labels.add(label);
+      changes.added.push(service.id);
+    }
+    if (!wanted) {
+      for (const service of existing) {
+        removeService(service.id);
+        changes.removed.push(service.id);
+      }
+    }
+  }
+  return changes;
+}
+
+/** The products connected through an account. */
+export function linkedServices(accountId: string): ServiceConnection[] {
+  return allConnections().filter((service) => service.accountId === accountId);
 }
 
 /** Version complète, avec secrets — usage interne uniquement (outil MCP, échange/renouvellement OAuth). */
@@ -296,6 +440,8 @@ export interface CreateServiceInput {
   autoApprove?: boolean;
   /** An SSH service: the fingerprint its test learnt (ServiceConnection.hostKey). */
   hostKey?: string;
+  /** An account: the products ticked (ServiceConnection.products), as the form sent them. */
+  products?: unknown;
 }
 
 export function createService(input: CreateServiceInput): RedactedServiceConnection {
@@ -307,6 +453,10 @@ export function createService(input: CreateServiceInput): RedactedServiceConnect
   // endpoints Google côté frontend.
   const preset = PROVIDER_PRESETS[input.provider];
   if (!preset) throw new Error(t("stores.services.definitionMissing", { label, provider: input.provider }));
+
+  // An account's scopes are those of its ticked products, nothing typed.
+  const products = readProducts(input.provider, input.products);
+  const scopes = products ? [...new Set(Object.values(products).flat())] : input.scopes;
 
   const service: ServiceConnection = {
     id: generateServiceId(label),
@@ -322,7 +472,8 @@ export function createService(input: CreateServiceInput): RedactedServiceConnect
     clientSecret: input.clientSecret,
     authorizeUrl: input.authorizeUrl || preset?.authorizeUrl,
     tokenUrl: input.tokenUrl || preset?.tokenUrl,
-    scopes: input.scopes,
+    scopes,
+    ...(products ? { products } : {}),
     apiBaseUrl: normaliserBaseUrl(input.apiBaseUrl) || preset?.apiBaseUrl,
     apiKey: input.apiKey,
     // Le préréglage sert de valeur par défaut, jamais d'imposition : ce que le
@@ -340,6 +491,7 @@ export function createService(input: CreateServiceInput): RedactedServiceConnect
     ...(preset?.ssh && input.hostKey && SSH_HOST_KEY_PATTERN.test(input.hostKey) ? { hostKey: input.hostKey } : {}),
   };
   writeService(service);
+  if (products) syncAccountProducts(service.id);
   return redact(service);
 }
 
@@ -439,7 +591,11 @@ export async function prepareRequest(
      valeurs par défaut gardent les appelants qui n'en ont pas besoin — une
      sonde est toujours un GET sans corps. */
   methode: string = "GET",
-  corps: string = ""
+  corps: string = "",
+  /* `upload`: the call carries a file — it goes to the definition's upload
+     root when it names one (ServiceDefinition.uploadBaseUrl), on the same
+     host, the path unchanged. */
+  options: { upload?: boolean } = {}
 ): Promise<{ url: URL; headers: Record<string, string> }> {
   /* No definition, no call. The definitions come from the repositories
      (services-repo.ts): one that is not there — its catalogue never read on
@@ -456,6 +612,15 @@ export async function prepareRequest(
   // qu'un préréglage fournit : le chemin commence par « / », la base ne doit
   // pas s'achever par une.
   let base = service.apiBaseUrl.replace(/\/+$/, "");
+  const uploadBase = options.upload ? PROVIDER_PRESETS[service.provider]?.uploadBaseUrl : undefined;
+  if (uploadBase) {
+    // The definition was checked against its own address; the connection's
+    // may have been typed since. The credentials never follow to another host.
+    if (new URL(uploadBase).host !== new URL(base).host) {
+      throw new Error(t("stores.services.pathLeavesHost", { from: new URL(base).host, to: new URL(uploadBase).host }));
+    }
+    base = uploadBase.replace(/\/+$/, "");
+  }
 
   /* Une API qui signe n'a aucun secret à « placer » : l'application secret ne
      part jamais, il ne sert qu'à calculer l'empreinte. On saute donc tout le
@@ -468,9 +633,13 @@ export async function prepareRequest(
   if (aSigner) {
     // rien à injecter ici
   } else if (service.authType === "oauth2") {
+    // A product of an account travels with the account's token (accountOf):
+    // asked by id, so that a renewed one is kept.
+    const account = accountOf(service);
+    if (account?.paused) throw new Error(t("stores.services.account.paused", { label: service.label, account: account.label }));
     // L'objet, pas l'identifiant : ce service peut être un brouillon que la
     // sonde éprouve avant enregistrement (voir getValidAccessToken).
-    headers.Authorization = `Bearer ${await getValidAccessToken(service)}`;
+    headers.Authorization = `Bearer ${await getValidAccessToken(account ? account.id : service)}`;
   } else if (service.authType === "none") {
     // A public API: nothing to inject, the host limit below still applies.
   } else if (service.authType === "basic") {
@@ -606,6 +775,16 @@ export async function prepareRequest(
         ? t("stores.services.pathLeavesHostAllowed", { from: attendu, to: url.host, hosts: secondaires.join(", ") })
         : t("stores.services.pathLeavesHost", { from: attendu, to: url.host })
     );
+  }
+  /* Nor may the path climb out of the API's root. On a host that serves
+     several APIs — www.googleapis.com: Calendar, Drive, Gmail — a connection
+     is bounded to its own (`/calendar/v3`), and its guards are written for
+     that one; an address resolves `..` and `%2e%2e` alike, so the check is
+     made on the result. It matters most where one token opens several
+     products (an account, see accountOf). */
+  const racine = new URL(base).pathname.replace(/\/+$/, "");
+  if (!horsHote && racine && url.pathname !== racine && !url.pathname.startsWith(`${racine}/`)) {
+    throw new Error(t("stores.services.pathLeavesBase", { path }));
   }
   if (horsHote) {
     /* Hôte secondaire : on retire TOUT ce qui identifie le compte. Ces URL
@@ -880,6 +1059,8 @@ export interface EditServiceInput {
   hostKey?: string;
   /** An SSH service signs in with one of the two: the other secret is dropped. */
   sshAuth?: "password" | "key";
+  /** An account: the products ticked, as the form sent them. */
+  products?: unknown;
 }
 
 /**
@@ -897,8 +1078,24 @@ export function editService(id: string, input: EditServiceInput): RedactedServic
   const label = input.label?.trim();
   if (input.label !== undefined && !label) throw new Error(t("stores.services.nameRequired"));
 
+  /* A product of an account has a name, notes and its own switches; its
+     credentials, its scopes and its address are the account's and its
+     definition's — nothing typed changes them. */
+  if (current.accountId) {
+    const updated: ServiceConnection = { ...current };
+    if (label) updated.label = label;
+    if (input.agentNotes !== undefined) updated.agentNotes = input.agentNotes;
+    if (input.autoApprove !== undefined) updated.autoApprove = input.autoApprove;
+    writeService(updated);
+    return redact(withAccountState(updated));
+  }
+  const products = input.products !== undefined ? readProducts(current.provider, input.products) : undefined;
+  // An account's scopes are those of its ticked products, nothing typed.
+  if (products) input = { ...input, scopes: [...new Set(Object.values(products).flat())] };
+
   const updated: ServiceConnection = { ...current };
   if (label) updated.label = label;
+  if (products) updated.products = products;
   for (const cle of ["clientId", "authorizeUrl", "tokenUrl", "apiKeyHeader", "apiKeyPrefix", "apiKeySuffix"] as const) {
     if (input[cle] !== undefined) updated[cle] = input[cle];
   }
@@ -927,7 +1124,8 @@ export function editService(id: string, input: EditServiceInput): RedactedServic
     const identifiantsChanges =
       (input.clientId !== undefined && input.clientId !== current.clientId) ||
       Boolean(input.clientSecret) ||
-      (input.scopes !== undefined && input.scopes.join(" ") !== (current.scopes ?? []).join(" "));
+      // The same scopes in another order are the same grant.
+      (input.scopes !== undefined && [...new Set(input.scopes)].sort().join(" ") !== [...new Set(current.scopes ?? [])].sort().join(" "));
     if (identifiantsChanges && current.accessToken) {
       delete updated.accessToken;
       delete updated.refreshToken;
@@ -938,6 +1136,7 @@ export function editService(id: string, input: EditServiceInput): RedactedServic
   }
 
   writeService(updated);
+  if (products) syncAccountProducts(updated.id);
   return redact(updated);
 }
 
@@ -953,6 +1152,8 @@ export function setServicePaused(id: string, paused: boolean): RedactedServiceCo
 }
 
 export function removeService(id: string): void {
+  // The products of an account go with it: they have no token without it.
+  for (const product of linkedServices(id)) removeService(product.id);
   rmSync(serviceFilePath(id), { force: true });
   forgetServiceUsage(id);
   for (const agent of listAgents()) {
@@ -1231,6 +1432,8 @@ export async function getValidAccessToken(idOuService: string | ServiceConnectio
   const service = enregistre ? getService(idOuService) : idOuService;
   if (!service) throw new Error(t("stores.services.unknown", { id: idOuService as string }));
   if (service.authType === "api_key") throw new Error(t("stores.services.noTokenFlow"));
+  const account = accountOf(service);
+  if (account) return getValidAccessToken(account.id);
 
   /* Une session s'ouvre comme un client_credentials : les identifiants
      suffisent, il n'y a personne à renvoyer vers un navigateur. Le reste de la
