@@ -8690,6 +8690,31 @@ button.msg-files-img { cursor: zoom-in; }
   border: 1px solid var(--border);
   cursor: zoom-in;
 }
+/* An image of another site, shown once the user asked for it (2026-12-15,
+   markdown.js: mdRemoteImage): framed like the agent's own, in every thread. */
+.md-img[data-remote] {
+  display: block;
+  max-width: min(420px, 100%);
+  max-height: 480px;
+  margin: var(--sp-2) 0;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  cursor: zoom-in;
+  -webkit-touch-callout: none;
+}
+/* The button that asks for it: a raised button, its glyph and the site's name,
+   which gives way first when the thread is narrow. */
+button.md-img-remote {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  margin: var(--sp-1) 0;
+  vertical-align: middle;
+}
+button.md-img-remote > svg { flex: 0 0 auto; width: var(--menu-ico); height: var(--menu-ico); }
+/* A line tall enough for the descenders: the cut of a long name must not cut them. */
+button.md-img-remote > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .md-img-missing {
   display: inline-block;
   margin: var(--sp-1) 0;
@@ -10276,6 +10301,7 @@ button.composer-pill:focus-visible { outline: 2px solid var(--accent); outline-o
 /* The attachment (2026-10-16): at the left of Send, a round button at rest
    with the clip in the accent — seen, but second to Send. It takes the
    margin that pushes the pair to the right; Send and Stop follow it. */
+.chat-composer-actions #goal-btn:not(.hidden),
 .chat-composer-actions #attach-btn {
   margin-left: auto;
   width: 2.5rem;
@@ -10293,8 +10319,16 @@ button.composer-pill:focus-visible { outline: 2px solid var(--accent); outline-o
   box-shadow: var(--btn-relief);
   color: var(--accent);
 }
+/* The goal (2026-12-16): the same round button, before the clip — it then
+   takes the margin —, lit while what is sent is the goal. */
+.chat-composer-actions #goal-btn:not(.hidden) ~ #attach-btn { margin-left: 0; }
+.chat-composer-actions #goal-btn.is-on,
+.chat-composer-actions #goal-btn.is-on:hover { border-color: transparent; background: var(--grad-on); box-shadow: var(--btn-relief-on); color: #fff; }
+.chat-composer-actions #goal-btn svg,
 .chat-composer-actions #attach-btn svg { width: 1.25rem; height: 1.25rem; }
+.chat-composer-actions #goal-btn:not(.is-on):hover,
 .chat-composer-actions #attach-btn:hover { background: var(--accent-soft); color: var(--accent); box-shadow: var(--btn-relief); transform: none; }
+.chat-composer-actions #goal-btn:active,
 .chat-composer-actions #attach-btn:active { box-shadow: var(--btn-pressed); }
 .chat-composer-actions #attach-btn + #send-btn,
 .chat-composer-actions #attach-btn ~ #stop-btn { margin-left: 0; }
@@ -11163,6 +11197,9 @@ button.hub-pick:hover { border-color: color-mix(in srgb, var(--accent) 45%, tran
 .service-picker-modal { width: min(40rem, 100%); max-height: min(80vh, 44rem); }
 /* The list scrolls, not the body: the search stays in place. */
 .service-picker-modal > .modal-body { overflow: hidden; }
+/* Reads the repositories again (2026-12-15): the Browse window's button. */
+.service-picker-modal > .modal-head > button.service-picker-refresh { width: var(--ctl-h); min-width: 0; padding: 0; }
+.service-picker-modal > .modal-head > button.service-picker-refresh.is-busy svg { animation: hub-spin 0.9s linear infinite; }
 /* The modal's own label and button rules (a column, a tall control) do not
    apply here: the search is a row, the options are compact lines. */
 .modal .service-picker-search { flex: 0 0 auto; width: auto; }
@@ -14989,7 +15026,8 @@ button.composer-pill.work-folder-pill.is-set { color: var(--accent); border-colo
   gap: var(--sp-2);
   width: calc(100% - 2 * var(--sp-4));
   max-width: calc(var(--measure) - 2 * var(--sp-4));
-  margin-bottom: -1px;
+  /* Over the gap of the bar, and the box's own line. */
+  margin-bottom: calc(-1 * var(--sp-2) - 1px);
   padding: 5px 6px 5px var(--sp-3);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
   border-bottom: 0;
@@ -15025,6 +15063,79 @@ button.composer-pill.work-folder-pill.is-set { color: var(--accent); border-colo
 .context-line-figures { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; }
 /* With its summary (2026-11-18) the line is the head of a block that unfolds
    on it: "Summary" and a chevron at its end, the text under it. */
+/* A step of the conversation's goal (2026-12-16, web/goal.js): the same line,
+   green once met, amber while it waits; under its sentence, what was seen. */
+.goal-line-detail { flex-basis: 100%; color: var(--text-dim); font-size: var(--text-xs); white-space: pre-line; overflow-wrap: anywhere; }
+.goal-line--met { --accent: #16a34a; }
+.goal-line--paused { --accent: #d97706; }
+
+/* The strip of the goal (2026-12-16, style A, chosen among
+   five): the work file's strip, on two lines — the goal, where it stands —,
+   its own tone when it waits or is met, and its details under a rule. */
+.chat-input-bar > .goal-strip {
+  --goal: var(--accent);
+  flex-wrap: wrap;
+  border-color: color-mix(in srgb, var(--goal) 30%, var(--border));
+  background: color-mix(in srgb, var(--goal) 7%, var(--bg-alt));
+}
+.chat-input-bar > .goal-strip--met,
+.chat-input-bar > .goal-strip--paused { background: color-mix(in srgb, var(--goal) 9%, var(--bg)); }
+.chat-input-bar > .goal-strip--met { --goal: #16a34a; }
+.chat-input-bar > .goal-strip--paused { --goal: #d97706; }
+.goal-strip-icon { display: inline-grid; place-items: center; flex: none; width: 1.25rem; height: 1.25rem; color: var(--goal); }
+.goal-strip-icon svg { width: 1.125rem; height: 1.125rem; }
+.goal-strip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.goal-strip-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goal-strip-text b { color: var(--text); font-weight: 600; }
+.goal-strip-text span { color: var(--text-dim); font-size: var(--text-xs); }
+/* Unfolded, the goal is written whole. */
+.goal-strip.is-open .goal-strip-text b { max-height: 6.5rem; overflow-y: auto; white-space: pre-line; overflow-wrap: anywhere; }
+.goal-strip-icon .thinking-spinner { color: inherit; }
+/* Paused, the reason is what is read: whole, on as many lines as it takes. */
+.goal-strip--paused .goal-strip-standing { white-space: normal; }
+.goal-strip-waits { display: none; }
+/* A card or a form of the thread waits for the user: so does the goal. */
+.chat:has(#chat-messages :is(.proposal-card, .form-card):not(.resolved)) .goal-strip.is-working {
+  --goal: #d97706;
+  background: color-mix(in srgb, var(--goal) 9%, var(--bg));
+}
+.chat:has(#chat-messages :is(.proposal-card, .form-card):not(.resolved)) .goal-strip.is-working .goal-strip-standing { display: none; }
+.chat:has(#chat-messages :is(.proposal-card, .form-card):not(.resolved)) .goal-strip.is-working .goal-strip-waits { display: block; color: var(--text); }
+button.goal-strip-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; width: var(--ctl-h); padding: 0; }
+button.goal-strip-btn.is-labelled { width: auto; padding: 0 var(--ctl-pad-x); font-size: var(--text-sm); }
+button.goal-strip-btn svg { width: 0.875rem; height: 0.875rem; }
+.goal-strip-more {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 2px 0 var(--sp-1);
+  padding: var(--sp-3) 6px var(--sp-1) 0;
+  border-top: 1px solid color-mix(in srgb, var(--goal) 22%, transparent);
+}
+.goal-strip-figures { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--text-xs); }
+.goal-strip-figures b { color: var(--text); font-weight: 600; }
+.goal-strip-log { margin: 0; padding: 0 0 0 4px; max-height: 9.5rem; overflow-y: auto; list-style: none; font-size: var(--text-xs); }
+.goal-strip-log li { position: relative; display: flex; gap: var(--sp-2); padding: 3px 0 3px 16px; }
+.goal-strip-log li::before { content: ""; position: absolute; left: 1px; top: 0.6rem; width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid var(--text-faint); border-radius: 50%; }
+.goal-strip-log li:not(:last-child)::after { content: ""; position: absolute; left: 4px; top: calc(0.6rem + 8px); bottom: calc(-0.6rem + 1px); width: 1px; background: var(--border-strong); }
+.goal-strip-log li:first-child::before { border-color: var(--goal); background: var(--goal); }
+.goal-strip-log li:first-child span { color: var(--text); font-weight: 600; }
+.goal-strip-log time { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.goal-strip-log span { min-width: 0; overflow-wrap: anywhere; }
+.goal-strip-commands { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* A low window (a phone with its keyboard up): the log gives way first. */
+@media (max-height: 560px) {
+  .goal-strip-log, .goal-strip.is-open .goal-strip-text b { max-height: 4.5rem; }
+}
+/* A phone: the words come first — the standing on two lines, the buttons
+   drawn smaller, the finger keeping the whole height of the strip. */
+@media (max-width: 860px) {
+  .goal-strip-standing { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .chat-input-bar > .goal-strip { column-gap: 6px; }
+  button.goal-strip-btn:not(.is-labelled) { position: relative; width: 2.25rem; height: 2.25rem; min-height: 0; }
+  button.goal-strip-btn:not(.is-labelled)::before { content: ""; position: absolute; inset: -6px -3px; }
+}
 summary.context-line { list-style: none; cursor: pointer; }
 summary.context-line::-webkit-details-marker { display: none; }
 .context-line-more { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--text-xs); font-weight: 600; color: var(--accent); white-space: nowrap; }
@@ -17895,3 +18006,102 @@ button.session-action:disabled .session-action-text b { opacity: 0.45; }
 .session-action-text span { font-size: var(--text-xs); color: var(--text-dim); line-height: 1.45; white-space: normal; }
 .session-action-meta { flex: none; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--risk-mid) 14%, transparent); color: var(--risk-mid); font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; }
 button.session-action.is-warn .session-action-ico { color: var(--risk-mid); }
+
+/* ---- Listening to a sound (2026-12-17, web/audio-player.js) ----------------
+   One player, drawn twice: whole in the file's tab, compact in the window of
+   the tab bar's tool. The wave is one path drawn twice, the second in the
+   accent and cut at the position (--sound-at); without a wave, a rail. */
+.sound-player { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); width: min(54rem, 100%); margin: 0 auto; }
+.sound-wave { position: relative; height: 8rem; cursor: pointer; touch-action: none; border-radius: var(--radius-sm); outline: none; }
+.sound-wave:focus-visible { box-shadow: 0 0 0 3px var(--focus-ring), 0 0 0 1px var(--focus-border); }
+.sound-wave.is-off { cursor: default; }
+.sound-bars { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 2.4; }
+.sound-bars.is-done { stroke: var(--accent); clip-path: inset(0 calc(100% - var(--sound-at, 0%)) 0 0); }
+.sound-head { position: absolute; top: 0; bottom: 0; left: var(--sound-at, 0%); width: 2px; margin-left: -1px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.sound-wave.is-plain { height: 2rem; }
+.sound-rail { position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 4px; background: color-mix(in srgb, var(--text) 18%, transparent); }
+.sound-rail.is-done { right: auto; width: var(--sound-at, 0%); background: var(--accent); }
+.sound-wave.is-plain .sound-head { top: 50%; bottom: auto; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; }
+.sound-wave.is-off .sound-head { display: none; }
+.sound-clocks { display: flex; justify-content: space-between; font-size: var(--text-xs); font-weight: 500; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.sound-error { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--ctl-radius); background: var(--risk-high-soft); color: var(--risk-high); font-size: var(--text-sm); text-align: center; }
+.sound-error.hidden { display: none; }
+.sound-controls { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
+.sound-side { flex: 1 1 0; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.sound-side.is-right { justify-content: flex-end; }
+.sound-transport { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+button.sound-btn,
+button.sound-btn:hover:not(:disabled) { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; min-height: 0; padding: 0; border: 0; border-radius: var(--ctl-radius); background: none; box-shadow: none; color: var(--text-dim); transform: none; }
+button.sound-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
+button.sound-btn:disabled { opacity: 0.35; }
+.sound-btn .icon { width: 1.4rem; height: 1.4rem; }
+.sound-btn:is(:nth-child(2), :nth-child(4)) .icon { width: 1.1rem; height: 1.1rem; }
+button.sound-play,
+button.sound-play:hover:not(:disabled) { display: inline-grid; place-items: center; flex: none; width: 3.75rem; height: 3.75rem; min-height: 0; margin: 0 var(--sp-1); padding: 0; border: 1px solid var(--grad-on-edge, transparent); border-radius: 50%; background: var(--grad-on); box-shadow: var(--btn-relief-on); color: #fff; transform: none; }
+button.sound-play:hover:not(:disabled) { background: var(--grad-on-hover); }
+.sound-play .icon { width: 1.5rem; height: 1.5rem; }
+.sound-play.is-loading .icon { animation: sound-wait 1s ease-in-out infinite alternate; }
+@keyframes sound-wait { to { opacity: 0.35; } }
+button.sound-rate,
+button.sound-stop { height: var(--page-ctl-h); min-height: 0; min-width: 3rem; padding: 0 0.65rem; font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+.sound-volume { display: inline-flex; flex-direction: row; align-items: center; gap: var(--sp-1); margin: 0; color: var(--text-dim); }
+.sound-volume .icon { width: 1.1rem; height: 1.1rem; flex: none; }
+.sound-volume input[type="range"] { width: 5.5rem; min-width: 0; height: 1.25rem; min-height: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; accent-color: var(--accent); cursor: pointer; }
+.sound-list { margin-top: var(--sp-4); border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--bg-raised); overflow: hidden; }
+.sound-list-title { margin: 0; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); background: var(--bg-alt); font-size: var(--text-xs); font-weight: 600; color: var(--text-faint); }
+button.sound-row,
+button.sound-row:hover:not(:disabled) { display: flex; align-items: center; gap: var(--sp-3); width: 100%; height: auto; min-height: var(--row-h); margin: 0; padding: 0 var(--sp-3); border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--text); font-size: var(--text-sm); font-weight: 500; text-align: left; transform: none; }
+.sound-row + .sound-row { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent) !important; }
+button.sound-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, transparent); }
+button.sound-row:focus-visible { outline: 2px solid var(--focus-border); outline-offset: -2px; }
+button.sound-row.is-current,
+button.sound-row.is-current:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.sound-row-ico { flex: none; display: grid; place-items: center; width: 22px; height: 22px; }
+.sound-row-ico svg { width: 22px; height: 22px; }
+.sound-row-ico .sound-eq { width: 16px; height: 16px; }
+.sound-row-name { flex: 1; min-width: 0; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-row small { flex: none; font-size: var(--text-xs); color: var(--text-faint); }
+
+/* The three bars of the sound heard: moving while it plays. */
+.sound-eq { color: var(--accent); }
+.sound-eq rect { transform-box: fill-box; transform-origin: 50% 100%; }
+.sound-eq.is-playing rect { animation: sound-eq 0.9s ease-in-out infinite alternate; }
+.sound-eq.is-playing rect:nth-child(2) { animation-duration: 0.7s; animation-delay: -0.35s; }
+.sound-eq.is-playing rect:nth-child(3) { animation-duration: 1.1s; animation-delay: -0.6s; }
+@keyframes sound-eq { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .sound-eq.is-playing rect,
+  .sound-play.is-loading .icon { animation: none; }
+}
+
+/* The window of the tab bar's tool. */
+.sound-player.is-compact { gap: var(--sp-2); padding: var(--sp-1); }
+.is-compact .sound-wave { height: 2.75rem; }
+.is-compact .sound-wave.is-plain { height: 1.75rem; }
+button.sound-name,
+button.sound-name:hover:not(:disabled) { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-2); width: 100%; height: auto; min-height: 0; margin: 0; padding: var(--sp-1); border: 0; border-radius: var(--ctl-radius); background: none; box-shadow: none; color: var(--text); text-align: left; transform: none; }
+button.sound-name:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.sound-name-ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; }
+.sound-name-ico svg { width: 28px; height: 28px; }
+.sound-name-text { display: flex; flex-direction: column; min-width: 0; }
+.sound-name-text b { font-size: var(--text-sm); font-weight: 600; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sound-name-text small { font-size: var(--text-2xs); font-weight: 400; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The transport on its line, the speed, the volume and Stop under it. */
+.is-compact .sound-controls { flex-wrap: wrap; justify-content: space-between; margin-top: 0; }
+.is-compact .sound-transport { order: -1; flex: 1 1 100%; justify-content: center; }
+.is-compact .sound-side { flex: 0 0 auto; }
+.is-compact .sound-side.is-right { flex: 1 1 0; justify-content: space-between; }
+.is-compact .sound-volume { margin: 0 auto; }
+.is-compact button.sound-play { width: 2.5rem; height: 2.5rem; }
+.is-compact .sound-play .icon { width: 1.05rem; height: 1.05rem; }
+
+@media (max-width: 720px) {
+  .sound-wave { height: 6rem; }
+  /* The volume is the phone's own: a page cannot set it on an iPhone. */
+  .sound-volume { display: none; }
+  .is-compact .sound-side.is-right { justify-content: flex-end; }
+  .sound-player:not(.is-compact) .sound-controls { flex-wrap: wrap; justify-content: center; }
+  .sound-player:not(.is-compact) .sound-side { flex: 0 0 auto; }
+  .sound-player:not(.is-compact) .sound-side.is-right { display: none; }
+  button.sound-btn { width: 2.75rem; height: 2.75rem; }
+}

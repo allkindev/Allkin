@@ -59,7 +59,8 @@ import { sessionFilePath } from "../agents-store.js";
 import { buildContentBlocks, messageFiles, type Attachment } from "../attachments.js";
 import { ASK_FORM_TOOL_NAME, createAskFormMcpServer, type FormSpec, type FormValues } from "../form-tool.js";
 import { recordTurnUsage, turnDelta, type TokenCounters, type TurnUsageRecord } from "../usage-store.js";
-import { createConfineFilesHook, SDK_FILE_TOOLS, SDK_FILE_TOOLS_MATCHER, type WorkFolderRoot } from "../file-tools-hook.js";
+import { createConfineFilesHook, createMissingFileHook, SDK_FILE_TOOLS, SDK_FILE_TOOLS_MATCHER, type WorkFolderRoot } from "../file-tools-hook.js";
+import { pdfReadHook, READ_PDF_TOOL_NAME } from "../pdf-tool.js";
 import { ensureSkillsDirs, SKILLS_PLUGIN_NAME, SKILLS_PLUGIN_ROOT } from "../skills-store.js";
 import { ensureShareDir } from "../share.js";
 import { t, tn } from "../i18n.js";
@@ -170,7 +171,8 @@ function toolItem(nom: string, entree: Record<string, unknown>, dataDir: string)
     }
     case "mcp__allkin-data__delete_data_file":
       return texte("path") || undefined;
-    // Word and Excel (office-tool.ts): the document, named like a file.
+    // A PDF (pdf-tool.ts), Word and Excel (office-tool.ts): the document, named like a file.
+    case READ_PDF_TOOL_NAME:
     case "mcp__allkin-office__office_read":
     case "mcp__allkin-office__office_edit_doc":
     case "mcp__allkin-office__office_edit_sheet":
@@ -221,6 +223,8 @@ function describeToolUse(nom: string, entree: Record<string, unknown>): string {
       return t("server.agentSession.activity.handback");
     case "Read":
       return t("server.agentSession.activity.read", { path: fichier(texte("file_path")) });
+    case READ_PDF_TOOL_NAME:
+      return t("server.agentSession.activity.read", { path: court(texte("url"), 45) || fichier(texte("path")) });
     case "mcp__allkin-office__office_read":
       return t("server.agentSession.activity.read", { path: fichier(texte("path")) });
     case "mcp__allkin-office__office_edit_doc":
@@ -295,8 +299,24 @@ export interface FormRequest {
   form: FormSpec;
 }
 
+/**
+ * How a turn ended when it did not end by itself (2026-12-16): what tells the
+ * server, holding the goal of a conversation, that the work was cut rather
+ * than finished. Codes and the provider's own words, never read as a verdict.
+ */
+export interface TurnOutcome {
+  interrupted?: true;
+  /** "api", or the engine's reason (TURN_FAILURES). */
+  failure?: string;
+  httpStatus?: number;
+  error?: string;
+  /** When the subscription's limit that refused the turn lifts (ms epoch). */
+  retryAt?: number;
+}
+
 /* ---- The tools watched (observeTools) ----
-   An audit (server/agent-audit.ts) judges a session by what it called and
+   An audit (server/agent-audit.ts), or the check of a goal under way
+   (server/goals.ts), judges a session by what it called and
    what came back, never by what the model says. Digests travel, not the full
    texts: a written file or a service's answer would weigh kilobytes, and the
    judge only needs to recognise the call and read the gist of the result. */
@@ -408,6 +428,10 @@ class MessageQueue {
     }
   }
 
+  get empty(): boolean {
+    return this.items.length === 0;
+  }
+
   next(): Promise<SDKUserMessage | null> {
     if (this.items.length > 0) return Promise.resolve(this.items.shift()!);
     if (this.closed) return Promise.resolve(null);
@@ -490,6 +514,8 @@ export interface AgentSessionOptions {
   /** Outils MCP additionnels (ex : delegate_to_agent, injecté pour tous les agents). */
   extraMcpServers?: Record<string, McpServerConfig>;
   extraAllowedTools?: string[];
+  /** Hooks run after a tool, the worker's to give (pdf-tool.ts). */
+  postToolHooks?: Array<{ matcher?: string; hooks: HookCallback[] }>;
   /** The skills (competences) mounted for this session — installed ids only
    *  (see skills-store.ts). Empty: no Skill tool at all. */
   skillIds?: string[];
@@ -623,7 +649,7 @@ export interface AgentSession {
   on(event: "command_executed", listener: (record: CommandExecutedRecord) => void): this;
   /** The engine summarised the beginning of the conversation (see contextCompacted). */
   on(event: "context_compacted", listener: (record: ContextCompactRecord, timestamp: string) => void): this;
-  on(event: "turn_done", listener: (usage?: TurnUsageRecord) => void): this;
+  on(event: "turn_done", listener: (usage?: TurnUsageRecord, outcome?: TurnOutcome) => void): this;
   /** What the engine read of a subscription's windows (its rate_limit_event). */
   on(event: "rate_limit", listener: (info: unknown) => void): this;
   on(event: "error", listener: (message: string) => void): this;
@@ -644,12 +670,16 @@ export class AgentSession extends EventEmitter {
   private readonly sessionPath: string;
   private readonly extraMcpServers: Record<string, McpServerConfig>;
   private readonly extraAllowedTools: string[];
+  private readonly postToolHooks: Array<{ matcher?: string; hooks: HookCallback[] }>;
   private readonly skillIds: string[];
   private readonly canRunCommands: boolean;
   private readonly canManageAgents: boolean;
   private readonly canBrowseWeb: boolean;
   private readonly canRemember: boolean;
-  private readonly observeTools: boolean;
+  /** May change while the session lives (a goal set in it): read at each call. */
+  private observeTools: boolean;
+  /** When the subscription's limit in force lifts, as the engine last said (ms epoch). */
+  private limitedUntil: number | null = null;
   private readonly subagents: { perMessage: number; model?: string } | undefined;
   /** Sub-tasks started since the last message of the user (the limit). */
   private subtasksThisMessage = 0;
@@ -765,6 +795,7 @@ export class AgentSession extends EventEmitter {
     this.computerRefNames = options.computerRefNames ?? new Map();
     this.browser = options.browser;
     this.extraAllowedTools = options.extraAllowedTools ?? [];
+    this.postToolHooks = options.postToolHooks ?? [];
     this.skillIds = options.skillIds ?? [];
     this.canRunCommands = options.canRunCommands ?? false;
     this.canManageAgents = options.canManageAgents ?? false;
@@ -825,6 +856,10 @@ export class AgentSession extends EventEmitter {
     // qui bloquerait le générateur, sans toucher à ce qui est déjà en vol.
     this.releaseTurnGate?.();
     this.queue.interrompre();
+  }
+
+  setObserveTools(value: boolean): void {
+    this.observeTools = value;
   }
 
   get autoApprove(): boolean {
@@ -979,6 +1014,12 @@ export class AgentSession extends EventEmitter {
     this.queue.close();
   }
 
+  /** Nothing runs in it: no turn, no message waiting for one, no sub-agent in
+   *  the background. */
+  get atRest(): boolean {
+    return !this.turnRunning && this.queue.empty && this.subagentsLive.size === 0;
+  }
+
   private cancelPendingForms(): void {
     for (const resolve of [...this.pendingForms.values()]) resolve(null);
     this.pendingForms.clear();
@@ -1048,7 +1089,7 @@ export class AgentSession extends EventEmitter {
       const output = await hook(input, toolUseId, options);
       const specific = (output as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput;
       const blocked = (output as { decision?: string }).decision === "block";
-      if (input.hook_event_name === "PreToolUse" && (specific?.permissionDecision === "deny" || blocked)) {
+      if (this.observeTools && input.hook_event_name === "PreToolUse" && (specific?.permissionDecision === "deny" || blocked)) {
         const pre = input as PreToolUseHookInput;
         this.emit("tool_result", {
           toolUseId: pre.tool_use_id,
@@ -1152,13 +1193,15 @@ export class AgentSession extends EventEmitter {
    * A turn that ended in error, in the event log (the supervisor signs it
    * with the agent): why — the engine's code, the API's status, the first
    * error it gives. Not an interrupted turn: the server wrote who interrupted
-   * it (supervisor.interrupt).
+   * it (supervisor.interrupt). Returns how the turn ended, when it was not by
+   * itself.
    */
-  private journalTurnEnd(result: SDKResultMessage): void {
+  private journalTurnEnd(result: SDKResultMessage): TurnOutcome | undefined {
     const interrupted = this.interruptAsked || Boolean(result.terminal_reason?.startsWith("aborted"));
     this.turnRunning = false;
     this.interruptAsked = false;
-    if (interrupted || (result.subtype === "success" && !result.is_error)) return;
+    if (interrupted) return { interrupted: true };
+    if (result.subtype === "success" && !result.is_error) return undefined;
     const error = result.subtype === "success" ? result.result : result.errors[0];
     logEvent("agent.turn.failed", {
       target: { kind: "session", id: this.sessionId, agentId: this.agentId },
@@ -1169,6 +1212,12 @@ export class AgentSession extends EventEmitter {
         ...(error ? { error: error.slice(0, 300) } : {}),
       },
     });
+    return {
+      failure: result.subtype === "success" ? "api" : (TURN_FAILURES[result.subtype] ?? "other"),
+      ...(result.subtype === "success" && typeof result.api_error_status === "number" ? { httpStatus: result.api_error_status } : {}),
+      ...(error ? { error: error.slice(0, 300) } : {}),
+      ...(this.limitedUntil && this.limitedUntil > Date.now() ? { retryAt: this.limitedUntil } : {}),
+    };
   }
 
   /**
@@ -1628,62 +1677,67 @@ export class AgentSession extends EventEmitter {
         ],
       });
     }
-    /* The watcher of an audit (observeTools): every call reported before any
+    /* The watcher of the tools (observeTools, read at each call: a goal may be
+       set while the session lives): every call reported before any
        other hook sees it, every result after the tool ran — or failed —, and
        a refusal by one of Allkin's hooks reported as such, since the engine
        would only show it as one more failed call. */
     // Every guard, for the journal: what it refuses by itself, how it lets a command through.
     for (const entry of preToolUseHooks) entry.hooks = entry.hooks.map((hook) => this.journalDecisions(hook, hookKind(entry.matcher)));
-    const postToolUseHooks: Array<{ matcher?: string; hooks: HookCallback[] }> = [];
+    // Neither guards nor refusals to write down: a PDF handed to the tool that
+    // reads it, a file that is not there said as it is.
+    preToolUseHooks.push(
+      { matcher: "Read", hooks: [pdfReadHook] },
+      { matcher: "Read|Edit", hooks: [createMissingFileHook([dataDir, ensureShareDir(), ...(withSkills ? [SKILLS_PLUGIN_ROOT] : []), ...this.readOnlyRoots], process.cwd(), { workFolder: () => this.workFolder?.() ?? null })] },
+    );
+    const postToolUseHooks: Array<{ matcher?: string; hooks: HookCallback[] }> = [...this.postToolHooks];
     const postToolUseFailureHooks: Array<{ matcher?: string; hooks: HookCallback[] }> = [];
-    if (this.observeTools) {
-      for (const entry of preToolUseHooks) entry.hooks = entry.hooks.map((hook) => this.reportDenials(hook));
-      preToolUseHooks.unshift({
-        hooks: [
-          async (input) => {
-            if (input.hook_event_name === "PreToolUse") {
-              const pre = input as PreToolUseHookInput;
-              this.emit("tool_call", { toolUseId: pre.tool_use_id, name: pre.tool_name, input: digestInput(pre.tool_input) } satisfies ObservedToolCall);
-            }
-            return {};
-          },
-        ],
-      });
-      postToolUseHooks.push({
-        hooks: [
-          async (input) => {
-            if (input.hook_event_name === "PostToolUse") {
-              const post = input as PostToolUseHookInput;
-              this.emit("tool_result", {
-                toolUseId: post.tool_use_id,
-                name: post.tool_name,
-                ok: !isErrorResponse(post.tool_response),
-                text: digestResponse(post.tool_response),
-                ...(post.duration_ms !== undefined ? { durationMs: post.duration_ms } : {}),
-              } satisfies ObservedToolResult);
-            }
-            return {};
-          },
-        ],
-      });
-      postToolUseFailureHooks.push({
-        hooks: [
-          async (input) => {
-            if (input.hook_event_name === "PostToolUseFailure") {
-              const failed = input as PostToolUseFailureHookInput;
-              this.emit("tool_result", {
-                toolUseId: failed.tool_use_id,
-                name: failed.tool_name,
-                ok: false,
-                text: digestText(failed.error),
-                ...(failed.duration_ms !== undefined ? { durationMs: failed.duration_ms } : {}),
-              } satisfies ObservedToolResult);
-            }
-            return {};
-          },
-        ],
-      });
-    }
+    for (const entry of preToolUseHooks) entry.hooks = entry.hooks.map((hook) => this.reportDenials(hook));
+    preToolUseHooks.unshift({
+      hooks: [
+        async (input) => {
+          if (this.observeTools && input.hook_event_name === "PreToolUse") {
+            const pre = input as PreToolUseHookInput;
+            this.emit("tool_call", { toolUseId: pre.tool_use_id, name: pre.tool_name, input: digestInput(pre.tool_input) } satisfies ObservedToolCall);
+          }
+          return {};
+        },
+      ],
+    });
+    postToolUseHooks.push({
+      hooks: [
+        async (input) => {
+          if (this.observeTools && input.hook_event_name === "PostToolUse") {
+            const post = input as PostToolUseHookInput;
+            this.emit("tool_result", {
+              toolUseId: post.tool_use_id,
+              name: post.tool_name,
+              ok: !isErrorResponse(post.tool_response),
+              text: digestResponse(post.tool_response),
+              ...(post.duration_ms !== undefined ? { durationMs: post.duration_ms } : {}),
+            } satisfies ObservedToolResult);
+          }
+          return {};
+        },
+      ],
+    });
+    postToolUseFailureHooks.push({
+      hooks: [
+        async (input) => {
+          if (this.observeTools && input.hook_event_name === "PostToolUseFailure") {
+            const failed = input as PostToolUseFailureHookInput;
+            this.emit("tool_result", {
+              toolUseId: failed.tool_use_id,
+              name: failed.tool_name,
+              ok: false,
+              text: digestText(failed.error),
+              ...(failed.duration_ms !== undefined ? { durationMs: failed.duration_ms } : {}),
+            } satisfies ObservedToolResult);
+          }
+          return {};
+        },
+      ],
+    });
     const builtinTools = [...webTools, ...SDK_FILE_TOOLS, ...(withSkills ? ["Skill"] : []), ...(this.subagents ? ["Agent"] : [])];
 
     /* Our own id is pinned on the engine's conversation the first time; the
@@ -1817,6 +1871,8 @@ export class AgentSession extends EventEmitter {
           // them in the headers of the call: relayed as they came, for the
           // Consumption page (account-status.ts). Nothing with an API key.
           this.emit("rate_limit", message.rate_limit_info);
+          const { status, resetsAt } = message.rate_limit_info;
+          this.limitedUntil = status === "rejected" && resetsAt ? resetsAt * 1000 : null;
         } else if (message.type === "result") {
           // Comptabilisé avant tout traitement d'erreur : un tour qui échoue a
           // quand même consommé des tokens, et le SDK renseigne usage/coût sur
@@ -1825,10 +1881,10 @@ export class AgentSession extends EventEmitter {
           if (message.subtype !== "success") {
             this.emit("error", t("server.agentSession.error", { message: message.subtype }));
           }
-          this.journalTurnEnd(message);
+          const outcome = this.journalTurnEnd(message);
           this.toolsEnded(null);
           this.releaseTurnGate?.();
-          this.emit("turn_done", usage);
+          this.emit("turn_done", usage, outcome);
         }
       }
     } catch (error) {

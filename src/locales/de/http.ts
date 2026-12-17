@@ -131,6 +131,15 @@ const de: Record<keyof typeof en, string> = {
   "http.notifications.failed": "{agent} ist auf einen Fehler gestoßen",
   "http.notifications.stopped.title": "{agent} wurde angehalten",
   "http.notifications.stopped.body": "Er startete in einer Schleife neu: Allkin hat aufgehört, ihn neu zu starten. Bei der nächsten Nachricht läuft er wieder an.",
+  "http.notifications.goal.met": "{agent} hat sein Ziel erreicht",
+  "http.notifications.goal.paused": "{agent} hat sein Ziel pausiert",
+  "http.notifications.goal.waiting": "{agent} wartet auf Ihre Zustimmung, um sein Ziel weiterzuverfolgen",
+  "http.notifications.goal.needs_user": "Er braucht eine Antwort oder eine Entscheidung von Ihnen.",
+  "http.notifications.goal.impossible": "Was verlangt wird, ist nicht möglich.",
+  "http.notifications.goal.idle": "Mehrere Durchgänge vergingen ohne eine einzige Aktion.",
+  "http.notifications.goal.limit": "Er wurde so oft wie erlaubt erneut gestartet.",
+  "http.notifications.goal.failed": "Seine Durchgänge schlagen nacheinander fehl.",
+  "http.notifications.goal.disabled": "Der Agent ist deaktiviert.",
   // ---- Workspaces ----
   "http.workspaces.notFound": "Workspace nicht gefunden.",
   // ---- Services ----
@@ -209,6 +218,7 @@ const de: Record<keyof typeof en, string> = {
   "http.firewall.busy": "Eine Änderung der Firewall wartet auf ihre Bestätigung: Warte einen Moment.",
   "http.firewall.unknownToken": "Zu spät: Die Änderung wurde zurückgenommen.",
   "http.firewall.noManager": "Allkin weiß nicht, wie auf dieser Maschine Pakete installiert werden.",
+  "http.firewall.packagesBusy": "Diese Maschine installiert bereits Software, meist die Systemaktualisierungen. Warten Sie, bis sie fertig sind, und versuchen Sie es dann erneut.",
   "http.firewall.failed": "Die Maschine hat abgelehnt: {detail}",
   "http.firewall.failedNoDetail": "Die Maschine hat abgelehnt, ohne einen Grund zu nennen.",
   "http.ssh.needsRoot": "Allkin hat auf dieser Maschine keine Administratorrechte: Es kann den SSH-Server nicht ändern.",

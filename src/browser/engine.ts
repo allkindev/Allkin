@@ -45,20 +45,20 @@
  */
 import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
-import { basename, dirname, join, resolve, sep } from "node:path";
-import { randomBytes } from "node:crypto";
+import { dirname, join, resolve, sep } from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket as WsSocket } from "ws";
-import { chromium, type Browser, type BrowserContext, type CDPSession, type Dialog, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Dialog, type Download, type Page, type Request } from "playwright-core";
 import { AGENTS_DIR } from "../config.js";
 import { ensureAgentDataDir } from "../agent-data.js";
 import { SHARE_DIR } from "../share.js";
 import { logEvent } from "../journal.js";
 import { preferences } from "../preferences.js";
-import { filterProxy, isPrivateAddress, type Verdict } from "./net-filter.js";
+import { filterProxy } from "./net-filter.js";
+import { checkAddress, judgeConnection } from "./address-judge.js";
+import { keepFile, safeFileName } from "../downloads.js";
 import { computerName, openCdpChannel, type CdpChannel } from "../server/computers.js";
 import {
   BROWSER_LIMITS,
@@ -198,79 +198,6 @@ export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
   });
 }
 
-/* ---- The network filter ----------------------------------------------------- */
-
-const resolved = new Map<string, { at: number; ips: string[] }>();
-
-/** The addresses a host name points to, cached a minute. */
-async function hostAddresses(host: string): Promise<string[]> {
-  const hit = resolved.get(host);
-  if (hit && Date.now() - hit.at < 60_000) return hit.ips;
-  let ips: string[] = [];
-  try {
-    ips = (await lookup(host, { all: true })).map((a) => a.address);
-  } catch {
-    ips = [];
-  }
-  resolved.set(host, { at: Date.now(), ips });
-  return ips;
-}
-
-function forbiddenSite(host: string): boolean {
-  const h = host.toLowerCase();
-  return preferences().browser.forbiddenSites.some((site) => {
-    const s = site.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^\*\./, "");
-    return s && (h === s || h.endsWith("." + s));
-  });
-}
-
-/** A host name as it is compared: no brackets, small letters, no final dot
- *  (`localhost.` is localhost). */
-function plainHost(host: string): string {
-  return host.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
-}
-
-/** The names that are this machine or its networks, whatever they resolve to. */
-function localName(h: string): boolean {
-  return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".ts.net") || h.endsWith(".home.arpa");
-}
-
-/** null when the address may be fetched; the code why not otherwise.
- *  `remote`: the browser is on a PC, whose network is not this machine's —
- *  the address is judged as written (a literal address, a local suffix),
- *  never resolved from here. */
-async function checkAddress(url: URL, remote = false): Promise<BrowserFailureCode | null> {
-  if (!["http:", "https:", "data:", "blob:", "about:"].includes(url.protocol)) return "blocked-network";
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  const h = plainHost(url.hostname);
-  if (forbiddenSite(h)) return "forbidden-site";
-  if (preferences().browser.localNetwork) return null;
-  if (localName(h)) return "blocked-network";
-  if (isIP(h)) return isPrivateAddress(h) ? "blocked-network" : null;
-  if (remote) return null;
-  const ips = await hostAddresses(h);
-  // A name that resolves to nothing is left to fail by itself in the browser.
-  return ips.some(isPrivateAddress) ? "blocked-network" : null;
-}
-
-/**
- * The judge of the proxy (net-filter.ts): the same rules, asked for each
- * connection the server's Chrome opens, and the address it must connect to —
- * the one judged here, so that the name is resolved once. Every address of a
- * name must be allowed: a name with one foot inside is refused whole.
- */
-async function judgeConnection(host: string): Promise<Verdict> {
-  const h = plainHost(host);
-  if (forbiddenSite(h)) return { ok: false, reason: "forbidden-site" };
-  const open = preferences().browser.localNetwork;
-  if (!open && localName(h)) return { ok: false, reason: "blocked-network" };
-  if (isIP(h)) return open || !isPrivateAddress(h) ? { ok: true, address: h } : { ok: false, reason: "blocked-network" };
-  const ips = await hostAddresses(h);
-  if (ips.length === 0) return { ok: false, reason: "unresolved" };
-  if (!open && ips.some(isPrivateAddress)) return { ok: false, reason: "blocked-network" };
-  return { ok: true, address: ips[0]! };
-}
-
 /* How long the user's own gestures in the Chrome of their PC hold the hand
    after the last one: the agent answers `user-active` meanwhile, then reads
    the page again. */
@@ -289,21 +216,29 @@ export function browserProfileDir(agentId: string): string {
   return join(AGENTS_DIR, agentId, "browser", "profile");
 }
 
-function safeFileName(name: string): string {
-  const base = basename(name).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim();
-  return base && base !== "." && base !== ".." ? base.slice(0, 120) : "download";
-}
-
-function freeName(dir: string, name: string): string {
-  if (!existsSync(join(dir, name))) return name;
-  const dot = name.lastIndexOf(".");
-  const stem = dot > 0 ? name.slice(0, dot) : name;
-  const ext = dot > 0 ? name.slice(dot) : "";
-  for (let i = 2; i < 1000; i++) {
-    const candidate = `${stem} (${i})${ext}`;
-    if (!existsSync(join(dir, candidate))) return candidate;
+/**
+ * Chrome saves the PDFs it meets instead of showing them (2026-12-16): its
+ * viewer is a page nobody can read — no text, no element —, where a file in
+ * `Downloads/` opens with read_pdf. Chrome's own setting, written in the
+ * profile before it starts, so that it holds for a link, a new tab, the
+ * answer of a form, whatever leads to the PDF.
+ */
+function downloadPdfs(profile: string): void {
+  const file = join(profile, "Default", "Preferences");
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = JSON.parse(readFileSync(file, "utf-8")) as Record<string, unknown>;
+  } catch {
+    // A profile never opened has none; one cut short, Chrome would start over too.
   }
-  return `${stem}-${Date.now()}${ext}`;
+  const plugins = settings.plugins && typeof settings.plugins === "object" ? (settings.plugins as Record<string, unknown>) : {};
+  if (plugins.always_open_pdf_externally === true) return;
+  try {
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, JSON.stringify({ ...settings, plugins: { ...plugins, always_open_pdf_externally: true } }), { mode: 0o600 });
+  } catch (error) {
+    console.error(`[browser] the profile's setting for PDFs was not written: ${error instanceof Error ? error.message : error}`);
+  }
 }
 
 /** A dialog as the agent and the view see it. */
@@ -426,6 +361,7 @@ class AgentBrowser {
         }, true);
       }
     });
+    this.watchOpenings(context);
     context.on("page", (page) => this.watchPage(page, downloads));
     for (const page of context.pages()) this.watchPage(page, downloads);
     context.on("close", () => this.gone());
@@ -441,6 +377,7 @@ class AgentBrowser {
   private async openLocal(): Promise<BrowserContext> {
     const profile = browserProfileDir(this.agentId);
     mkdirSync(profile, { recursive: true, mode: 0o700 });
+    downloadPdfs(profile);
     try {
       // Every connection of this Chrome goes through Allkin's proxy, the
       // loopback included (Playwright adds `<-loopback>` to the bypass list,
@@ -570,29 +507,95 @@ class AgentBrowser {
     if (first) this.options.onChanged();
   }
 
+  private async keepDownload(download: Download, downloads: string): Promise<void> {
+    this.lastDownloadFailure = null;
+    const wanted = safeFileName(download.suggestedFilename());
+    const coming = join(downloads, `.${randomUUID()}.part`);
+    try {
+      await download.saveAs(coming);
+      const size = statSync(coming).size;
+      if (size > BROWSER_LIMITS.downloadBytes) {
+        unlinkSync(coming);
+        logEvent("browser.download.refused", { target: this.target(), data: { name: wanted, bytes: size, reason: "too-large" } });
+        this.lastDownloadFailure = "too-large";
+        return;
+      }
+      const { name, bytes, known } = keepFile(downloads, wanted, coming, true);
+      if (!known) logEvent("browser.downloaded", { target: this.target(), data: { name, bytes } });
+      this.options.onDownload({ path: `Downloads/${name}`, name, bytes, url: download.url().slice(0, 500), ...(known ? { known: true as const } : {}) });
+    } catch (error) {
+      this.lastDownloadFailure = "failed";
+      logEvent("browser.download.refused", { target: this.target(), data: { name: wanted, reason: error instanceof Error ? error.message.slice(0, 200) : "failed" } });
+      rmSync(coming, { force: true });
+    }
+  }
+
+  /** The downloads seen since the opening, and those still coming. */
+  private downloadsSeen = 0;
+  private readonly landing = new Set<Promise<void>>();
+  private lastDownloadFailure: string | null = null;
+  /** The PDFs each page shows inside itself (a frame, a viewer of its own), by address. */
+  private readonly pagePdfs = new WeakMap<Page, Set<string>>();
+
+  /** The pages being asked for, in any tab, whose answer has not come. */
+  private readonly opening = new Set<Request>();
+
+  private watchOpenings(context: BrowserContext): void {
+    const over = (request: Request) => this.opening.delete(request);
+    context.on("request", (request) => {
+      if (request.isNavigationRequest()) this.opening.add(request);
+    });
+    context.on("response", (response) => over(response.request()));
+    context.on("requestfailed", over);
+    context.on("requestfinished", over);
+  }
+
+  /** A click may lead to a page or a file, here or in another tab, a moment
+   *  after it: the reply waits for what it started to show itself. */
+  private async settleClick(): Promise<void> {
+    const until = Date.now() + 5_000;
+    do await new Promise((r) => setTimeout(r, 250));
+    while (this.opening.size > 0 && Date.now() < until);
+  }
+
+  /** Waits for what is being downloaded, so that the reply names it. */
+  async settleDownloads(): Promise<void> {
+    if (this.landing.size === 0) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled([...this.landing]), new Promise((r) => (timer = setTimeout(r, BROWSER_LIMITS.downloadWaitMs)))]);
+    clearTimeout(timer);
+  }
+
+  private pdfsOf(page: Page): { pdfs?: string[] } {
+    const found = [...(this.pagePdfs.get(page) ?? [])];
+    return found.length ? { pdfs: found.slice(0, 5) } : {};
+  }
+
   private watchPage(page: Page, downloads: string): void {
+    page.on("response", (response) => {
+      if (!/^application\/(x-)?pdf\b/i.test(response.headers()["content-type"] ?? "")) return;
+      const url = response.url();
+      if (!/^https?:/.test(url)) return;
+      const known = this.pagePdfs.get(page) ?? new Set<string>();
+      this.pagePdfs.set(page, known.add(url));
+    });
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame()) return;
+      // Another page: its PDFs go with it, but the one it is itself (a PC's Chrome shows it).
+      const known = this.pagePdfs.get(page);
+      const self = page.url();
+      if (known) this.pagePdfs.set(page, new Set(known.has(self) ? [self] : []));
+    });
     page.on("dialog", (dialog) => {
       this.pendingDialog = { page, dialog };
       this.options.onChanged();
     });
     // On a PC the file lands in the user's Downloads, Chrome's own way: nothing to save here.
-    if (!this.isRemote) page.on("download", async (download) => {
-      const name = freeName(downloads, safeFileName(download.suggestedFilename()));
-      const dest = join(downloads, name);
-      try {
-        await download.saveAs(dest);
-        const bytes = statSync(dest).size;
-        if (bytes > BROWSER_LIMITS.downloadBytes) {
-          unlinkSync(dest);
-          logEvent("browser.download.refused", { target: this.target(), data: { name, bytes, reason: "too-large" } });
-          return;
-        }
-        const record: BrowserDownloadRecord = { path: `Downloads/${name}`, name, bytes, url: download.url().slice(0, 500) };
-        logEvent("browser.downloaded", { target: this.target(), data: { name, bytes } });
-        this.options.onDownload(record);
-      } catch (error) {
-        logEvent("browser.download.refused", { target: this.target(), data: { name, reason: error instanceof Error ? error.message.slice(0, 200) : "failed" } });
-      }
+    if (!this.isRemote) page.on("download", (download) => {
+      this.downloadsSeen += 1;
+      this.pagePdfs.get(page)?.delete(download.url());
+      const landed = this.keepDownload(download, downloads).finally(() => this.landing.delete(landed));
+      this.landing.add(landed);
     });
     page.on("close", () => {
       if (this.active === page) this.active = this.context?.pages().find((p) => !p.isClosed()) ?? null;
@@ -789,6 +792,7 @@ class AgentBrowser {
       const action = args.action ?? "goto";
       const opts = { timeout: BROWSER_LIMITS.navigateTimeoutMs, waitUntil: "domcontentloaded" as const };
       let status: number | undefined;
+      const seen = this.downloadsSeen;
       if (action === "back") status = (await page.goBack(opts))?.status();
       else if (action === "forward") status = (await page.goForward(opts))?.status();
       else if (action === "reload") status = (await page.reload(opts))?.status();
@@ -803,7 +807,18 @@ class AgentBrowser {
         }
         const code = await checkAddress(parsed);
         if (code) throw new BrowserFailure(code, code === "forbidden-site" ? `${parsed.hostname} is on the list of forbidden sites` : `${parsed.hostname} is out of reach of the browser`);
-        status = (await page.goto(parsed.toString(), opts))?.status();
+        try {
+          status = (await page.goto(parsed.toString(), opts))?.status();
+        } catch (error) {
+          // A file, not a page: Chrome gives the navigation up and downloads it.
+          for (let i = 0; i < 10 && this.downloadsSeen === seen; i++) await new Promise((r) => setTimeout(r, 50));
+          if (this.downloadsSeen === seen) throw error;
+          await this.settleDownloads();
+          if (this.landing.size === 0 && this.lastDownloadFailure) {
+            throw new BrowserFailure(this.lastDownloadFailure === "too-large" ? "too-large" : "failed", this.lastDownloadFailure === "too-large" ? `this address is a file larger than ${BROWSER_LIMITS.downloadBytes / 1024 / 1024} MB` : "this address is a file, and its download did not end well");
+          }
+          return { ...(await this.titled(page)), snapshot: "", file: true as const };
+        }
       }
       await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => {});
       // Where the navigation landed, redirects followed: a hop is not a
@@ -825,7 +840,7 @@ class AgentBrowser {
       const dialog = this.dialogOf(page);
       const snapshot = dialog ? "" : await this.snapshot(page);
       const blocked = dialog ? undefined : await botWall(page, status);
-      return { url, title, snapshot, ...(dialog ? { dialog } : {}), ...(blocked ? { blocked } : {}) };
+      return { url, title, snapshot, ...(dialog ? { dialog } : {}), ...(blocked ? { blocked } : {}), ...this.pdfsOf(page) };
     });
   }
 
@@ -839,7 +854,7 @@ class AgentBrowser {
         const whole = await page.locator("body").innerText({ timeout: BROWSER_LIMITS.actionTimeoutMs });
         const offset = Math.max(0, Math.floor(args.offset ?? 0));
         const text = whole.slice(offset, offset + BROWSER_LIMITS.textChars);
-        return { url, title, text, remaining: Math.max(0, whole.length - offset - text.length) };
+        return { url, title, text, remaining: Math.max(0, whole.length - offset - text.length), ...this.pdfsOf(page) };
       }
       const snapshot = await this.snapshot(page);
       if (args.what === "find") {
@@ -847,7 +862,7 @@ class AgentBrowser {
         const lines = snapshot.split("\n").filter((line) => line.toLowerCase().includes(needle) && /\[ref=e\d+\]/.test(line));
         return { url, title, snapshot: lines.length ? lines.map((l) => l.trim()).join("\n") : "" };
       }
-      return { url, title, snapshot };
+      return { url, title, snapshot, ...this.pdfsOf(page) };
     });
   }
 
@@ -915,6 +930,7 @@ class AgentBrowser {
         }
         done += 1;
       }
+      if (!this.pendingDialog && args.steps.some((s) => s.action === "click" || s.action === "press")) await this.settleClick();
       await page.waitForLoadState("domcontentloaded", { timeout: 3_000 }).catch(() => {});
       const { url, title } = await this.titled(page);
       const dialog = this.dialogOf(page);
@@ -1260,6 +1276,7 @@ export async function requestBrowser(agentId: string, kind: BrowserRequestKind, 
       default:
         return { ok: false, code: "failed", message: `unknown request ${String(kind)}` };
     }
+    await browser.settleDownloads();
     const downloads = takeDownloads(agentId);
     return { ok: true, result, ...(downloads.length ? { downloads } : {}) };
   } catch (error) {

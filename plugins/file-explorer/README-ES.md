@@ -38,6 +38,8 @@ El botón de carpeta en la fila de un agente abre su espacio `data/`:
 - **papelera**: «Vaciar la papelera» en el menú contextual, cuando estás dentro;
 - todas las confirmaciones y entradas pasan por las ventanas de Allkin, y cada acción responde con
   una burbuja;
+- **la carpeta mostrada sigue el disco**: lo que un agente, un comando u otro dispositivo añade,
+  elimina o modifica aparece solo, sin perder su lugar, su filtro ni su selección;
 - **archivos comprimidos** zip/tar, y descarga de una carpeta en zip;
 - **ejecución de scripts** `.sh`, con argumentos escritos en la ventana — los ya usados con un script aparecen allí, un clic recupera uno —, con la salida en directo, mostrada como en un terminal (colores, negrita, línea de progreso redibujada);
 - **papelera**: lo que se elimina va a `Trash/`, que se puede vaciar aparte.

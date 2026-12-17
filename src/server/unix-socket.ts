@@ -16,9 +16,9 @@ type ClientMessage =
   | { type: "remove_agent"; agentId: string }
   | { type: "attach"; agentId: string; sessionId?: string }
   // `action`: sent by `allkin run` (cron, at an action's time) — run as an action (server/actions.ts).
-  | { type: "message"; agentId: string; sessionId: string; text: string; unattended?: boolean; action?: boolean }
+  | { type: "message"; agentId: string; sessionId: string; text: string; unattended?: boolean; action?: boolean; untilDone?: boolean }
   // `allkin mission`: a mission sent at an action's time (server/actions.ts).
-  | { type: "mission_action"; missionId: string; autoApprove?: boolean }
+  | { type: "mission_action"; missionId: string; autoApprove?: boolean; untilDone?: boolean }
   | { type: "approval_response"; agentId: string; sessionId: string; requestId: string; approved: boolean }
   // values null = formulaire annulé (refus explicite, ou exécution non interactive).
   | { type: "form_response"; agentId: string; sessionId: string; requestId: string; values: FormValues | null }
@@ -117,8 +117,10 @@ function handleConnection(socket: Socket, supervisor: AgentSupervisor): void {
                there to answer; the command prints the agent's text and ends
                with the turn. What could not even start is said to it. */
             if (message.action === true) {
-              void runScheduledAction(supervisor, message.agentId, message.sessionId, message.text, message.unattended !== true).then((outcome) => {
-                if (!outcome.ok) writeLine(socket, { type: "error", message: outcome.error ?? t("server.socket.actionFailed") });
+              void runScheduledAction(supervisor, message.agentId, message.sessionId, message.text, message.unattended !== true, message.untilDone === true).then((outcome) => {
+                // A run until it is done has many turns: its end is said.
+                if (message.untilDone === true) writeLine(socket, { type: "action_done", ok: outcome.ok, ...(outcome.error ? { error: outcome.error } : {}) });
+                else if (!outcome.ok) writeLine(socket, { type: "error", message: outcome.error ?? t("server.socket.actionFailed") });
               });
               break;
             }
@@ -132,7 +134,7 @@ function handleConnection(socket: Socket, supervisor: AgentSupervisor): void {
             );
             break;
           case "mission_action":
-            void runScheduledMission(supervisor, String(message.missionId ?? ""), message.autoApprove === true).then((outcome) => {
+            void runScheduledMission(supervisor, String(message.missionId ?? ""), message.autoApprove === true, message.untilDone === true).then((outcome) => {
               writeLine(socket, { type: "mission_done", ok: outcome.ok, ...(outcome.error ? { error: outcome.error } : {}) });
             });
             break;

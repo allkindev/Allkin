@@ -341,6 +341,18 @@ const CLI_PATH = fileURLToPath(new URL("./cli.js", import.meta.url));
 
 /** On the line of a task: the run may use the agent's automatic approval. */
 export const AUTO_APPROVE_FLAG = "--auto-approve";
+/** On the line too (2026-12-16): the run goes on until what it asks is done
+ *  (server/goals.ts), instead of one answer. */
+export const UNTIL_DONE_FLAG = "--until-done";
+
+/** The settings of an action as its line carries them, before the agent or the mission. */
+const FLAGS = String.raw`((?:--(?:auto-approve|until-done)\s+)*)`;
+const flagsOf = (autoApprove: boolean, untilDone: boolean): string =>
+  `${autoApprove ? `${AUTO_APPROVE_FLAG} ` : ""}${untilDone ? `${UNTIL_DONE_FLAG} ` : ""}`;
+const readFlags = (text: string): { autoApprove: boolean; untilDone: boolean } => ({
+  autoApprove: text.includes(AUTO_APPROVE_FLAG),
+  untilDone: text.includes(UNTIL_DONE_FLAG),
+});
 
 // An agent's id is its folder, spaces allowed (2026-11-21): the same form as isValidId (agents-store.ts).
 const AGENT_ID = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}_ -]{0,62}[\p{L}\p{M}\p{N}_-])?$/u;
@@ -358,13 +370,13 @@ const AGENT_ID = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}_ -]{0,62}[\p{L}\p{M}\p{N}_-])
  * apply to the run and every command it proposes is refused — nobody is there
  * to approve. An agent that schedules a task never gets it.
  */
-export function buildAgentCommand(agentId: string, instruction: string, autoApprove = false): string {
+export function buildAgentCommand(agentId: string, instruction: string, autoApprove = false, untilDone = false): string {
   if (!AGENT_ID.test(agentId)) throw new CrontabError(t("stores.cron.invalidAgentId", { id: agentId }), "agentId");
   const text = instruction.trim().replace(/\s*\n\s*/g, " ");
   if (!text) throw new CrontabError(t("stores.cron.instructionEmpty"), "instruction");
   // An id with a space is one argument between apostrophes; the form has none.
   const agent = agentId.includes(" ") ? `'${agentId}'` : agentId;
-  return `${CLI_PATH} run ${autoApprove ? `${AUTO_APPROVE_FLAG} ` : ""}${agent} '${text.replace(/'/g, `'\\''`)}'`;
+  return `${CLI_PATH} run ${flagsOf(autoApprove, untilDone)}${agent} '${text.replace(/'/g, `'\\''`)}'`;
 }
 
 /** An agent's id as a crontab line writes it, its apostrophes taken off. */
@@ -372,22 +384,22 @@ function unquoteId(id: string): string {
   return id.startsWith("'") ? id.slice(1, -1) : id;
 }
 
+const RUN_HEAD = String.raw`(?:^|\s)\S*(?:cli\.js|allkin)\s+run\s+${FLAGS}([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*|'[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]*')\s+`;
+const RUN_SINGLE = new RegExp(`${RUN_HEAD}${String.raw`'((?:[^']|'\\'')*)'\s*$`}`, "u");
+const RUN_DOUBLE = new RegExp(`${RUN_HEAD}${String.raw`"((?:[^"\\]|\\.)*)"\s*$`}`, "u");
+
 /** L'inverse : l'agent et la consigne d'une commande `… run <agent> '<consigne>'`
  *  (ou entre guillemets doubles, pour une ligne tapée à la main). */
 export function parseAgentCommand(
   command: string
-): { agentId: string; instruction: string; autoApprove: boolean } | null {
-  const single = command.match(
-    /(?:^|\s)\S*(?:cli\.js|allkin)\s+run\s+(--auto-approve\s+)?([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*|'[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]*')\s+'((?:[^']|'\\'')*)'\s*$/u
-  );
+): { agentId: string; instruction: string; autoApprove: boolean; untilDone: boolean } | null {
+  const single = command.match(RUN_SINGLE);
   if (single) {
-    return { agentId: unquoteId(single[2]), instruction: single[3].replace(/'\\''/g, "'"), autoApprove: Boolean(single[1]) };
+    return { agentId: unquoteId(single[2]), instruction: single[3].replace(/'\\''/g, "'"), ...readFlags(single[1]) };
   }
-  const double = command.match(
-    /(?:^|\s)\S*(?:cli\.js|allkin)\s+run\s+(--auto-approve\s+)?([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*|'[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]*')\s+"((?:[^"\\]|\\.)*)"\s*$/u
-  );
+  const double = command.match(RUN_DOUBLE);
   if (double) {
-    return { agentId: unquoteId(double[2]), instruction: double[3].replace(/\\(.)/g, "$1"), autoApprove: Boolean(double[1]) };
+    return { agentId: unquoteId(double[2]), instruction: double[3].replace(/\\(.)/g, "$1"), ...readFlags(double[1]) };
   }
   return null;
 }
@@ -401,14 +413,16 @@ const MISSION_ID = /^[a-z0-9-]{8,64}$/;
  * The mission is read when it leaves — its agent, its text and its files as
  * they are then —, so nothing of it is written in the crontab.
  */
-export function buildMissionCommand(missionId: string, autoApprove = false): string {
+export function buildMissionCommand(missionId: string, autoApprove = false, untilDone = false): string {
   if (!MISSION_ID.test(missionId)) throw new CrontabError(t("stores.cron.invalidMissionId"), "missionId");
-  return `${CLI_PATH} mission ${autoApprove ? `${AUTO_APPROVE_FLAG} ` : ""}${missionId}`;
+  return `${CLI_PATH} mission ${flagsOf(autoApprove, untilDone)}${missionId}`;
 }
 
-export function parseMissionCommand(command: string): { missionId: string; autoApprove: boolean } | null {
-  const match = command.match(/(?:^|\s)\S*(?:cli\.js|allkin)\s+mission\s+(--auto-approve\s+)?([a-z0-9-]{8,64})\s*$/);
-  return match ? { missionId: match[2], autoApprove: Boolean(match[1]) } : null;
+const MISSION_LINE = new RegExp(String.raw`(?:^|\s)\S*(?:cli\.js|allkin)\s+mission\s+${FLAGS}([a-z0-9-]{8,64})\s*$`);
+
+export function parseMissionCommand(command: string): { missionId: string; autoApprove: boolean; untilDone: boolean } | null {
+  const match = command.match(MISSION_LINE);
+  return match ? { missionId: match[2], ...readFlags(match[1]) } : null;
 }
 
 /* ---- Readable view, for the Actions page ---------------------------------- */
@@ -417,9 +431,9 @@ export interface CronJobView extends CronJob {
   /** What starts it: its time (an action on an event is event-triggers-store.ts's). */
   trigger: "schedule";
   /** Présent quand la tâche réveille un agent. */
-  agent?: { id: string; instruction: string; exists: boolean; autoApprove: boolean };
+  agent?: { id: string; instruction: string; exists: boolean; autoApprove: boolean; untilDone: boolean };
   /** Present when it sends a mission: `exists` false once the mission is gone. */
-  mission?: { id: string; exists: boolean; autoApprove: boolean };
+  mission?: { id: string; exists: boolean; autoApprove: boolean; untilDone: boolean };
   description: string;
   nextRun: string | null;
   /** Raison pour laquelle la tâche ne s'exécutera plus (utilement), ou absent. */
@@ -452,9 +466,10 @@ export function viewCronJob(
       instruction: target.instruction,
       exists: knownAgentIds.has(target.agentId),
       autoApprove: target.autoApprove,
+      untilDone: target.untilDone,
     };
   }
-  if (mission) view.mission = { id: mission.missionId, exists: missionExists(mission.missionId), autoApprove: mission.autoApprove };
+  if (mission) view.mission = { id: mission.missionId, exists: missionExists(mission.missionId), autoApprove: mission.autoApprove, untilDone: mission.untilDone };
   if (shot && shot <= now) view.expired = "date-passee";
   else if (target && !knownAgentIds.has(target.agentId)) view.expired = "agent-supprime";
   else if (view.mission && !view.mission.exists) view.expired = "mission-supprimee";

@@ -210,6 +210,11 @@ button.data-select-act.data-select-done:hover { background: var(--accent); filte
 .data-row-icon.is-object, .data-ctx-head-icon.is-object, .viewer-icon.is-object { background: none; }
 .data-row-icon.is-object svg { width: 22px; height: 22px; }
 .data-ctx-head-icon.is-object svg, .viewer-icon.is-object svg { width: 26px; height: 26px; }
+/* The sound being listened to (2026-12-17): its bars, its name in the accent. */
+.data-row.is-sounding { background: var(--accent-soft); }
+.data-row.is-sounding .data-row-name-text { color: var(--accent); }
+.data-row.is-sounding .data-row-icon { background: none; }
+.data-row-icon .sound-eq { width: 16px; height: 16px; }
 .data-row-text { display: flex; flex-direction: column; min-width: 0; }
 .data-row-name-text { min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .data-row-meta { display: none; }

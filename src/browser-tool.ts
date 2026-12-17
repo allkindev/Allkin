@@ -27,7 +27,8 @@ import { tool, createSdkMcpServer, type HookCallback, type PreToolUseHookInput }
 import { z } from "zod";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendHistoryEvent, type ImageRecord, type RiskLevel } from "./history.js";
+import { isPdfFile } from "./downloads.js";
+import { appendHistoryEvent, type ImageRecord, type MessageFile, type RiskLevel } from "./history.js";
 import { looksLikeSecret } from "./secret-detect.js";
 import { logEvent } from "./journal.js";
 import { SCREENSHOTS_DIR_NAME } from "./computers-protocol.js";
@@ -249,6 +250,13 @@ function dialogText(dialog: BrowserDialog | undefined): string {
   return `\nA dialog of the page waits: ${dialog.type} "${dialog.message}"${dialog.defaultValue !== undefined ? ` (default: "${dialog.defaultValue}")` : ""}. Answer it with a \`dialog\` step of browser_act (accept, with \`text\` for a prompt) or tell the user.`;
 }
 
+/** What the thread says a download is: a PDF is recognised, the rest goes by its name. */
+function downloadType(file: string): string {
+  if (isPdfFile(file)) return "application/pdf";
+  const image = /\.(png|jpe?g|gif|webp)$/i.exec(file)?.[1]?.toLowerCase();
+  return image ? `image/${image === "jpg" ? "jpeg" : image}` : "application/octet-stream";
+}
+
 export interface BrowserToolOptions {
   link: BrowserLink;
   sessionPath: string;
@@ -263,6 +271,8 @@ export interface BrowserToolOptions {
   dataDir: string;
   /** A capture taken: shown in the thread at once, like a generated image. */
   onImage?: (record: ImageRecord, timestamp: string) => void;
+  /** Files the browser downloaded: their block in the thread at once. */
+  onFiles?: (files: MessageFile[], timestamp: string) => void;
   /** A sequence played, a navigation: shown in the thread at once, like a command. */
   onExecuted?: (record: CommandExecutedRecord & { browser: { url: string; title: string; computer?: { id: string; name: string } } }) => void;
 }
@@ -322,13 +332,30 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
     .optional()
     .describe('"server" (default): your own browser on Allkin\'s machine; or the id of one of the user\'s computers (list_computers says which offer a browser): the Chrome of that PC, which the user sees and may use at any time');
 
-  /** The downloads that came with the reply, told to the model once. */
+  /** The downloads that came with the reply, told to the model once, and
+   *  shown in the thread, where the user opens them. The engine logged them. */
   const downloads = (reply: BrowserReply): string => {
     const list: BrowserDownloadRecord[] = reply.downloads ?? [];
     if (!list.length) return "";
-    for (const d of list) logEvent("browser.downloaded", { data: { name: d.name, bytes: d.bytes } });
-    return `\nDownloaded into your data/ folder: ${list.map((d) => `${d.path} (${d.bytes} B)`).join(", ")}.`;
+    const files: MessageFile[] = list.filter((d) => !d.known).map((d) => ({ name: d.name, path: d.path, mimeType: downloadType(join(dataDir, d.path)), size: d.bytes }));
+    if (files.length) {
+      const timestamp = new Date().toISOString();
+      try {
+        appendHistoryEvent(sessionPath, { type: "files", timestamp, files });
+      } catch {
+        // The files are saved: the thread only misses its block.
+      }
+      options.onFiles?.(files, timestamp);
+    }
+    const pdf = list.find((d) => isPdfFile(join(dataDir, d.path)));
+    return `\nDownloaded into your data/ folder: ${list.map((d) => `${d.path} (${d.bytes} B)`).join(", ")}.${pdf ? ` Read a PDF with read_pdf (path: "${pdf.path}").` : ""}`;
   };
+
+  /** The PDFs a page shows inside itself: neither its text nor its snapshot holds them. */
+  const pdfText = (pdfs: string[] | undefined, place: Place) =>
+    pdfs?.length
+      ? `\nThis page shows ${pdfs.length > 1 ? "PDFs" : "a PDF"} its text does not hold: ${pdfs.join(" , ")} — ${place.computer ? "read_pdf with that url reads it, unless it asks for the user's session" : "browser_navigate to that address saves it in your Downloads/ folder, then read_pdf reads it"}.`
+      : "";
 
   const pageLine = (page: { url: string; title: string }) => `Page: ${page.title ? `"${page.title}" — ` : ""}${page.url}`;
 
@@ -365,10 +392,15 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
       const reply = await link.call("navigate", { url: args.url, action, where: place.where });
       if (!reply.ok) return fail(place, label, reply);
       const result = reply.result as BrowserNavigateResult;
+      if (result.file) {
+        const landed = downloads(reply);
+        record(place, label, args.explanation ?? "", landed.trim() || "A file, still downloading.", "faible", result);
+        return { content: [{ type: "text" as const, text: `This address is a file, not a page.${landed || "\nIt is still downloading into your Downloads/ folder: call browser_read in a moment, it says when it is there."}` }] };
+      }
       noteSnapshot(place, result.url, result.title, result.snapshot);
       logEvent("browser.navigated", { data: { site: site(result.url), url: result.url.slice(0, 500), title: result.title.slice(0, 200), ...(result.blocked ? { blocked: result.blocked.by } : {}), ...whereData(place) } });
       record(place, label, args.explanation ?? "", `${pageLine(result)}\n${result.snapshot}`, "faible", result);
-      const text = `${blockedText(result.blocked, place)}${pageLine(result)}${dialogText(result.dialog)}${result.snapshot ? `\n${result.snapshot}` : ""}${downloads(reply)}`;
+      const text = `${blockedText(result.blocked, place)}${pageLine(result)}${dialogText(result.dialog)}${result.snapshot ? `\n${result.snapshot}` : ""}${pdfText(result.pdfs, place)}${downloads(reply)}`;
       return { content: [{ type: "text" as const, text }] };
     }
   );
@@ -397,13 +429,13 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
       if (result.dialog) return { content: [{ type: "text" as const, text: `${pageLine(result)}${dialogText(result.dialog)}` }] };
       if (what === "text") {
         const more = result.remaining ? `\n… (${result.remaining} more characters: call again with offset ${(args.offset ?? 0) + (result.text?.length ?? 0)})` : "";
-        return { content: [{ type: "text" as const, text: `${pageLine(result)}\n${result.text ?? ""}${more}${downloads(reply)}` }] };
+        return { content: [{ type: "text" as const, text: `${pageLine(result)}\n${result.text ?? ""}${more}${pdfText(result.pdfs, place)}${downloads(reply)}` }] };
       }
       if (what === "find") {
         const text = result.snapshot ? `${pageLine(result)}\nElements matching "${args.query ?? ""}":\n${result.snapshot}` : `Nothing in the page matches "${args.query ?? ""}". Read the whole snapshot (tree) or its text.`;
         return { content: [{ type: "text" as const, text }] };
       }
-      return { content: [{ type: "text" as const, text: `${pageLine(result)}\n${result.snapshot ?? ""}${downloads(reply)}` }] };
+      return { content: [{ type: "text" as const, text: `${pageLine(result)}\n${result.snapshot ?? ""}${pdfText(result.pdfs, place)}${downloads(reply)}` }] };
     }
   );
 

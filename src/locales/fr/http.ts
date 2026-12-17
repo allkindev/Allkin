@@ -131,6 +131,15 @@ const fr: Record<keyof typeof en, string> = {
   "http.notifications.failed": "{agent} a rencontré une erreur",
   "http.notifications.stopped.title": "{agent} s'est arrêté",
   "http.notifications.stopped.body": "Il redémarrait en boucle : Allkin a cessé de le relancer. Il repartira au prochain message.",
+  "http.notifications.goal.met": "{agent} a atteint son objectif",
+  "http.notifications.goal.paused": "{agent} a mis son objectif en pause",
+  "http.notifications.goal.waiting": "{agent} attend votre accord pour poursuivre son objectif",
+  "http.notifications.goal.needs_user": "Il lui faut une réponse ou une décision de votre part.",
+  "http.notifications.goal.impossible": "Ce qui est demandé ne peut pas être fait.",
+  "http.notifications.goal.idle": "Plusieurs tours se sont écoulés sans la moindre action.",
+  "http.notifications.goal.limit": "Il a été relancé autant de fois que permis.",
+  "http.notifications.goal.failed": "Ses tours échouent les uns après les autres.",
+  "http.notifications.goal.disabled": "L'agent est désactivé.",
   // ---- Workspaces ----
   "http.workspaces.notFound": "Workspace introuvable.",
   // ---- Services ----
@@ -209,6 +218,7 @@ const fr: Record<keyof typeof en, string> = {
   "http.firewall.busy": "Une modification du pare-feu attend sa confirmation : patientez un instant.",
   "http.firewall.unknownToken": "Trop tard : la modification a été annulée.",
   "http.firewall.noManager": "Allkin ne sait pas installer de paquets sur cette machine.",
+  "http.firewall.packagesBusy": "Cette machine est déjà en train d'installer des logiciels, le plus souvent les mises à jour du système. Attendez qu'elles soient terminées, puis réessayez.",
   "http.firewall.failed": "La machine a refusé : {detail}",
   "http.firewall.failedNoDetail": "La machine a refusé, sans dire pourquoi.",
   "http.ssh.needsRoot": "Allkin n'a pas les droits d'administrateur sur cette machine : il ne peut pas modifier le serveur SSH.",

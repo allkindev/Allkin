@@ -4,6 +4,7 @@ import { listAgents, migrateLegacyLayoutIfNeeded } from "../agents-store.js";
 import { migrateCapabilityRights, migrateCapabilitySettings } from "../capability-migration.js";
 import { AgentSupervisor } from "./supervisor.js";
 import { startUnixSocketServer } from "./unix-socket.js";
+import { GoalRunner } from "./goals.js";
 import { startHttpServer } from "./http.js";
 import { alignAgentFolders } from "../agent-rename.js";
 import { retireAgentCommands } from "../retired.js";
@@ -19,7 +20,7 @@ import { neutraliseInstalledSkills } from "../skills-store.js";
 import { errorDetails, flushJournal, logEvent, openJournal } from "../journal.js";
 import { localVersion } from "./updater.js";
 import { activeProfile, listProfiles, takeAppliedSwitch } from "../profiles.js";
-import { startEventActions, watchJournalForActions } from "./actions.js";
+import { resumeActionRuns, startEventActions, watchJournalForActions } from "./actions.js";
 import { startMailWatch } from "../mail-watch.js";
 
 const SYSTEM = { kind: "system" } as const;
@@ -135,7 +136,10 @@ export async function startServer(): Promise<void> {
   if (skillsPass.removed.length > 0) logEvent("skill.header.cleaned", { data: { at: "start", removed: skillsPass.removed } });
 
   await startUnixSocketServer(supervisor);
-  await startHttpServer(supervisor);
+  // The goals of the conversations (server/goals.ts): the loop listens first,
+  // and takes up the ones under way once everything it needs is there.
+  const goals = new GoalRunner(supervisor);
+  await startHttpServer(supervisor, goals);
   // The actions on an event may run: what matched since the start goes first.
   startEventActions(supervisor);
   // The mailboxes an action waits on: a mail that arrives is a line of the journal.
@@ -143,6 +147,9 @@ export async function startServer(): Promise<void> {
   // Après le serveur web : une interface de plugin doit pouvoir être jointe dès
   // que son service répond.
   startAllowedPluginServices();
+  // The runs of actions a stop cut are followed again, then their goals go on.
+  resumeActionRuns(supervisor);
+  goals.start();
 
   const shutdown = (signal: NodeJS.Signals) => {
     console.log("\n[serve] shutting down...");
@@ -150,6 +157,8 @@ export async function startServer(): Promise<void> {
     // that vanished.
     flushJournal();
     logEvent("system.stopped", { actor: SYSTEM, data: { signal } });
+    // Before the workers: a goal they were working towards goes on at the next start.
+    goals.stop();
     supervisor.stopIdleSweep();
     supervisor.stopAll();
     stopAllPluginServices();

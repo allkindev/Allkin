@@ -20,7 +20,16 @@ export const MAX_DELEGATE_DEPTH = 3;
  */
 export const DELEGATE_TIMEOUT_MS = 5 * 60_000;
 
-export type DelegateFn = (targetAgentId: string, message: string, depth: number) => Promise<string>;
+/**
+ * The same for a request carried "until it is done" (2026-12-16): the server
+ * holds it (server/goals.ts) and gives back what was done when the time is up,
+ * so the worker waits a little longer than the server. Under the two hours a
+ * turn of an action may last.
+ */
+export const DELEGATE_GOAL_MS = 100 * 60_000;
+export const DELEGATE_GOAL_WAIT_MS = DELEGATE_GOAL_MS + 60_000;
+
+export type DelegateFn = (targetAgentId: string, message: string, depth: number, untilDone?: boolean) => Promise<string>;
 
 /**
  * @param allowedAgentIds Agents que celui-ci a le droit de solliciter, tels que
@@ -46,12 +55,20 @@ export function createDelegateToAgentTool(
 
   return tool(
     "delegate_to_agent",
-    "Délègue une tâche à un autre agent persistant et renvoie sa réponse. " +
-      "Utiliser pour faire le lien entre agents spécialisés plutôt que de répondre soi-même hors de son domaine. " +
-      "La liste des agents disponibles (id, nom, description) figure dans la section « Autres agents Allkin » du prompt système.",
+    "Hands a task over to another agent of this machine and returns its answer. " +
+      "Use it to link specialised agents rather than answering yourself outside your field. " +
+      "The agents you can reach (id, name, description) are listed in your system prompt.",
     {
-      agent_id: z.string().describe("Identifiant de l'agent cible (voir la section « Autres agents Allkin » du prompt système)"),
-      message: z.string().describe("Message/tâche à transmettre à l'agent cible"),
+      agent_id: z.string().describe("The id of the agent, as your system prompt lists it."),
+      message: z.string().describe("The task, or the question, for that agent: it knows nothing of this conversation."),
+      until_done: z
+        .boolean()
+        .optional()
+        .describe(
+          "For a work one answer cannot finish (a whole mailbox, a long list, a set of files): Allkin sends the agent back to it until the task is checked as done, " +
+            `and you get the answer then — up to ${Math.round(DELEGATE_GOAL_MS / 60_000)} minutes later. Write the task as a goal one can check: what is to be reached, with its limits. ` +
+            "Left out: one answer, within five minutes — right for a question or a short task."
+        ),
     },
     async (args) => {
       if (args.agent_id === selfAgentId) {
@@ -97,7 +114,7 @@ export function createDelegateToAgentTool(
       }
 
       try {
-        const reply = await delegate(args.agent_id, args.message, depth + 1);
+        const reply = await delegate(args.agent_id, args.message, depth + 1, args.until_done === true);
         return { content: [{ type: "text" as const, text: reply }] };
       } catch (error) {
         return {

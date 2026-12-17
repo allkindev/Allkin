@@ -130,6 +130,15 @@ export default {
   "http.notifications.failed": "{agent} ran into an error",
   "http.notifications.stopped.title": "{agent} has stopped",
   "http.notifications.stopped.body": "It kept restarting in a loop: Allkin stopped relaunching it. It will start again at the next message.",
+  "http.notifications.goal.met": "{agent} has reached its goal",
+  "http.notifications.goal.paused": "{agent} paused its goal",
+  "http.notifications.goal.waiting": "{agent} waits for your approval to go on with its goal",
+  "http.notifications.goal.needs_user": "It needs an answer or a decision from you.",
+  "http.notifications.goal.impossible": "What was asked cannot be done.",
+  "http.notifications.goal.idle": "Several turns went by without a single action.",
+  "http.notifications.goal.limit": "It was sent back to the work as many times as allowed.",
+  "http.notifications.goal.failed": "Its turns keep failing.",
+  "http.notifications.goal.disabled": "The agent is switched off.",
   // ---- Workspaces ----
   "http.workspaces.notFound": "Workspace not found.",
   // ---- Services ----
@@ -208,6 +217,7 @@ export default {
   "http.firewall.busy": "A change of the firewall is waiting for its confirmation: wait a moment.",
   "http.firewall.unknownToken": "Too late: the change was taken back.",
   "http.firewall.noManager": "Allkin does not know how to install packages on this machine.",
+  "http.firewall.packagesBusy": "This machine is already installing software, most often the system's own updates. Wait until they are done, then try again.",
   "http.firewall.failed": "The machine refused: {detail}",
   "http.firewall.failedNoDetail": "The machine refused, without saying why.",
   "http.ssh.needsRoot": "Allkin does not have the administrator's rights on this machine: it cannot change the SSH server.",

@@ -11,7 +11,8 @@
  *     right, and is offered only while its control is;
  *   - a command of the engine (/compact, /context) leaves as a message: the
  *     server alone reads it as a command (src/engine-commands.ts), and only
- *     in what this box sends.
+ *     in what this box sends. /goal leaves the same way, for the server
+ *     itself (src/goals-store.ts): the engine never sees it.
  * Names are English, the same in every language; the descriptions are
  * translated and the filter reads them too. Anything else that begins with
  * "/" — an unknown name, a path — is a message like another.
@@ -21,6 +22,7 @@
 const SLASH_ICONS = {
   compact: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M198,136a6,6,0,0,1-6,6H64a6,6,0,0,1,0-12H192A6,6,0,0,1,198,136Zm34-54H24a6,6,0,0,0,0,12H232a6,6,0,0,0,0-12Zm-80,96H104a6,6,0,0,0,0,12h48a6,6,0,0,0,0-12Z"/></g>',
   context: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M102,109.5v-72a6,6,0,0,0-8-5.66A102,102,0,0,0,27.7,146.59a6,6,0,0,0,8.9,4.11l62.4-36A6,6,0,0,0,102,109.5ZM90,106l-51.66,29.8Q38,131.91,38,128A90.1,90.1,0,0,1,90,46.42Zm38-80a6,6,0,0,0-6,6v93L42.2,171.46a6,6,0,0,0-2.15,8.22A102,102,0,1,0,128,26Zm0,192a90.48,90.48,0,0,1-74.38-39.31L131,133.61a6,6,0,0,0,3-5.19V38.2A90,90,0,0,1,128,218Z"/></g>',
+  goal: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z"/></g>',
   model: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M152,98H104a6,6,0,0,0-6,6v48a6,6,0,0,0,6,6h48a6,6,0,0,0,6-6V104A6,6,0,0,0,152,98Zm-6,48H110V110h36Zm86,0H214V110h18a6,6,0,0,0,0-12H214V56a14,14,0,0,0-14-14H158V24a6,6,0,0,0-12,0V42H110V24a6,6,0,0,0-12,0V42H56A14,14,0,0,0,42,56V98H24a6,6,0,0,0,0,12H42v36H24a6,6,0,0,0,0,12H42v42a14,14,0,0,0,14,14H98v18a6,6,0,0,0,12,0V214h36v18a6,6,0,0,0,12,0V214h42a14,14,0,0,0,14-14V158h18a6,6,0,0,0,0-12Zm-30,54a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2H200a2,2,0,0,1,2,2Z"/></g>',
   effort: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M205.65,74.08A109.26,109.26,0,0,0,128,42h-.39C67.17,42.21,18,92.06,18,153.13V176a14,14,0,0,0,14,14H224a14,14,0,0,0,14-14V152A109.3,109.3,0,0,0,205.65,74.08ZM226,176a2,2,0,0,1-2,2H115.78l57.07-78.47a6,6,0,0,0-9.7-7.06L100.94,178H32a2,2,0,0,1-2-2V153.13A102.36,102.36,0,0,1,30.62,142H56a6,6,0,0,0,0-12H32.71C42.6,88.4,78.53,56.86,122,54.19V80a6,6,0,0,0,12,0V54.19A98.05,98.05,0,0,1,223.53,130H200a6,6,0,0,0,0,12h25.5c.33,3.3.5,6.64.5,10Z"/></g>',
   thinking: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M246,124a54.13,54.13,0,0,0-32-49.33V72a46,46,0,0,0-86-22.67A46,46,0,0,0,42,72v2.67a54,54,0,0,0,0,98.63V176a46,46,0,0,0,86,22.67A46,46,0,0,0,214,176v-2.7A54.07,54.07,0,0,0,246,124ZM88,210a34,34,0,0,1-34-32.94A53.67,53.67,0,0,0,64,178h8a6,6,0,0,0,0-12H64A42,42,0,0,1,50,84.39a6,6,0,0,0,4-5.66V72a34,34,0,0,1,68,0v73.05A45.89,45.89,0,0,0,88,130a6,6,0,0,0,0,12,34,34,0,0,1,0,68Zm104-44h-8a6,6,0,0,0,0,12h8a53.67,53.67,0,0,0,10-.94A34,34,0,1,1,168,142a6,6,0,0,0,0-12,45.89,45.89,0,0,0-34,15.05V72a34,34,0,0,1,68,0v6.73a6,6,0,0,0,4,5.66A42,42,0,0,1,192,166Zm14-54a6,6,0,0,1-6,6h-4a34,34,0,0,1-34-34V80a6,6,0,0,1,12,0v4a22,22,0,0,0,22,22h4A6,6,0,0,1,206,112ZM60,118H56a6,6,0,0,1,0-12h4A22,22,0,0,0,82,84V80a6,6,0,0,1,12,0v4A34,34,0,0,1,60,118Z"/></g>',
@@ -39,11 +41,12 @@ function slashAtHome() {
   return !chatLoan.owner;
 }
 
-/* `engine`: sent as a message, the server runs it. `args`: what may follow
+/* `engine`: sent as a message, the server reads it. `args`: what may follow
    its name (the key of its hint). `run`: what a command of the page does. */
 const SLASH_COMMANDS = [
   { name: "compact", engine: true, args: "chat.command.compact.hint" },
   { name: "context", engine: true },
+  { name: "goal", engine: true, args: "chat.command.goal.hint", available: slashAtHome },
   { name: "new", hub: "plus", available: () => slashAtHome() && slashControlShown("new-session-btn"), run: () => el("new-session-btn").click() },
   { name: "stop", hub: "stop", available: () => slashControlShown("stop-btn"), run: () => el("stop-btn").click() },
   { name: "model", available: () => slashAtHome() && slashControlShown("model-picker-btn"), run: () => el("model-picker-btn").click() },

@@ -36,6 +36,8 @@ The folder button on the row of an agent opens its `data/` space:
 - **bin**: “Empty the bin” in the context menu, when you are inside it;
 - every confirmation and input goes through Allkin's windows, and every action answers with a
   bubble;
+- **the folder shown follows the disk**: what an agent, a command or another device adds, deletes
+  or changes shows by itself, your place, your filter and your selection kept;
 - zip/tar **archives**, and download of a folder as a zip;
 - **running `.sh` scripts**, with arguments typed in the window — those already used for a script are listed there, a click takes one back —, with the output live, shown as in a terminal (colours, bold, a line of progress redrawn);
 - **bin**: what is deleted goes to `Trash/`, which can be emptied separately.

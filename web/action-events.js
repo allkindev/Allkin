@@ -85,6 +85,12 @@ const ACTION_EVENTS = {
   "session.file.cleared": ["talks", "file-x", 0],
   "session.archived": ["talks", "archive", 0],
   "session.compacted": ["talks", "arrows-in", 0],
+  "goal.started": ["talks", "target", 0],
+  "goal.paused": ["talks", "pause-circle", 1],
+  "goal.resumed": ["talks", "play-circle", 0],
+  "goal.changed": ["talks", "pencil-simple", 0],
+  "goal.met": ["talks", "check-circle", 1],
+  "goal.cleared": ["talks", "x-circle", 0],
   "session.deleted": ["talks", "trash", 0],
   "session.renamed": ["talks", "text-aa", 0],
   "mail.received": ["talks", "envelope-simple", 1],
@@ -94,6 +100,8 @@ const ACTION_EVENTS = {
   "tool.denied": ["approvals", "prohibit-inset", 1],
   "rules.denyPatterns.changed": ["approvals", "list-dashes", 0],
   "explorer.changed": ["files", "files", 1],
+  "web.downloaded": ["files", "download-simple", 1],
+  "web.download.refused": ["files", "file-x", 0],
   "explorer.refused": ["files", "file-x", 0],
   "backup.downloaded": ["backup", "download-simple", 0],
   "backup.written": ["backup", "floppy-disk", 1],
@@ -187,6 +195,8 @@ const ACTION_EVENTS = {
 
 /** Phosphor light glyphs, by name: the `d` of their path on the 256 grid. */
 const ACTION_GLYPHS = {
+  "pause-circle": "M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218ZM110,96v64a6,6,0,0,1-12,0V96a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V96a6,6,0,0,1,12,0Z",
+  "target": "M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z",
   "archive": "M224,50H32A14,14,0,0,0,18,64V88a14,14,0,0,0,14,14h2v90a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V102h2a14,14,0,0,0,14-14V64A14,14,0,0,0,224,50ZM210,192a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V102H210ZM226,88a2,2,0,0,1-2,2H32a2,2,0,0,1-2-2V64a2,2,0,0,1,2-2H224a2,2,0,0,1,2,2ZM98,136a6,6,0,0,1,6-6h48a6,6,0,0,1,0,12H104A6,6,0,0,1,98,136Z",
   "arrow-circle-up": "M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm36.24-102.24a6,6,0,1,1-8.48,8.48L134,102.49V168a6,6,0,0,1-12,0V102.49l-21.76,21.75a6,6,0,0,1-8.48-8.48l32-32a6,6,0,0,1,8.48,0Z",
   "arrow-clockwise": "M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z",

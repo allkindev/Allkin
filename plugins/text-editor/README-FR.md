@@ -32,6 +32,10 @@ HTML/XML, CSS/SCSS, shell, PowerShell, Dockerfile, Makefile, Nginx, LaTeX…), p
   « Aperçu » revient à la page. La page tourne à l'écart d'Allkin : elle n'atteint rien de votre
   session, ni aucun fichier hors de son dossier. Un bouton la recharge après une modification.
 - **Images et PDF** : simple visionneuse.
+- **Sons** (mp3, wav, ogg, opus, flac, m4a, aac) : ils s'écoutent là où ils sont, sans les
+  télécharger — l'onde pour se déplacer, 10 secondes en arrière et en avant, la vitesse, le
+  volume, et les autres sons du dossier. Le son continue quand vous quittez l'onglet : une icône
+  en haut à droite d'Allkin ouvre le lecteur depuis n'importe quelle page.
 - Copier le contenu ou le chemin, télécharger le fichier.
 - **Plein écran** : le dernier bouton de la barre, tout à droite, pour tout texte — code, texte
   brut, markdown en écriture comme en lecture, page HTML. Le fichier occupe alors toute la

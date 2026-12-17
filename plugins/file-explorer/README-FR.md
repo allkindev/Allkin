@@ -39,6 +39,8 @@ Le bouton dossier sur la ligne d'un agent ouvre son espace `data/` :
 - **corbeille** : « Vider la corbeille » dans le menu contextuel, quand on est dedans ;
 - toutes les confirmations et saisies passent par les fenêtres d'Allkin, et chaque action
   répond par une bulle ;
+- **le dossier affiché suit le disque** : ce qu'un agent, une commande ou un autre appareil ajoute,
+  supprime ou modifie apparaît tout seul, sans perdre votre place, votre filtre ni votre sélection ;
 - **archives** zip/tar, et téléchargement d'un dossier en zip ;
 - **exécution de scripts** `.sh`, avec des arguments saisis dans la fenêtre — ceux déjà utilisés pour un script y sont listés, un clic en reprend un —, avec la sortie en direct, affichée comme dans un terminal (couleurs, gras, ligne de progression redessinée) ;
 - **corbeille** : ce qui est supprimé part dans `Trash/`, vidable à part.

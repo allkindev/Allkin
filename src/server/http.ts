@@ -108,6 +108,9 @@ import { eventTriggerStatus, forgetEventTrigger, onActionsChanged } from "./acti
 import { describeSchedule, nextRuns, oneShotDate } from "../cron-schedule.js";
 import { appendHistoryEvent, readHistory } from "../history.js";
 import { parseTypedCommand } from "../engine-commands.js";
+import { parseGoalCommand, type GoalCommand } from "../goals-store.js";
+import type { GoalRefusal } from "../goal-tool.js";
+import { GoalError, type GoalRunner } from "./goals.js";
 import { resolveImageGen } from "../image-gen/index.js";
 import { CAPABILITY_IDS, capableProviderIds, isCapabilityId, modelChoice, providerFor, resolveCapability, servedCapabilities, type CapabilityId } from "../capabilities/index.js";
 import { SpeechError, speechProviderFor } from "../speech/index.js";
@@ -332,6 +335,7 @@ import {
 } from "./webhook.js";
 import { createHtmlPreview, PREVIEW_EXTENSIONS, PREVIEW_ROUTE } from "./html-preview.js";
 import { registerAgentAuditRoutes } from "./agent-audit.js";
+import { createFolderWatches } from "./folder-watch.js";
 import { clearWorkFile, createWorkFiles, getWorkFile, setWorkFile, WorkFileError } from "./work-file.js";
 import { registerMachineRoutes } from "./machine-routes.js";
 import { registerNetworkRoutes } from "./network.js";
@@ -613,7 +617,7 @@ const secretText = (value: unknown): string => (typeof value === "string" ? valu
 const INLINE_SAFE_EXTENSIONS = new Set([
   ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".ico",
   ".pdf",
-  ".mp3", ".wav", ".ogg", ".m4a", ".flac", ".mp4", ".webm", ".mov",
+  ".mp3", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".flac", ".weba", ".mp4", ".webm", ".mov",
   ".txt", ".log", ".md", ".csv", ".json",
 ]);
 
@@ -950,7 +954,7 @@ function warnIfBuildIsStale(): void {
   }
 }
 
-export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
+export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner): Promise<void> {
   warnIfBuildIsStale();
   // What left Allkin on 2026-11-14 (retired.ts): the three system agents
   // and the Forge, taken away from a machine that still holds them.
@@ -2464,6 +2468,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         // repository it is follows, under the new id.
         removeAgentRepo(oldId);
         syncAgentWorkshop(renamed);
+        goals.moved(oldId);
         broadcastActivity({ type: "agent_renamed", from: oldId, to: newId });
         pushShortcuts();
         res.json({ agent: renamed, restarted: true, renamedFrom: oldId });
@@ -2717,7 +2722,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       return {
         ...kept,
         trigger: kind,
-        mission: { id: trigger.missionId, exists: Boolean(mission), autoApprove: trigger.autoApprove, ...missionFacts(trigger.missionId) },
+        mission: { id: trigger.missionId, exists: Boolean(mission), autoApprove: trigger.autoApprove, untilDone: trigger.untilDone === true, ...missionFacts(trigger.missionId) },
         nextRun: null,
         ...eventTriggerStatus(trigger.id),
         ...(mission ? {} : { expired: "mission-supprimee" as const }),
@@ -2726,7 +2731,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     return {
       ...kept,
       trigger: kind,
-      agent: { id: trigger.agentId, instruction: trigger.instruction, exists: known.has(trigger.agentId), autoApprove: trigger.autoApprove },
+      agent: { id: trigger.agentId, instruction: trigger.instruction, exists: known.has(trigger.agentId), autoApprove: trigger.autoApprove, untilDone: trigger.untilDone === true },
       nextRun: null,
       ...eventTriggerStatus(trigger.id),
       ...(known.has(trigger.agentId) ? {} : { expired: "agent-supprime" as const }),
@@ -2744,6 +2749,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       if (wasMission || isMission) {
         if (wasMission?.missionId !== isMission?.missionId) changed.push("mission");
         if (wasMission && isMission && wasMission.autoApprove !== isMission.autoApprove) changed.push("autoApprove");
+        if (wasMission && isMission && wasMission.untilDone !== isMission.untilDone) changed.push("untilDone");
         return changed;
       }
       const was = parseAgentCommand(before.command);
@@ -2752,6 +2758,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         if (was.agentId !== is.agentId) changed.push("agent");
         if (was.instruction !== is.instruction) changed.push("instruction");
         if (was.autoApprove !== is.autoApprove) changed.push("autoApprove");
+        if (was.untilDone !== is.untilDone) changed.push("untilDone");
       } else changed.push(is ? "agent" : "command");
     }
     return changed;
@@ -2764,6 +2771,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     else if (before.agentId !== after.agentId) changed.push("agent");
     if (before.instruction !== after.instruction) changed.push("instruction");
     if (before.autoApprove !== after.autoApprove) changed.push("autoApprove");
+    if (Boolean(before.untilDone) !== Boolean(after.untilDone)) changed.push("untilDone");
     if (JSON.stringify(before.event) !== JSON.stringify(after.event)) changed.push("event");
     if (Boolean(before.webhookGet) !== Boolean(after.webhookGet)) changed.push("methods");
     if (before.cooldown !== after.cooldown) changed.push("cooldown");
@@ -2812,13 +2820,14 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     // A mission (2026-11-05): it must exist; its agent is read when it leaves.
     if (typeof body.missionId === "string" && body.missionId) {
       if (!missionExists(body.missionId)) throw new CrontabError(t("stores.triggers.missionUnknown"), "missionId");
-      return buildMissionCommand(body.missionId, body.autoApprove === true);
+      return buildMissionCommand(body.missionId, body.autoApprove === true, body.untilDone === true);
     }
     if (typeof body.agentId === "string" && body.agentId) {
       return buildAgentCommand(
         body.agentId,
         typeof body.instruction === "string" ? body.instruction : "",
-        body.autoApprove === true
+        body.autoApprove === true,
+        body.untilDone === true
       );
     }
     return typeof body.command === "string" ? body.command : undefined;
@@ -3368,7 +3377,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
   app.get("/api/service-presets", async (req: Request, res: Response) => {
     // Services of the repositories (see services-repo.ts): local folders are
     // read again on every call — one being written changes at any time —,
-    // remote ones only when asked (the ↻ of the page) or when their cache is old.
+    // remote ones only when asked (the refresh button of the Add window, a change
+    // of the repositories) or when their cache is old.
     if (req.query.refresh === "1") await loadExternalServices({ refresh: true });
     else loadLocalServices();
     // Nothing at all: the catalogues were never read on this machine (a first
@@ -4824,17 +4834,23 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     return { writable: preferences().explorerWritable, bin: trashRelativePath(ALLKIN_SCOPE), canWrite, root: adminAvailable(), ...(lock ? { lock } : {}) };
   }
 
+  /** What a page shows of a folder: the answer of the route below, and what
+   *  the pages that show it are sent when it changes (folder-watch.ts). */
+  function folderListing(agentId: string, path: string) {
+    const entries = listDataEntries(agentId, path);
+    // The explorer (allkin-files.ts): the mode it is in, its bin, and what
+    // keeps the folder shown out of reach — it follows all three.
+    const allkin = agentId === ALLKIN_SCOPE ? allkinListing(path) : {};
+    // `folder`: where the folder is on the disk, for every scope — the tab
+    // of the explorer shows it, and a path is copied from it.
+    return { path, folder: resolveDataPath(agentId, path, { names: true }), entries, ...allkin };
+  }
+  const folderWatches = createFolderWatches(folderListing);
+
   app.get("/api/agents/:agentId/data", requireValidIds("agentId"), (req: Request, res: Response) => {
     const path = typeof req.query.path === "string" ? req.query.path : "";
-    const agentId = req.params.agentId as string;
     try {
-      const entries = listDataEntries(agentId, path);
-      // The explorer (allkin-files.ts): the mode it is in, its bin, and what
-      // keeps the folder shown out of reach — it follows all three.
-      const allkin = agentId === ALLKIN_SCOPE ? allkinListing(path) : {};
-      // `folder`: where the folder is on the disk, for every scope — the tab
-      // of the explorer shows it, and a path is copied from it.
-      res.json({ path, folder: resolveDataPath(agentId, path, { names: true }), entries, ...allkin });
+      res.json(folderListing(req.params.agentId as string, path));
     } catch (error) {
       res
         .status(error instanceof DataPathError ? 400 : 404)
@@ -5424,7 +5440,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     const workFolder = agent.plugin ? null : getWorkFolder(agentId, sessionId);
     const workFile = agent.plugin ? null : getWorkFile(agentId, sessionId);
 
-    res.json({ agent, sessionId, events, pendingApprovals, pendingForms, work, workFolder, workFile, now: Date.now() });
+    res.json({ agent, sessionId, events, pendingApprovals, pendingForms, work, workFolder, workFile, goal: goals.view(agentId, sessionId), now: Date.now() });
   });
 
   /** The active session `asked` names, else the agent's latest active one, else null. */
@@ -5495,6 +5511,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
      the files the pages show. */
   const workFiles = createWorkFiles({ supervisor, broadcastActivity: (payload) => broadcastActivity(payload) });
   workFiles.registerRoutes(app);
+  // A goal's turns work on the file of the conversation as the user's do.
+  goals.workFile = { start: workFiles.startTurn, abort: workFiles.abortTurn };
   /** A route about to change a file an agent works on: refused (409). */
   function refusedByPageLock(res: Response, scope: string, path: string): boolean {
     try {
@@ -5719,6 +5737,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       const agentId = req.params.agentId as string;
       const sessionId = req.params.sessionId as string;
       const active = listSessions(agentId).some((session) => session.id === sessionId && session.status === "active");
+      goals.forget(agentId, sessionId);
       supervisor.closeSession(agentId, sessionId);
       archiveSession(agentId, sessionId);
       reviewArchived(agentId, sessionId);
@@ -5761,6 +5780,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       const agentId = req.params.agentId as string;
       const sessionId = req.params.sessionId as string;
       const known = listSessions(agentId).some((session) => session.id === sessionId);
+      goals.forget(agentId, sessionId);
       supervisor.closeSession(agentId, sessionId);
       deleteSessionPermanently(agentId, sessionId);
       if (known) logEvent("session.deleted", { target: { kind: "session", id: sessionId, agentId } });
@@ -7615,6 +7635,36 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     }
   }
 
+  /**
+   * A /goal typed in a conversation. What it changes comes back to every page
+   * as a line of the thread (the loop's `goal` event); what it cannot do, or
+   * where the goal stands, goes to the page that asked, as a code.
+   */
+  function runGoalCommand(agentId: string, sessionId: string, command: GoalCommand, typed: string, answer: (payload: unknown) => void): void {
+    const say = (code?: "none" | GoalRefusal) => {
+      const message = goals.message(agentId, sessionId);
+      answer({ ...message, say: code ?? (message.goal ? "status" : "none") });
+    };
+    try {
+      if (command.op === "set") goals.set(agentId, sessionId, command.goal, typed);
+      else if (command.op === "status") say();
+      else if (command.op === "pause") goals.pauseByUser(agentId, sessionId) || say();
+      else if (command.op === "resume") goals.resume(agentId, sessionId) || say();
+      else goals.clear(agentId, sessionId) || say();
+    } catch (error) {
+      if (error instanceof GoalError) say(error.code);
+      // Emergency stop in force, agent switched off: the page shows why.
+      else answer({ type: "error", agentId, sessionId, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** A button of the goal's strip (web/goal.js): what /goal does, with nothing
+   *  written in the conversation as the user's words. */
+  function pressGoalButton(agentId: string, sessionId: string, op: unknown, answer: (payload: unknown) => void): void {
+    if (op === "seen") goals.markSeen(agentId, sessionId);
+    else if (op === "pause" || op === "resume" || op === "clear") runGoalCommand(agentId, sessionId, { op }, "", answer);
+  }
+
   /** L'onglet à l'origine d'une écriture, pour qu'il ignore son propre écho. */
   function originOf(req: Request): string | undefined {
     const header = req.get("X-Allkin-Client");
@@ -7644,7 +7694,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
     } else if (m.type === "turn_done") {
       const text = lastReplyText.get(e.sessionId);
       lastReplyText.delete(e.sessionId);
-      if (text) {
+      // A goal under way: the loop says its end, not every turn (server/goals.ts).
+      if (text && !goals.isRunning(e.agentId, e.sessionId)) {
         addNotification({
           kind: "reply",
           level: "info",
@@ -7657,6 +7708,8 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
       }
     } else if (m.type === "error") {
       lastReplyText.delete(e.sessionId);
+      // Tried again: the user hears of it when the loop gives up.
+      if (goals.isRunning(e.agentId, e.sessionId)) return;
       addNotification({
         kind: "error",
         level: "error",
@@ -7869,6 +7922,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
           forgetComputerSocket(ws, true);
           // The files it watched.
           workFiles.forgetSocket(ws);
+          folderWatches.forgetSocket(ws);
           maybeStopSystemStatsTimer();
         });
         /* What a page says on this channel: only the computers (a hello, a
@@ -7902,7 +7956,7 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
           }
           if (!msg || typeof msg !== "object") return;
           try {
-            withActor(activityActor, () => workFiles.handleSocketMessage(ws, msg) || handleComputerSocketMessage(ws, msg));
+            withActor(activityActor, () => workFiles.handleSocketMessage(ws, msg) || folderWatches.handleSocketMessage(ws, msg) || handleComputerSocketMessage(ws, msg));
           } catch (error) {
             console.error(`[ws] activity message ignored: ${error instanceof Error ? error.message : error}`);
           }
@@ -7975,15 +8029,30 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
         // session; the socket's own is the fallback (older pages).
         const targetSessionId = typeof msg.sessionId === "string" && isValidId(msg.sessionId) ? msg.sessionId : sessionId;
 
+        if (msg.type === "goal_button") {
+          pressGoalButton(agentId, targetSessionId, msg.op, (payload) => ws.send(JSON.stringify(payload)));
+          return;
+        }
         if (msg.type === "message" && typeof msg.text === "string") {
           const sessionId = targetSessionId;
           const attachments = Array.isArray(msg.attachments) ? (msg.attachments as ClientAttachment[]) : [];
+          // Sent with the goal's button lit: the words are the goal itself,
+          // whatever they begin with, its files with them.
+          const asGoal = msg.goal === "set" || msg.goal === "change" ? msg.goal : null;
           /* A command typed in the send box (2026-11-18, engine-commands.ts):
              /compact or /context, alone in a message without files. This is
              the one place a typed text becomes a command — a human wrote it,
              in a conversation —; the server writes the engine's command
              itself, and anything else goes on as a message. */
-          const typed = attachments.length === 0 ? parseTypedCommand(msg.text) : null;
+          /* The goal of the conversation (2026-12-16, goals-store.ts): /goal
+             is read here too, for the same reason — and by Allkin alone, the
+             engine never hears of it. */
+          const aimed = attachments.length === 0 && !asGoal ? parseGoalCommand(msg.text) : null;
+          if (aimed) {
+            runGoalCommand(agentId, sessionId, aimed, msg.text.trim(), (payload) => ws.send(JSON.stringify(payload)));
+            return;
+          }
+          const typed = attachments.length === 0 && !asGoal ? parseTypedCommand(msg.text) : null;
           if (typed) {
             try {
               supervisor.sendEngineCommand(agentId, sessionId, typed.command, typed.args, msg.text.trim());
@@ -8005,6 +8074,20 @@ export function startHttpServer(supervisor: AgentSupervisor): Promise<void> {
                 mimeType: a.mimeType,
               }))
           );
+          if (asGoal) {
+            try {
+              const text = msg.text.trim();
+              if (!text) return;
+              if (asGoal === "change") goals.change(agentId, sessionId, text, msg.text, resolved);
+              else goals.set(agentId, sessionId, text, msg.text, resolved);
+              const files = messageFiles(resolved);
+              if (files.length) ws.send(JSON.stringify({ type: "message_files", agentId, sessionId, files }));
+            } catch (error) {
+              if (error instanceof GoalError) ws.send(JSON.stringify({ ...goals.message(agentId, sessionId), say: error.code }));
+              else ws.send(JSON.stringify({ type: "error", agentId, sessionId, message: error instanceof Error ? error.message : String(error) }));
+            }
+            return;
+          }
           // The work file of the session (server/work-file.ts): the model reads
           // its context before the words, and the file is the agent's until the
           // turn ends. Typed in the send box only: a human is there.

@@ -34,6 +34,10 @@ HTML/XML, CSS/SCSS, shell, PowerShell, Dockerfile, Makefile, Nginx, LaTeX…), p
   sesión, ni ningún archivo fuera de su carpeta. Un botón la recarga tras un cambio; también se
   ve en pantalla completa.
 - **Imágenes y PDF**: un simple visor.
+- **Sonidos** (mp3, wav, ogg, opus, flac, m4a, aac): se escuchan donde están, sin descargarlos —
+  la onda para desplazarse, 10 segundos atrás y adelante, la velocidad, el volumen y los demás
+  sonidos de la carpeta. El sonido continúa cuando usted deja la pestaña: un icono arriba a la
+  derecha de Allkin abre el reproductor desde cualquier página.
 - Copiar el contenido o la ruta, descargar el archivo.
 - **Pantalla completa**: el último botón de la barra, a la derecha del todo, para cualquier
   texto — código, texto sin formato, Markdown al escribirlo o al leerlo, página HTML. El archivo

@@ -34,6 +34,11 @@ HTML/XML, CSS/SCSS, Shell, PowerShell, Dockerfile, Makefile, Nginx, LaTeX…), d
   keine Datei außerhalb ihres Ordners. Ein Knopf lädt sie nach einer Änderung neu; sie lässt
   sich auch im Vollbild ansehen.
 - **Bilder und PDF**: ein einfacher Betrachter.
+- **Audiodateien** (mp3, wav, ogg, opus, flac, m4a, aac): Sie werden dort abgespielt, wo sie
+  liegen, ohne Herunterladen — die Wellenform zum Springen, 10 Sekunden zurück und vor, die
+  Geschwindigkeit, die Lautstärke und die anderen Audiodateien des Ordners. Der Ton läuft weiter,
+  wenn Sie den Tab verlassen: Ein Symbol oben rechts in Allkin öffnet die Wiedergabe von jeder
+  Seite aus.
 - Inhalt oder Pfad kopieren, Datei herunterladen.
 - **Vollbild**: die letzte Schaltfläche der Leiste, ganz rechts, für jeden Text — Code, reinen
   Text, Markdown beim Schreiben wie beim Lesen, HTML-Seite. Die Datei nimmt dann das ganze

@@ -83,6 +83,7 @@ const de: Record<keyof typeof en, string> = {
   "server.supervisor.taskAgentNotFound": "Agent „{agent}“ nicht gefunden.",
   "server.supervisor.agentDisabled": "Der Agent „{agent}“ ist deaktiviert. Aktivieren Sie ihn zuerst auf seiner Seite.",
   "server.supervisor.taskTimeout": "Keine Antwort in der vorgesehenen Zeit ({minutes} Min.).",
+  "server.supervisor.actionRunning": "Die vorige Ausführung dieser Aktion ist noch nicht beendet.",
   // ---- Webhooks (server/webhook.ts) ----
   "server.webhook.unknownAgent": "Unbekannter Agent: {agent}",
   "server.webhook.tooMany": "Zu viele Einlieferungen – versuche es in einer Minute erneut.",
@@ -196,6 +197,7 @@ const de: Record<keyof typeof en, string> = {
   "server.supervisor.paused": "Alle Agenten sind gestoppt (Notstopp). Setze sie zuerst über das Allkin-Menü fort.",
   "server.agentAdmin.rewriteRole": "Schreibt die Rolle des Agenten „{name}“ ({id}) anhand dieser Beschreibung neu – die aktuelle Rolle wird archiviert: {description}",
   "server.schedule.approval.create": "Neue Aktion „{label}“: Der Agent {agent} wird in diesem Rhythmus geweckt, außerhalb jeder Unterhaltung, bis die Aktion gelöscht wird.",
+  "server.schedule.approval.untilDone": "Jede Ausführung läuft weiter, bis das Verlangte erledigt ist, über so viele Antworten wie nötig.",
   "server.schedule.approval.createEvent": "Neue Aktion „{label}“ beim Ereignis {event}: Der Agent {agent} wird jedes Mal geweckt – höchstens {max}-mal pro Stunde, im Abstand von {cooldown} Min. –, außerhalb jeder Unterhaltung, bis die Aktion gelöscht wird.",
   "server.schedule.approval.cancelCommand": "die Aktion {id} löschen",
   "server.schedule.approval.cancel": "Löschen der Aktion „{label}“ ({schedule}).",

@@ -69,6 +69,85 @@ function mdAgentImageSrc(src) {
   return `/api/agents/${encodeURIComponent(mdAgentFiles)}/data/file?path=${encodeURIComponent(chemin)}`;
 }
 
+/* An image of another site in an agent's message (2026-12-15).
+
+   The lock above stands: nothing of another site is fetched when a message is
+   drawn. Left as raw Markdown, though, such an image read as a fault of the
+   page. It is now a button that names the site, and the image is fetched only
+   when the user presses it: the request leaves on a gesture, like the click on
+   a link, never on the display.
+
+   An address shown once is remembered for as long as the page lives
+   (mdRemoteShown): a thread drawn again does not ask twice. Nothing is kept
+   beyond the page, and an address with a user name in front of its host is
+   refused -- the site named on the button would not be the one reached. */
+const mdRemoteShown = new Set();
+
+const MD_GLYPH_IMAGE =
+  "M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM40,54H216a2,2,0,0,1,2,2V163.57L188.53,134.1a14,14,0,0,0-19.8,0l-21.42,21.42L101.9,110.1a14,14,0,0,0-19.8,0L38,154.2V56A2,2,0,0,1,40,54ZM38,200V171.17l52.58-52.58a2,2,0,0,1,2.84,0L176.83,202H40A2,2,0,0,1,38,200Zm178,2H193.8l-38-38,21.41-21.42a2,2,0,0,1,2.83,0l38,38V200A2,2,0,0,1,216,202ZM146,100a10,10,0,1,1,10,10A10,10,0,0,1,146,100Z";
+
+const MD_UNESCAPES = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
+
+/** The text an escaped fragment stood for (the reverse of mdEscape). */
+function mdUnescape(text) {
+  return text.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => MD_UNESCAPES[entity]);
+}
+
+/** The address of an image of another site, or null: http or https, a host, no user name. */
+function mdRemoteUrl(address) {
+  let url;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) return null;
+  return url;
+}
+
+/* The markup of an image of another site: the image itself once the user asked
+   for that address, the button that asks otherwise. `src` and `alt` come
+   escaped; the address is read, judged, then escaped again -- never copied. */
+function mdRemoteImage(src, alt) {
+  const url = mdRemoteUrl(mdUnescape(src.trim()));
+  if (!url) return null;
+  const address = mdEscape(url.href);
+  if (mdRemoteShown.has(url.href)) {
+    return `<img class="md-img" src="${address}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer" data-remote="1">`;
+  }
+  // The words are the interface's; without its dictionaries the site alone is shown.
+  const say = (key, params) => (typeof window.t === "function" ? window.t(key, params) : url.host);
+  const label = mdEscape(say("chat.image.remote.show", { host: url.host }));
+  const hint = mdEscape(say("chat.image.remote.hint", { host: url.host }));
+  const glyph = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${MD_GLYPH_IMAGE}"/></g></svg>`;
+  return `<button type="button" class="secondary md-img-remote" data-remote-src="${address}" data-alt="${alt}" title="${hint}">${glyph}<span>${label}</span></button>`;
+}
+
+/**
+ * Shows the image a button of mdRemoteImage stands for, and every other button
+ * of the page for the same address. Returns the image put in its place, or
+ * null when the button holds no address that may be fetched.
+ */
+function showRemoteMarkdownImage(button) {
+  const url = mdRemoteUrl(button?.dataset?.remoteSrc ?? "");
+  if (!url) return null;
+  mdRemoteShown.add(url.href);
+  let shown = null;
+  for (const other of document.querySelectorAll("button.md-img-remote")) {
+    if (mdRemoteUrl(other.dataset.remoteSrc ?? "")?.href !== url.href) continue;
+    const img = document.createElement("img");
+    img.className = "md-img";
+    img.alt = other.dataset.alt ?? "";
+    // The site learns neither Allkin's address nor the page the image is on.
+    img.referrerPolicy = "no-referrer";
+    img.dataset.remote = "1";
+    img.src = url.href;
+    other.replaceWith(img);
+    if (other === button) shown = img;
+  }
+  return shown;
+}
+
 function mdImageSrc(src) {
   if (mdAgentFiles) return mdAgentImageSrc(src);
   if (!mdImageBase) return null;
@@ -128,7 +207,9 @@ function mdInline(text) {
   out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (match, alt, src) => {
     const safe = mdImageSrc(src);
     const attrs = mdAgentFiles ? ' data-zoom="1"' : "";
-    codes.push(safe ? `<img class="md-img" src="${safe}" alt="${alt}" loading="lazy"${attrs}>` : match);
+    // In an agent's message, an image of another site waits for the user's press.
+    const remote = !safe && mdAgentFiles ? mdRemoteImage(src, alt) : null;
+    codes.push(safe ? `<img class="md-img" src="${safe}" alt="${alt}" loading="lazy"${attrs}>` : (remote ?? match));
     brut.add(codes.length - 1);
     return MD_MARK + (codes.length - 1) + MD_MARK;
   });
@@ -713,7 +794,9 @@ function decorateMarkdown(source) {
  *                par cette base (voir mdImageBase). Omis : aucune image —
  *                c'est le cas de tout ce qui vient d'un agent.
  *   `agentFiles` id d'un agent : autorise les images de SON dossier data/,
- *                par chemin relatif (voir mdAgentFiles). Rien d'autre.
+ *                par chemin relatif (voir mdAgentFiles). An image of another
+ *                site becomes a button that fetches it on a press (see
+ *                mdRemoteImage); nothing else is fetched.
  *   `hardBreaks` `false` pour un document enroulé à la main (voir
  *                mdHardBreaks). Défaut `true`, le comportement des messages.
  */
@@ -736,6 +819,7 @@ function renderMarkdown(source, options) {
 }
 
 window.renderMarkdown = renderMarkdown;
+window.showRemoteMarkdownImage = showRemoteMarkdownImage;
 window.splitMarkdownBlocks = splitMarkdownBlocks;
 window.decorateMarkdown = decorateMarkdown;
 

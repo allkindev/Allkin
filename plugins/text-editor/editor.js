@@ -225,10 +225,12 @@ const FILE_EXT = {
   pdf: ["pdf"],
   // Word, Excel, PowerPoint: shown, never edited here — an agent changes them (2026-10-30).
   office: ["docx", "xlsx", "pptx"],
+  // Played by Allkin's player (core.sound, 2026-12-17).
+  sound: ["mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "weba"],
 };
 const BINARY_EXT = new Set([
   "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "exe", "dll", "so", "dylib", "bin", "iso", "img", "dmg",
-  "mp3", "wav", "ogg", "flac", "m4a", "mp4", "mov", "webm", "mkv", "avi", "doc", "xls", "ppt",
+  "mp4", "mov", "webm", "mkv", "avi", "doc", "xls", "ppt",
   "odt", "ods", "odp", "ttf", "otf", "woff", "woff2", "eot", "sqlite", "db", "pyc", "class", "jar", "wasm",
   "heic", "psd", "ai",
 ]);
@@ -360,14 +362,18 @@ function redrawKeepingPlace(tab) {
   renderAgentStrip(tab);
 }
 
+/** A sound opened by a click plays at once; a tab only shown again, or brought
+ *  back by a reload, waits for its button. */
 function openFileTab(agentId, path, name) {
   openTab(agentId, "file", { path, name });
+  if (fileKind(name) === "sound") core.sound?.play({ agentId, path, name });
 }
 
 /* ---- Affichage d'un onglet ----------------------------------------------- */
 
 async function renderFileView(tab) {
   const kind = fileKind(tab.name);
+  destroySoundPlayer();
   if (rootRequests.delete(rootKey(tab.agentId, tab.path))) {
     tab.asRoot = true;
     tab.loaded = false;
@@ -445,12 +451,64 @@ function renderFileMedia(tab, kind) {
     mediaEl.appendChild(iframe);
   } else if (kind === "office") {
     void mountOfficeViewer(tab, mediaEl);
+  } else if (kind === "sound" && core.sound) {
+    showSound(tab, mediaEl);
   } else {
     const note = document.createElement("p");
     note.className = "dim";
     note.textContent = t("plugin.text-editor.media.noPreview");
     mediaEl.appendChild(note);
   }
+}
+
+/* ---- A sound (2026-12-17) -------------------------------------------------------
+   Played where it is, never downloaded first. The player is the core's
+   (web/audio-player.js, core.sound): one sound at a time, that goes on when
+   the tab is left, commanded from here and from the tool of the tab bar
+   alike. The tab goes to the sound that takes the place of its own — before,
+   after, or chosen in the folder's list. */
+let soundPlayer = null;
+
+const soundTrack = (tab) => ({ agentId: tab.agentId, path: tab.path, name: tab.name, root: Boolean(tab.asRoot) });
+
+function destroySoundPlayer() {
+  soundPlayer?.destroy();
+  soundPlayer = null;
+  el("file-view").classList.remove("is-sound");
+  el("file-sound-head").classList.add("hidden");
+  el("file-sound-download").classList.add("hidden");
+}
+
+function showSound(tab, host) {
+  const track = soundTrack(tab);
+  el("file-view").classList.add("is-sound");
+  el("file-sound-head").classList.remove("hidden");
+  el("file-sound-download").classList.remove("hidden");
+  el("file-sound-name").textContent = tab.name;
+  el("file-sound-name").title = tab.path;
+  const format = tab.name.split(".").pop().toUpperCase();
+  const meta = (size) => [format, size != null ? core.formatSize(size) : "", core.sound.place(track)].filter(Boolean).join(" · ");
+  el("file-sound-meta").textContent = meta(null);
+  soundPlayer = core.sound.mount(host, { track, onTrack: (next) => followSound(tab, next) });
+  const mounted = soundPlayer;
+  core.sound.siblings(track).then((list) => {
+    const entry = list.find((item) => item.path === tab.path);
+    if (entry && soundPlayer === mounted) el("file-sound-meta").textContent = meta(entry.size);
+  }, () => {});
+}
+
+/** The tab shows the sound that took the place of its own — or gives way to
+ *  the tab that has it already. */
+function followSound(tab, next) {
+  if (activeTab() !== tab) return;
+  const open = state.tabs.find((other) => other !== tab && other.kind === "file" && other.agentId === next.agentId && other.path === next.path);
+  if (!open) {
+    tab.path = next.path;
+    tab.name = next.name;
+    tab.asRoot = false;
+    persistTabs();
+  }
+  core.activateTab(open ?? tab);
 }
 
 /** What belongs to a text: hidden while a picture, a PDF or a document is shown. */
@@ -1294,6 +1352,8 @@ el("file-reload-btn").addEventListener("click", () => {
   if (tab?.kind === "file" && tab.mode === "preview") void showPage(tab, { reload: true });
 });
 
+el("file-sound-download").addEventListener("click", () => el("file-download-btn").click());
+
 el("file-download-btn").addEventListener("click", () => {
   const tab = activeTab();
   if (!tab || tab.kind !== "file") return;
@@ -1485,6 +1545,8 @@ window.Allkin.registerTabKind("file", {
       : null,
   activate: (tab) => renderFileView(tab),
   leave: (tab, next) => {
+    // The player goes, the sound goes on.
+    destroySoundPlayer();
     // Another file in the same view: its own viewer; a page elsewhere: this one kept for the return.
     if (next?.kind === "file") destroyOfficeViewer();
     flushFileSave(tab);

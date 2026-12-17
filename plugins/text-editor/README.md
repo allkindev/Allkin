@@ -33,6 +33,10 @@ HTML/XML, CSS/SCSS, shell, PowerShell, Dockerfile, Makefile, Nginx, LaTeX…), b
   page. The page runs apart from Allkin: it reaches nothing of your session, and no file but
   those of its folder. A button reloads it after a change; it can be seen full screen too.
 - **Images and PDF**: a plain viewer.
+- **Sounds** (mp3, wav, ogg, opus, flac, m4a, aac): they play where they are, without being
+  downloaded first — the wave to move in, 10 seconds back and forward, the speed, the volume, and
+  the other sounds of the folder. The sound goes on when you leave the tab: an icon at the top
+  right of Allkin opens the player from any page.
 - Copy the content or the path, download the file.
 - **Full screen**: the last button of the bar, at its right end, for every text — code, plain
   text, Markdown written or read, an HTML page. The file then takes the whole window of Allkin,

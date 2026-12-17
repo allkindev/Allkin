@@ -161,6 +161,7 @@ const FIREWALL_ERRORS: Record<FirewallErrorCode, number> = {
   busy: 409,
   "unknown-token": 409,
   "no-manager": 409,
+  "packages-busy": 409,
   failed: 502,
 };
 
@@ -178,6 +179,8 @@ function firewallMessage(error: FirewallError): string {
       return t("http.firewall.unknownToken");
     case "no-manager":
       return t("http.firewall.noManager");
+    case "packages-busy":
+      return t("http.firewall.packagesBusy");
     default:
       return error.detail ? t("http.firewall.failed", { detail: error.detail }) : t("http.firewall.failedNoDetail");
   }

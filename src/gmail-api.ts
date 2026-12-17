@@ -208,6 +208,38 @@ export async function listMessages(service: ServiceConnection, user: string, que
   return { count: messages.length, estimate: list.resultSizeEstimate, ...(list.nextPageToken ? { nextPageToken: list.nextPageToken } : {}), messages };
 }
 
+/** Ids a listing gives in one page, at most (Gmail's own ceiling). */
+const IDS_PAGE = 500;
+
+/**
+ * The ids of every message a search finds, page after page, up to `max` —
+ * the ids alone: no message is read. What is acted on is collected whole
+ * before anything changes: a search asked again while its messages leave it
+ * would skip some.
+ */
+export async function messageIds(
+  service: ServiceConnection,
+  user: string,
+  search: { q: string; trashed?: boolean; pageToken?: string },
+  max: number,
+): Promise<{ ids: string[]; nextPageToken?: string }> {
+  const ids = new Set<string>();
+  let pageToken = search.pageToken;
+  do {
+    const page = await read<{ messages?: { id: string }[]; nextPageToken?: string }>(service, `${user}/messages`, {
+      q: search.q,
+      maxResults: String(Math.min(IDS_PAGE, max - ids.size)),
+      fields: "nextPageToken,messages/id",
+      // Only what is in the trash, which a search leaves out of itself.
+      ...(search.trashed ? { labelIds: "TRASH", includeSpamTrash: "true" } : {}),
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const one of page.messages ?? []) ids.add(one.id);
+    pageToken = page.nextPageToken;
+  } while (pageToken && ids.size < max);
+  return { ids: [...ids], ...(pageToken ? { nextPageToken: pageToken } : {}) };
+}
+
 /** One draft, as its summary: who it is for and what it says, never its whole text. */
 export async function draftSummary(service: ServiceConnection, user: string, id: string) {
   const draft = await readWith<{ id: string; message?: RawMessage }>(service, `${user}/drafts/${encodeURIComponent(id)}`, summaryQuery());

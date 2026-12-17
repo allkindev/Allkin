@@ -82,6 +82,7 @@ export default {
   "server.supervisor.taskAgentNotFound": "Agent “{agent}” not found.",
   "server.supervisor.agentDisabled": "Agent “{agent}” is switched off. Turn it on again from its page first.",
   "server.supervisor.taskTimeout": "No answer in the time allowed ({minutes} min).",
+  "server.supervisor.actionRunning": "The last run of this action is not over yet.",
   // ---- Webhooks (server/webhook.ts) ----
   "server.webhook.unknownAgent": "Unknown agent: {agent}",
   "server.webhook.tooMany": "Too many deliveries — try again in a minute.",
@@ -195,6 +196,7 @@ export default {
   "server.supervisor.paused": "All agents are stopped (emergency stop). Resume them from the Allkin menu first.",
   "server.agentAdmin.rewriteRole": "Rewrites the role of the agent “{name}” ({id}) from this description — the current role is archived: {description}",
   "server.schedule.approval.create": "New action “{label}”: the agent {agent} will be woken at this frequency, out of any conversation, until the action is deleted.",
+  "server.schedule.approval.untilDone": "Each run goes on until what it asks is done, over as many answers as it takes.",
   "server.schedule.approval.createEvent": "New action “{label}” on the event {event}: the agent {agent} will be woken each time it happens — at most {max} times an hour, {cooldown} min apart —, out of any conversation, until the action is deleted.",
   "server.schedule.approval.cancelCommand": "delete the action {id}",
   "server.schedule.approval.cancel": "Deletion of the action “{label}” ({schedule}).",

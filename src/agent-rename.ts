@@ -111,7 +111,7 @@ export function renameAgentId(oldId: string, newId: string): AgentMeta {
     for (const job of listCronJobs()) {
       const run = parseAgentCommand(job.command);
       if (run?.agentId === oldId) {
-        updateCronJob(job.id, { command: buildAgentCommand(newId, run.instruction, run.autoApprove) });
+        updateCronJob(job.id, { command: buildAgentCommand(newId, run.instruction, run.autoApprove, run.untilDone) });
       }
     }
   });

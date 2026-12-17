@@ -325,6 +325,10 @@ export function rightsBlock(meta: AgentMeta, others: AgentMeta[]): string {
 
   chunks.push(rule("rights.web-heading") + "\n" + rule(rights.canBrowseWeb ? "rights.web-yes" : "rights.web-no"));
 
+  // PDFs (pdf-tool.ts, 2026-12-16): the tool every agent has, and its address
+  // when it reaches the web. Shipped rules: a user's copy may predate them.
+  chunks.push(shippedRule("rights.pdf") + (rights.canBrowseWeb || rights.canUseBrowser ? "\n" + shippedRule("rights.pdf-web") : ""));
+
   if (rights.canManageAgents) chunks.push(rule("rights.manage-agents"));
   // The tools of the actions: all of them with the competence, the list alone
   // without it (agent-worker.ts mounts them on the same condition).

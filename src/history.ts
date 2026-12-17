@@ -97,6 +97,23 @@ export interface ContextCompactRecord {
   summary?: string;
 }
 
+/** A step of the goal of the conversation (server/goals.ts): its line in the
+ *  thread. Codes and what the check said, never a sentence of Allkin's. */
+export interface GoalRecord {
+  event: "set" | "relaunch" | "retry" | "restart" | "waiting" | "paused" | "resumed" | "changed" | "met" | "cleared";
+  /** Who set it. */
+  by?: "user" | "agent";
+  goal?: string;
+  /** Which relaunch this is. */
+  n?: number;
+  /** Why it is paused (GoalPause, goals-store.ts). */
+  reason?: string;
+  /** What the check said: what is left, or what shows it is met. */
+  remark?: string;
+  /** When the work goes on, the provider's limit lifted. */
+  until?: string;
+}
+
 export interface HistoryEvent {
   type:
     | "session_start"
@@ -119,10 +136,13 @@ export interface HistoryEvent {
     // The engine summarised the beginning of the conversation, in place, to
     // free its context (agent-session.ts, contextCompacted): `compact`.
     | "context_compacted"
+    // A step of the goal of the conversation (server/goals.ts): `goal`.
+    | "goal"
     // The name the user gave the session (2026-11-09): `text`, the latest one
     // winning; empty, the session is named after its first message again.
     | "session_title";
   timestamp: string;
+  goal?: GoalRecord;
   /** "compact_summary" only: the session this one continues, summarised. */
   from?: string;
   context?: string;

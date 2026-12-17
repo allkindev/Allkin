@@ -422,6 +422,10 @@ const JOURNAL_TYPES = {
     params: (e) => ({ name: journalTargetName(e) }),
     detail: (e) => [...(e.data?.os ? [{ code: String(e.data.os) }] : []), ...(e.data?.user ? [t("computers.user", { user: String(e.data.user) })] : [])],
   },
+  /* A PDF an agent downloaded by its address (pdf-tool.ts). */
+  "web.downloaded": { params: (e) => ({ name: String(e.data?.name ?? "") }), detail: (e) => [{ code: String(e.data?.site ?? "") }] },
+  "web.download.refused": { tone: "warn", detail: (e) => [{ code: String(e.data?.site ?? "") }, journalValue("downloadReason", e.data?.reason)] },
+  "goal.paused": { detail: (e) => [journalValue("goalReason", e.data?.reason)] },
   "computer.disconnected": { params: (e) => ({ name: journalTargetName(e) }) },
   "computer.command": {
     params: (e) => ({ name: journalTargetName(e) }),
@@ -753,7 +757,7 @@ const JOURNAL_TYPES = {
     variants: ["unnamed"],
     variant: (e) => (e.target?.kind === "task" ? "" : "unnamed"),
     params: (e) => ({ name: journalTargetName(e) }),
-    detail: (e) => [...journalActionDetail(e), ...(e.data?.duration !== undefined ? [journalSeconds(e.data.duration)] : [])],
+    detail: (e) => [...journalActionDetail(e), ...journalRelaunches(e), ...(e.data?.duration !== undefined ? [journalSeconds(e.data.duration)] : [])],
   },
   "action.failed": {
     variants: ["unnamed"],
@@ -762,8 +766,11 @@ const JOURNAL_TYPES = {
     tone: "bad",
     detail: (e) => [
       e.data?.reason === "timeout" ? tn("journal.detail.timeLimit", Number(e.data?.minutes) || 0) : journalValue("reason", e.data?.reason),
+      // Until it is done: why the work stopped before its end.
+      ...(e.data?.goal ? [journalValue("goalReason", e.data.goal)] : []),
       ...(e.data?.message ? [{ code: String(e.data.message) }] : []),
       ...journalActionDetail(e),
+      ...journalRelaunches(e),
     ],
   },
   "action.skipped": {
@@ -788,6 +795,12 @@ function journalActionDetail(e) {
     ...(e.data?.event ? [actionEventName(String(e.data.event))] : []),
     ...(Number(e.data?.events) > 1 ? [tn("journal.detail.events", Number(e.data.events))] : []),
   ];
+}
+
+/** How many times a run "until it is done" was sent back to work. */
+function journalRelaunches(e) {
+  const count = Number(e.data?.relaunches) || 0;
+  return count > 0 ? [tn("journal.detail.relaunches", count)] : [];
 }
 
 /** A field of an action, as its window names it. */
@@ -921,9 +934,11 @@ function journalDetail(entry) {
 
 /** The values of a field that have a text of their own (journalValue). */
 const JOURNAL_VALUES = {
+  downloadReason: ["address", "forbidden-site", "blocked-network", "unresolved", "refused", "unreachable", "too-large", "not-a-pdf", "failed"],
+  goalReason: ["user", "needs_user", "impossible", "idle", "limit", "failed", "disabled"],
   previous: ["none", "stopped", "restarting", "crashed", "abrupt"],
   source: ["empty", "copy", "archive"],
-  reason: ["update", "engine", "restore", "profile", "size", "unknown_device", "pin", "timeout", "limit", "paused", "agent", "error"],
+  reason: ["update", "engine", "restore", "profile", "size", "unknown_device", "pin", "timeout", "limit", "paused", "running", "goal", "agent", "error"],
   trigger: ["schedule", "event"],
   phase: ["start"],
   method: ["password", "first_login_password"],

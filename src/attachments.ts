@@ -1,4 +1,5 @@
 import { copyFileSync, readFileSync, statSync } from "node:fs";
+import { constants, inflateSync } from "node:zlib";
 import type { ContentBlockParam } from "@anthropic-ai/sdk/resources/messages";
 import { reserveUploadPath } from "./agent-data.js";
 import type { MessageFile } from "./history.js";
@@ -59,6 +60,43 @@ function locationNote(attachment: Attachment): string {
 
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
+/** What the API takes of a PDF inside a message: past it the whole message is
+ *  refused — and every one after it, the conversation holding it. */
+const PDF_BLOCK_BYTES = 10 * 1024 * 1024;
+const PDF_BLOCK_PAGES = 100;
+/** The most a compressed part is opened to while counting. */
+const PDF_PART_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The bytes of a PDF the model may be shown as it is, or null: too heavy, too
+ * long, protected or cut short, it is only named, and read_pdf opens it. The
+ * pages are counted on the file itself — in the clear, or in its compressed
+ * object streams —, one that does not say how many it has is not sent.
+ */
+function pdfForModel(path: string): Buffer | null {
+  try {
+    if (statSync(path).size > PDF_BLOCK_BYTES) return null;
+    const data = readFileSync(path);
+    const raw = data.toString("latin1");
+    if (!raw.slice(0, 1024).includes("%PDF-") || !raw.slice(-2048).includes("startxref") || raw.includes("/Encrypt")) return null;
+    const countIn = (text: string) => [...text.matchAll(/\/Type\s*\/Page(?![A-Za-z])/g)].length;
+    let pages = countIn(raw);
+    for (const match of raw.matchAll(/\/ObjStm\b[^]{0,400}?stream\r?\n/g)) {
+      const start = match.index + match[0].length;
+      const end = raw.indexOf("endstream", start);
+      if (end < 0) continue;
+      try {
+        pages += countIn(inflateSync(data.subarray(start, end), { finishFlush: constants.Z_SYNC_FLUSH, maxOutputLength: PDF_PART_BYTES }).toString("latin1"));
+      } catch {
+        return null;
+      }
+    }
+    return pages > 0 && pages <= PDF_BLOCK_PAGES ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The blocks of one attachment: what the model can look at (an image, a PDF)
  *  and, always, a line saying where the file is for its tools. */
 function attachmentToBlocks(attachment: Attachment): ContentBlockParam[] {
@@ -80,18 +118,27 @@ function attachmentToBlocks(attachment: Attachment): ContentBlockParam[] {
     ];
   }
 
-  if (attachment.mimeType === "application/pdf") {
+  if (attachment.mimeType === "application/pdf" || /\.pdf$/i.test(attachment.filename)) {
+    const data = pdfForModel(attachment.path);
+    const how: ContentBlockParam = {
+      type: "text",
+      text: data
+        ? "[If you do not see this PDF above, or need one part of it, read it with read_pdf.]"
+        : "[This PDF is not shown to you here: read it with read_pdf.]",
+    };
+    if (!data) return [note, how];
     return [
       {
         type: "document",
         source: {
           type: "base64",
           media_type: "application/pdf",
-          data: readFileSync(attachment.path).toString("base64"),
+          data: data.toString("base64"),
         },
         title: attachment.filename,
       },
       note,
+      how,
     ];
   }
 

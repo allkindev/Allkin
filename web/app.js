@@ -1130,6 +1130,8 @@ const SCREENS = [
 
 function showScreen(id) {
   for (const screen of SCREENS) el(screen).classList.toggle("hidden", screen !== id);
+  // Locked or signed out: nothing on that screen would stop a sound.
+  if (id !== "app-screen") window.allkinSound?.pause();
   retirerSplash();
 }
 
@@ -4162,6 +4164,8 @@ document.addEventListener(
  *  wears that integration's own. */
 function tabKindIcon(tab) {
   if (tab.kind === "plugin-web" && tab.path) return pluginIconImg(tab.path, objectIcon("tab:plugin-web"));
+  // A sound (web/audio-player.js, loaded after this file).
+  if (tab.kind === "file" && typeof soundApi === "object" && isSoundName(tab.name)) return soundTabIcon(tab);
   return TAB_ICONS[tab.kind] ?? "";
 }
 
@@ -7940,6 +7944,7 @@ async function saveWorkspace(name, { keepalive = false } = {}) {
 const notifState = { pending: [], items: [], unread: 0, loaded: false };
 
 const NOTIF_ICONS = {
+  goal: ["accent", '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z"/></g>'],
   reply: ["accent", '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,0,0,38.35,176.69L26.73,211.56a14,14,0,0,0,17.71,17.71l34.87-11.62A102,102,0,1,0,128,26Zm0,192a90,90,0,0,1-45.06-12.08,6.09,6.09,0,0,0-3-.81,6.2,6.2,0,0,0-1.9.31L40.65,217.88a2,2,0,0,1-2.53-2.53L50.58,178a6,6,0,0,0-.5-4.91A90,90,0,1,1,128,218Z"/></g>'],
   error: ["error", '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M235.07,189.09,147.61,37.22h0a22.75,22.75,0,0,0-39.22,0L20.93,189.09a21.53,21.53,0,0,0,0,21.72A22.35,22.35,0,0,0,40.55,222h174.9a22.35,22.35,0,0,0,19.6-11.19A21.53,21.53,0,0,0,235.07,189.09ZM224.66,204.8a10.46,10.46,0,0,1-9.21,5.2H40.55a10.46,10.46,0,0,1-9.21-5.2,9.51,9.51,0,0,1,0-9.72L118.79,43.21a10.75,10.75,0,0,1,18.42,0l87.46,151.87A9.51,9.51,0,0,1,224.66,204.8ZM122,144V104a6,6,0,0,1,12,0v40a6,6,0,0,1-12,0Zm16,36a10,10,0,1,1-10-10A10,10,0,0,1,138,180Z"/></g>'],
   agent_down: ["error", '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M122,128V48a6,6,0,0,1,12,0v80a6,6,0,0,1-12,0Zm57.28-77A6,6,0,0,0,172.72,61C196.41,76.47,210,100.88,210,128a82,82,0,0,1-164,0c0-27.12,13.59-51.53,37.28-67A6,6,0,0,0,76.72,51C49.57,68.68,34,96.75,34,128a94,94,0,0,0,188,0C222,96.75,206.43,68.68,179.28,51Z"/></g>'],
@@ -10096,7 +10101,7 @@ function stashShownChat() {
   setThinking(false);
   const box = document.createElement("div");
   box.append(...container.childNodes);
-  chatStash.set(renderedChat.sessionId, { box, work, scrollTop: container.scrollTop, workFolder: state.workFolder ?? null, workFile: state.workFile ?? null });
+  chatStash.set(renderedChat.sessionId, { box, work, scrollTop: container.scrollTop, workFolder: state.workFolder ?? null, workFile: state.workFile ?? null, goal: state.goal ?? null });
   renderedChat = null;
 }
 
@@ -10118,6 +10123,7 @@ function restoreStashedChat(agentId, sessionId, chatTab) {
   void renderComposerReasoning();
   state.workFolder = stash.workFolder;
   state.workFile = stash.workFile ?? null;
+  state.goal = stash.goal ?? null;
   if (typeof renderWorkFolderPill === "function") renderWorkFolderPill();
   setThinking(false);
   if (stash.work) setThinking(true, stash.work);
@@ -10302,6 +10308,8 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
     // (web/work-file.js): the composer's pill.
     state.workFolder = feed.workFolder ?? null;
     state.workFile = feed.workFile ?? null;
+    // Its goal (web/goal.js): the strip over the send box, drawn with the pill.
+    state.goal = heardGoal(feed.goal);
     if (typeof renderWorkFolderPill === "function") renderWorkFolderPill();
 
     for (const event of events) {
@@ -10331,6 +10339,7 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
       else if (event.type === "agent_exchange") appendAgentExchange(event.exchange, event.timestamp);
       else if (event.type === "compact_summary") appendCompactSummary(event);
       else if (event.type === "context_compacted") appendContextLine(event.compact, event.timestamp);
+      else if (event.type === "goal") appendGoalLine(event.goal, event.timestamp);
       else if (event.type === "image") appendImageCard(agentId, event.image, event.timestamp);
       else if (event.type === "media") appendMediaCard(agentId, event.media, event.timestamp);
       else if (event.type === "files") appendSavedFiles(agentId, event.files, event.timestamp);
@@ -17964,6 +17973,29 @@ function openServicePicker() {
   document.addEventListener("keydown", onKey);
   input.addEventListener("input", render);
   ok.addEventListener("click", confirm);
+  /* The repositories read again, remote ones included (2026-12-15): without
+     it a service published since the last reading only showed after a
+     restart. The server keeps the last good list of a repository that does
+     not answer, so the count is what the catalogue holds now. */
+  const refresh = root.querySelector(".service-picker-refresh");
+  refresh.addEventListener("click", async () => {
+    if (refresh.disabled) return;
+    refresh.disabled = true;
+    refresh.classList.add("is-busy");
+    try {
+      const data = await api("/api/service-presets?refresh=1");
+      presetsCache = data.presets ?? {};
+      presetsAnswered = true;
+      if (servicePicker === picker) render();
+      if (servicesState.loaded) renderServicesList();
+      showToast(tn("services.refreshing.summary", Object.keys(presetsCache).length));
+    } catch (err) {
+      showToast(t("services.refreshing.failed", { error: err?.message ?? String(err) }), "error");
+    } finally {
+      refresh.disabled = false;
+      refresh.classList.remove("is-busy");
+    }
+  });
   onModalDismiss(root, close);
   root.addEventListener("click", (e) => {
     if (e.target === root) close();
@@ -21336,10 +21368,31 @@ document.addEventListener(
       note.className = "md-img-missing";
       note.textContent = t("chat.image.notFound", { value: decodeURIComponent(e.target.src.split("path=")[1] ?? "") });
       e.target.replaceWith(note);
+    } else if (e.target instanceof HTMLImageElement && e.target.matches("img.md-img[data-remote]")) {
+      // An image of another site the user asked for, which its site did not give.
+      const note = document.createElement("span");
+      note.className = "md-img-missing";
+      let host = "";
+      try {
+        host = new URL(e.target.src).host;
+      } catch {
+        // No address to name.
+      }
+      note.textContent = t("chat.image.remote.failed", { host });
+      e.target.replaceWith(note);
     }
   },
   true
 );
+
+/* An image of another site in an agent's message is a button (markdown.js,
+   mdRemoteImage): nothing is fetched from that site before this press. */
+document.addEventListener("click", (e) => {
+  const button = e.target instanceof Element ? e.target.closest("button.md-img-remote") : null;
+  if (!button) return;
+  e.preventDefault();
+  window.showRemoteMarkdownImage?.(button);
+});
 
 /** The summary a compacted session starts from: a folded card at the top
  *  of the thread, the text rendered as markdown. */
@@ -22164,6 +22217,8 @@ function connectWebSocket(agentId, sessionId) {
       inSessionThread(msg.sessionId, () => appendMemoryLine(msg.memory, msg.timestamp));
     } else if (msg.type === "context_compacted") {
       inSessionThread(msg.sessionId, () => appendContextLine(msg.compact, msg.timestamp));
+    } else if (msg.type === "goal") {
+      receiveGoalMessage(msg, own);
     } else if (msg.type === "command_executed") {
       // Commande qui n'est jamais passée par « command_proposal » (liste
       // blanche ou auto-approbation) : sans ce message, rien ne l'aurait
@@ -22428,6 +22483,8 @@ function connectActivitySocket() {
     void announceComputer(ws);
     // The files the page shows, watched again, and the locks of now (web/work-file.js).
     if (typeof workFileOnSocketOpen === "function") workFileOnSocketOpen();
+    // The folder it shows, followed again (web/folder-watch.js).
+    if (typeof folderWatchOnSocketOpen === "function") folderWatchOnSocketOpen();
   });
   ws.addEventListener("message", (event) => {
     const msg = JSON.parse(event.data);
@@ -22547,6 +22604,11 @@ function connectActivitySocket() {
     if (msg.type === "agent_tool") {
       handleProfileToolPush(msg);
       systemPageOnTool(msg);
+      return;
+    }
+    // The folder shown changed on the disk (web/folder-watch.js).
+    if (msg.type === "folder_changed") {
+      if (typeof folderWatchOnMessage === "function") folderWatchOnMessage(msg);
       return;
     }
     // A work file locked, freed, or a file shown changed on the disk (web/work-file.js).
@@ -23862,7 +23924,10 @@ el("chat-form").addEventListener("submit", (e) => {
   const input = el("chat-input");
   const text = input.value.trim();
   // A command of the page typed whole ("/new"): it runs, nothing leaves.
-  if (text && typeof slashCommandSubmit === "function" && slashCommandSubmit(text)) return;
+  // The goal's button lit (web/goal.js): the words are the goal, whatever they begin with.
+  const asGoal = goalArmed();
+  if (asGoal && !goalTextFits(text)) return;
+  if (!asGoal && text && typeof slashCommandSubmit === "function" && slashCommandSubmit(text)) return;
   if (state.pendingAttachments.some((item) => item.status === "uploading")) {
     showToast(t("chat.files.wait"), "ko");
     return;
@@ -23890,7 +23955,8 @@ el("chat-form").addEventListener("submit", (e) => {
   const wrap = appendMessage("user", text, undefined, state.currentSessionId);
   if (ready.length) awaitMessageFiles(state.currentSessionId, wrap);
   // The work file of the session goes with it on the server's side (server/work-file.ts).
-  sendWs({ type: "message", text, attachments: ready.map((item) => item.uploaded) });
+  sendWs({ type: "message", text, attachments: ready.map((item) => item.uploaded), ...(asGoal ? { goal: asGoal } : {}) });
+  if (asGoal) disarmGoal({ sent: true });
   // Sent during a turn: it waits behind it.
   if (state.turnInFlight && state.work) state.work.queued += 1;
   setThinking(true);
@@ -27628,8 +27694,11 @@ const HEADER_TOOLS_PINNED_KEY = "allkin.headerToolsPinned";
 const HEADER_TOOLS_FOLDED_KEY = "allkin.headerToolsFolded";
 /** Their order, set by dragging them in the bar (the owner, 2026-11-19). */
 const HEADER_TOOLS_ORDER_KEY = "allkin.headerToolsOrder";
-const HEADER_TOOLS_ALL = ["search", "missions", "share", "split", "network"];
-const HEADER_TOOLS_DEFAULT = ["search", "missions", "share", "network"];
+const HEADER_TOOLS_ALL = ["sound", "search", "missions", "share", "split", "network"];
+const HEADER_TOOLS_DEFAULT = ["sound", "search", "missions", "share", "network"];
+/** There only while they have something to show — the sound heard —, and at
+ *  work then: the fold never takes them, so there is nothing to keep. */
+const HEADER_TOOLS_PASSING = new Set(["sound"]);
 /** Always visible until the user says otherwise: the search. */
 const HEADER_TOOLS_PINNED_DEFAULT = ["search"];
 function headerToolsChosen() {
@@ -27742,7 +27811,7 @@ function applyHeaderTools() {
     const shown = chosen.has(tool) && btn.dataset.unavailable !== "1";
     btn.classList.toggle("hidden", !shown);
     btn.classList.toggle("is-kept", pinned.has(tool));
-    if (shown && !pinned.has(tool)) foldable += 1;
+    if (shown && !pinned.has(tool) && !HEADER_TOOLS_PASSING.has(tool)) foldable += 1;
   }
   // The chevron: there while a tool can fold, and says what a press does.
   const fold = el("header-tools-fold");
@@ -27759,10 +27828,11 @@ function applyHeaderTools() {
     const kept = shown && pinned.has(tool);
     row.querySelector('input[type="checkbox"]').checked = shown;
     const pin = row.querySelector(".header-tool-pin");
-    pin.classList.toggle("is-gone", !shown);
-    pin.disabled = !shown;
+    const passing = HEADER_TOOLS_PASSING.has(tool);
+    pin.classList.toggle("is-gone", !shown || passing);
+    pin.disabled = !shown || passing;
     pin.setAttribute("aria-pressed", String(kept));
-    row.querySelector(".option-note").textContent = t(`settings.appearance.headerTools.state.${!shown ? "hidden" : kept ? "kept" : "folds"}`);
+    row.querySelector(".option-note").textContent = t(`settings.appearance.headerTools.state.${!shown ? "hidden" : passing ? "passing" : kept ? "kept" : "folds"}`);
   }
 }
 el("header-tools-fold").addEventListener("click", (e) => {
@@ -27781,6 +27851,7 @@ const HEADER_TOOL_PIN_SVG = '<svg class="icon" viewBox="0 0 24 24" fill="none" a
 function renderHeaderToolsSettings() {
   const list = el("header-tools-list");
   const names = {
+    sound: () => t("sound.title"),
     search: () => t("settings.appearance.headerTools.search", { keys: SEARCH_KEYS }),
     missions: () => t("nav.missions"),
     share: () => t("bubble.folders.title"),
@@ -29216,6 +29287,8 @@ function renderEmergencyStop(next) {
   }
   el("sm-emergency-label").textContent = t(paused ? "emergency.resume" : "emergency.stop");
   el("sb-rail-stop-label").textContent = t(paused ? "emergency.resume.short" : "emergency.stop.short");
+  // A goal under way waits for it too (web/goal.js).
+  if (state.goal) renderGoalStrip();
 }
 
 async function loadEmergencyStop() {
@@ -31154,6 +31227,17 @@ window.Allkin = Object.freeze({
      *  file_unlocked and file_changed, `undo` / `takeBack(scope, path)`. */
     get fileLocks() {
       return typeof fileLocksApi === "object" ? fileLocksApi : null;
+    },
+    /** Follows a folder on the disk (web/folder-watch.js): `onChange` gets
+     *  { listing } when something changes in it, { gone: true } when it is
+     *  not there any more. Returns the way to stop; one folder per page. */
+    watchFolder: (scope, path, onChange) => (typeof watchFolder === "function" ? watchFolder(scope, path, onChange) : () => {}),
+    /** Listening to a sound file (web/audio-player.js): `isSound(name)`,
+     *  `play({ agentId, path, name, root? })`, `mount(host, { track, onTrack })`
+     *  draws its player and returns { destroy }, `isCurrent(track)`,
+     *  `equalizer()` the mark of the sound heard, `on(fn)`. */
+    get sound() {
+      return typeof soundApi === "object" ? soundApi : null;
     },
     /** Opens the Services page (the connected services and their catalogue). */
     openServicesView,

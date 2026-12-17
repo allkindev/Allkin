@@ -95,6 +95,8 @@ function newActionDraft(job = null, prefill = null) {
     instruction: job?.agent?.instruction ?? "",
     missionId,
     autoApprove: (job?.mission ?? job?.agent)?.autoApprove === true,
+    // One answer, or the work carried to its end (server/goals.ts).
+    untilDone: (job?.mission ?? job?.agent)?.untilDone === true,
     command: kind === "command" ? job.command ?? "" : "",
     // The hole whose panel is open: when, verb, agent, mission, or none.
     open: job ? null : trigger === "event" && kind === "agent" && !agentId ? "agent" : trigger ? null : "when",
@@ -675,8 +677,9 @@ function actionFineHtml(d) {
   }
   if (d.kind !== "command") {
     const approval = `<span class="act-seg-text" title="${actEsc(t("cron.form.autoApprove.hint"))}">${actionFineLine("actions.page.fine.approval", { mode: actionToken("autoApprove", t(d.autoApprove ? "actions.page.with" : "actions.page.without"), { warn: d.autoApprove }) })}</span>`;
-    if (lines.length) lines[lines.length - 1] += `<i class="act-dot">·</i>${approval}`;
-    else lines.push(approval);
+    const work = `<span class="act-seg-text">${actionFineLine("actions.page.fine.work", { mode: actionToken("untilDone", t(d.untilDone ? "actions.page.work.untilDone" : "actions.page.work.once")) })}</span>`;
+    // How the agent works is a line of its own once the event's filters and limits are there.
+    lines.push(`${work}<i class="act-dot">·</i>${approval}`);
   }
   if (!lines.length) return "";
   const fineError = ["level", "eventAgent", "actor", "target", "cooldown", "maxPerHour"].map((key) => d.errors[key]).find(Boolean);
@@ -999,6 +1002,12 @@ function openActionToken(button) {
   if (key === "autoApprove") return set("autoApprove", !d.autoApprove)();
   if (key === "target") return set("targetOn", !d.targetOn)();
   let items = [];
+  if (key === "untilDone") {
+    items = [
+      { label: t("actions.page.work.once"), description: t("actions.page.work.once.hint"), active: !d.untilDone, onClick: set("untilDone", false) },
+      { label: t("actions.page.work.untilDone"), description: t("actions.page.work.untilDone.hint"), active: d.untilDone, onClick: set("untilDone", true) },
+    ];
+  }
   if (key === "eventAgent") {
     const agents = [...state.agents].sort((a, b) => byText(a.name, b.name));
     items = [{ label: t("cron.form.eventAgent.any"), active: !d.eventAgent, onClick: set("eventAgent", "") }, "sep", ...agents.map((agent) => ({ label: agent.name, active: d.eventAgent === agent.id, onClick: set("eventAgent", agent.id) }))];
@@ -1226,6 +1235,7 @@ async function submitActionPage() {
     // The mission's agent, text and files are read when it leaves.
     body.missionId = d.missionId;
     body.autoApprove = d.autoApprove;
+    body.untilDone = d.untilDone;
     if (!d.missionId) d.errors.mission = t("cron.form.missionMissing");
   } else if (d.kind === "agent") {
     // An empty mission turns an action that sent one back into a message.
@@ -1233,6 +1243,7 @@ async function submitActionPage() {
     body.agentId = d.agentId;
     body.instruction = d.instruction;
     body.autoApprove = d.autoApprove;
+    body.untilDone = d.untilDone;
     if (!d.agentId) d.errors.agent = t("agents.pick");
     if (!d.instruction.trim()) d.errors.instruction = t("cron.form.messageMissing");
   } else {

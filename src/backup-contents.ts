@@ -13,6 +13,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ALLKIN_DIR } from "./config.js";
 import { SCREENSHOTS_DIR_NAME } from "./computers-protocol.js";
+import { GOALS_FILE } from "./goals-store.js";
 
 /** The three weights of an archive: the essentials, the files, the attachments. */
 export type ContentPart = "core" | "data" | "uploads";
@@ -58,6 +59,9 @@ export function contentPart(rel: string): ContentPart | null {
     // The agent's own Chrome: the sessions it holds on the sites (2026-11-04:
     // "out of a backup in clear").
     if (third === "browser") return null;
+    // A goal under way is this machine's: given back by a restore, it would
+    // start the agent by itself.
+    if (third === GOALS_FILE) return null;
     if (third === "data") {
       // The screenshots of the user's computers: kept a few days on the
       // machine, never in an archive (2026-10-28).

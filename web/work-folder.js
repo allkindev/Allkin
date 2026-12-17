@@ -56,6 +56,7 @@ function renderWorkFolderPill() {
   if (!anchor) return;
   const shown = wfAvailable();
   anchor.classList.toggle("hidden", !shown);
+  if (typeof renderGoalStrip === "function") renderGoalStrip();
   if (typeof renderWorkFileStrip === "function") renderWorkFileStrip();
   if (!shown) return;
   const folder = state.workFolder;

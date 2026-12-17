@@ -77,6 +77,9 @@ export interface EventTrigger {
   missionId?: string;
   /** The owner's say only: the agent's automatic approval applies to the run. */
   autoApprove: boolean;
+  /** The run goes on until what it asks is done (server/goals.ts), instead of
+   *  one answer. */
+  untilDone?: boolean;
   event: EventFilter;
   /** Seconds between two starts, at least. */
   cooldown: number;
@@ -265,7 +268,7 @@ function parseMission(raw: unknown): { missionId: string; agentId: string } {
 /** What the page may set; `previous` fills what a change leaves out. A
  *  mission (`missionId`) takes the place of the agent and its message; an
  *  empty `missionId` turns the action back into a message. */
-function parseInput(raw: unknown, id: string, previous?: EventTrigger): Pick<EventTrigger, "label" | "agentId" | "instruction" | "missionId" | "autoApprove" | "event" | "cooldown" | "maxPerHour"> {
+function parseInput(raw: unknown, id: string, previous?: EventTrigger): Pick<EventTrigger, "label" | "agentId" | "instruction" | "missionId" | "autoApprove" | "untilDone" | "event" | "cooldown" | "maxPerHour"> {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const pick = <K extends keyof EventTrigger>(key: K): unknown => (r[key] !== undefined ? r[key] : previous?.[key]);
   const missionRaw = pick("missionId");
@@ -280,6 +283,7 @@ function parseInput(raw: unknown, id: string, previous?: EventTrigger): Pick<Eve
       ? { agentId: mission.agentId, instruction: "", missionId: mission.missionId }
       : { agentId: parseAgent(pick("agentId"), "agentId"), instruction: parseInstruction(pick("instruction")), missionId: undefined }),
     autoApprove: pick("autoApprove") === true,
+    untilDone: pick("untilDone") === true,
     event,
     cooldown: parseCooldown(pick("cooldown")),
     maxPerHour: parseMaxPerHour(pick("maxPerHour")),
@@ -435,5 +439,5 @@ export function describeEventTrigger(trigger: EventTrigger): string {
   ].filter(Boolean);
   const on = isWebhookTrigger(trigger) ? "its own address being called (a webhook)" : filters.length ? `${trigger.event.type} (${filters.join(", ")})` : trigger.event.type;
   const does = trigger.missionId ? `sends the mission ${trigger.missionId}` : `${trigger.agentId}: ${trigger.instruction.replace(/\s+/g, " ")}`;
-  return `[${trigger.id}] ${trigger.label} — on ${isWebhookTrigger(trigger) ? on : `the event “${on}”`} → ${does} (for ${trigger.requestedBy})`;
+  return `[${trigger.id}] ${trigger.label} — on ${isWebhookTrigger(trigger) ? on : `the event “${on}”`} → ${does}${trigger.untilDone ? " — until it is done" : ""} (for ${trigger.requestedBy})`;
 }

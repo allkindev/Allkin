@@ -2967,6 +2967,9 @@
              Settings > Appearance stay, the others leave until it is pressed
              again; hidden while no tool can fold (applyHeaderTools). -->
         <button type="button" class="header-windows header-tools-fold hidden" id="header-tools-fold" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M180.24,132.24l-80,80a6,6,0,0,1-8.48-8.48L167.51,128,91.76,52.24a6,6,0,0,1,8.48-8.48l80,80A6,6,0,0,1,180.24,132.24Z"/></g></svg></button>
+        <!-- Listening to a sound (2026-12-17, web/audio-player.js): there
+             while one is loaded, its window holds the controls. -->
+        <button type="button" class="header-windows header-tool hidden" id="header-sound-btn" data-header-tool="sound" data-unavailable="1" data-i18n-title="sound.title" data-i18n-aria-label="sound.title" aria-haspopup="dialog" aria-expanded="false"><svg class="sound-eq" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4.5" y="9" width="3.5" height="11" rx="1"/><rect x="10.25" y="4" width="3.5" height="16" rx="1"/><rect x="16" y="12" width="3.5" height="8" rx="1"/></svg></button>
         <button type="button" class="header-windows header-tool hidden" id="header-search-btn" data-header-tool="search" data-i18n-aria-label="sidebar.search"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M192,112a80,80,0,1,1-80-80A80,80,0,0,1,192,112Z" opacity="0.2"/><path d="M229.66,218.34,179.6,168.28a88.21,88.21,0,1,0-11.32,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></g></svg></button>
         <!-- Missions: its bubble (web/bubbles.js); Ctrl+J opens the window of
              the sheets (see "Missions" in app.js). -->
@@ -3164,6 +3167,11 @@
             </div>
           </div>
 
+          <!-- The goal (2026-12-16, web/goal.js): lit, what is sent is the goal
+               of the conversation; while one is under way, it unfolds its strip. -->
+          <button type="button" id="goal-btn" class="pill-icon-btn hidden" aria-pressed="false" data-i18n-title="chat.goal.give" data-i18n-aria-label="chat.goal.give">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z"/></g></svg>
+          </button>
           <!-- The attachment at the left of Send (2026-10-16): seen, and second to it. -->
           <button type="button" id="attach-btn" class="pill-icon-btn" data-i18n-title="chat.attach" data-i18n-aria-label="chat.attach">
             <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208.25,123.76a6,6,0,0,1,0,8.49l-82.06,82a54,54,0,0,1-76.36-76.39L149.1,37.14a38,38,0,1,1,53.77,53.72L103.59,191.54a22,22,0,1,1-31.15-31.09l83.28-84.67a6,6,0,0,1,8.56,8.42L81,168.91a10,10,0,1,0,14.11,14.18L194.35,82.4a26,26,0,1,0-36.74-36.8L58.33,146.28a42,42,0,1,0,59.37,59.44l82.06-82A6,6,0,0,1,208.25,123.76Z"/></g></svg>
@@ -4811,7 +4819,7 @@
 <template id="service-picker-template">
   <div class="modal-backdrop">
     <div class="modal modal-wide service-picker-modal" role="dialog" aria-modal="true" aria-labelledby="service-picker-title">
-      <div class="modal-head"><h2 class="modal-title" id="service-picker-title" data-i18n="services.add"></h2><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
+      <div class="modal-head"><h2 class="modal-title" id="service-picker-title" data-i18n="services.add"></h2><button type="button" class="secondary service-picker-refresh" data-i18n-title="browse.refresh" data-i18n-aria-label="browse.refresh"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z"/></g></svg></button><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
       <div class="modal-body">
       <!-- A div, not a label: the modal's label rules would stack it as a column. -->
       <div class="hub-search service-picker-search">
@@ -4903,7 +4911,9 @@
 <script src="/skills.js"></script>
 <script src="/forum.js"></script>
 <script src="/work-folder.js"></script>
+<script src="/goal.js"></script>
 <script src="/work-file.js"></script>
+<script src="/folder-watch.js"></script>
 <script src="/slash-commands.js"></script>
 <script src="/chat-images.js"></script>
 <script src="/shortcuts.js"></script>
@@ -4913,6 +4923,7 @@
 <script src="/ssh.js"></script>
 <script src="/system.js"></script>
 <script src="/bubbles.js"></script>
+<script src="/audio-player.js"></script>
 <script src="/machine.js"></script>
 <script src="/system-launcher.js"></script>
 <script src="/icon-picker.js"></script>

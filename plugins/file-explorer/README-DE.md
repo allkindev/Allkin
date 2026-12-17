@@ -40,6 +40,9 @@ Die Ordner-Schaltfläche in der Zeile eines Agenten öffnet seinen Bereich `data
 - **Papierkorb**: „Papierkorb leeren“ im Kontextmenü, wenn du darin bist;
 - alle Bestätigungen und Eingaben laufen über die Fenster von Allkin, und jede Aktion antwortet
   mit einer Blase;
+- **der angezeigte Ordner folgt dem Datenträger**: Was ein Agent, ein Befehl oder ein anderes Gerät
+  hinzufügt, löscht oder ändert, erscheint von selbst, Ihre Position, Ihr Filter und Ihre Auswahl
+  bleiben erhalten;
 - zip/tar-**Archive** und Herunterladen eines Ordners als zip;
 - **Ausführen von `.sh`-Skripten**, mit im Fenster eingegebenen Argumenten — die für ein Skript bereits verwendeten stehen dort, ein Klick übernimmt eines —, mit der Ausgabe live, wie in einem Terminal dargestellt (Farben, Fettschrift, neu gezeichnete Fortschrittszeile);
 - **Papierkorb**: Gelöschtes wandert nach `Trash/`, das sich separat leeren lässt.

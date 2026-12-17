@@ -204,3 +204,29 @@ export function createConfineFilesHook(roots: string | readonly string[], engine
     };
   };
 }
+
+/**
+ * A path of the engine's working directory is read as one of the agent's
+ * folder (confinePath). When nothing is there, the engine would only say that
+ * the file does not exist — of a path the agent may have been given whole, by
+ * another tool. This says what happened, without a word on what is or is not
+ * outside. Not a guard: a hook of its own, so that a file simply missing is
+ * not written down as a refusal.
+ */
+export function createMissingFileHook(roots: readonly string[], engineCwd: string = process.cwd(), options: Pick<ConfineOptions, "workFolder"> = {}): HookCallback {
+  return async (input) => {
+    if (input.hook_event_name !== "PreToolUse" || (input.tool_name !== "Read" && input.tool_name !== "Edit")) return {};
+    const given = (input.tool_input as { file_path?: unknown } | undefined)?.file_path;
+    if (typeof given !== "string" || !isAbsolute(given)) return {};
+    const work = options.workFolder?.() ?? null;
+    const allowed = work ? [work.path, ...roots] : roots;
+    // Already written inside one of its folders, or refused by the wall: nothing to explain.
+    if (allowed.some((root) => confinePath(root, given))) return {};
+    const brought = confineToRoots(allowed, given, engineCwd);
+    if (!brought || existsSync(brought)) return {};
+    return deny(
+      `There is no file ${brought} in your folder, where a path is looked for. If you meant ${given} as an absolute path, ` +
+        "it is outside your folders and your file tools do not reach it: do not look for another way in, tell the user what you needed.",
+    );
+  };
+}

@@ -4,7 +4,7 @@
  * `sudo -n -k`, one operation per run, by its argument list — never a shell.
  *
  * Standalone on purpose, like allkin-admin-helper.ts: node's own modules and
- * the two pure modules of rules (firewall-rules.ts, sshd-settings.ts) only —
+ * three pure modules (firewall-rules.ts, sshd-settings.ts, packages-busy.ts) only —
  * nothing of Allkin's settings, log or journal is read. What crosses over is
  * a plan, checked again here, never a text to load: the helper writes the
  * rules and the SSH settings itself, from that plan.
@@ -40,6 +40,7 @@ import { connect, createServer } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { checkPlan, FIREWALL_FILE, FIREWALL_TABLE, FIREWALL_UNIT, renderFirewall, type FirewallPlan } from "./firewall-rules.js";
+import { failureLine, packagesLocked } from "./packages-busy.js";
 import {
   checkSshSettings,
   listenHosts,
@@ -265,10 +266,11 @@ function firewallPersist(target: FirewallPlan | null): unknown {
   return { persisted: "boot" };
 }
 
-/** nftables from the distribution's packages: the first manager found. */
+/** nftables from the distribution's packages: the first manager found.
+ *  EPKGBUSY: another program is installing software on the machine. */
 function firewallInstall(): unknown {
   if (findBinary("nft")) return { installed: true, manager: "" };
-  const env = { ...process.env, DEBIAN_FRONTEND: "noninteractive" };
+  const env = { ...process.env, DEBIAN_FRONTEND: "noninteractive", LC_ALL: "C" };
   const managers: Array<[string, string[][]]> = [
     ["apt-get", [["install", "-y", "nftables"], ["update"], ["install", "-y", "nftables"]]],
     ["dnf", [["install", "-y", "nftables"]]],
@@ -288,7 +290,8 @@ function firewallInstall(): unknown {
       if (name === "apt-get" && args[0] === "install" && last.status === 0) break;
     }
     if (findBinary("nft")) return { installed: true, manager: name };
-    throw new HelperError("EFAILED", lastLine(`${last?.stderr ?? ""}\n${last?.stdout ?? ""}`) || `${name} failed`);
+    if (last && packagesLocked(last.stderr)) throw new HelperError("EPKGBUSY", failureLine(last.stderr, ""));
+    throw new HelperError("EFAILED", failureLine(last?.stderr ?? "", last?.stdout ?? "") || `${name} failed`);
   }
   throw new HelperError("ENOMANAGER", "no package manager known");
 }

@@ -17,6 +17,14 @@
  * it ends and signed by the action: action.ran, action.failed, or
  * action.skipped for a run that could not start.
  *
+ * "Until it is done" (2026-12-16), a setting of the action: its message — or
+ * its mission's — is a goal the server carries (server/goals.ts), and the run
+ * ends with that goal instead of the first answer. Met, it ran; anything else
+ * is a failure that says why, and the conversation waits for the user with
+ * its goal paused. Such a run can last hours: the action does not start again
+ * meanwhile, at its time either, it does not take the place of the short ones,
+ * and a restart of the server takes it up (resumeActionRuns).
+ *
  * On an event, three guards no setting lifts:
  *   · no loop — a line caused by an action's run never starts an action on an
  *     event: the lines an action signs (its runs, what it refused), and those
@@ -35,7 +43,8 @@
  *     journal never holds a secret (journal.ts masks them).
  */
 import { EventEmitter } from "node:events";
-import { createSession, getAgent } from "../agents-store.js";
+import { randomUUID } from "node:crypto";
+import { createSession, getAgent, listAgents, listSessions } from "../agents-store.js";
 import { listCronJobs, parseAgentCommand, parseMissionCommand } from "../crontab-store.js";
 import {
   getEventTrigger,
@@ -46,22 +55,25 @@ import {
   type EventFilter,
   type EventTrigger,
 } from "../event-triggers-store.js";
+import { inRun, readGoals, type Goal, type GoalRun } from "../goals-store.js";
 import { canTriggerAction, WEBHOOK_EVENT } from "../journal-events.js";
 import { errorDetails, logEvent, onJournalEntry, type JournalActor, type JournalEntry, type JournalTarget } from "../journal.js";
 import { t } from "../i18n.js";
 import { readMission } from "../missions-store.js";
 import { afterMissionSent, prepareMission, stageMissionLegs, type MissionLeg } from "./missions.js";
-import { AgentDisabledError, AgentsPausedError, TaskTimeoutError, type AgentSupervisor } from "./supervisor.js";
+import { AgentDisabledError, AgentsPausedError, TaskTimeoutError, type AgentSupervisor, type TaskResult } from "./supervisor.js";
 
 /** How long the lines of a burst are gathered before the first run. */
 const GATHER_MS = 10_000;
 /** How long an agent stays "at work for an action" after its run. */
 const GRACE_MS = 90_000;
-/** Runs on an event at once, on the whole machine. */
+/** Runs on an event at once, on the whole machine — as many again that go on
+ *  until they are done: hours of work never hold back the others. */
 const MAX_PARALLEL = 2;
 /** The lines given to the agent; the others are counted. */
 const MAX_SAMPLES = 5;
-/** Past it a run is interrupted: a run that hangs would hold its action for good. */
+/** Past it a run is interrupted: a run that hangs would hold its action for
+ *  good. For one that goes on until it is done, the time of each of its turns. */
 const ACTION_TIMEOUT_MS = 2 * 60 * 60_000;
 const HOUR_MS = 3_600_000;
 /** How far a delegation is followed back to the action that asked it. */
@@ -95,6 +107,8 @@ export interface ActionRun {
   /** The mission it sends, in place of a message. */
   missionId?: string;
   autoApprove: boolean;
+  /** It ends when what it asks is done, not with its first answer. */
+  untilDone?: boolean;
   trigger: "schedule" | "event";
 }
 
@@ -164,20 +178,14 @@ export async function runAction(
     logEvent("action.skipped", { actor, target, data: { ...base, reason: "paused" } });
     return { ok: false, error: new AgentsPausedError().message };
   }
-  const started = Date.now();
-  const seconds = () => Math.round((Date.now() - started) / 1000);
-  let sessionId = options.sessionId;
-  /** The run's conversations: one, or one per agent of a mission. */
-  const sessions = new Set<string>();
-  /* A turn the provider refused ends like any other (turn_done): its failure
-     is the line the agent writes first, agent.turn.failed, in the run's
-     conversation. */
-  let failure: JournalEntry | null = null;
-  const stopWatching = onJournalEntry((entry) => {
-    if (entry.type === "agent.turn.failed" && entry.target?.kind === "session" && sessions.has(entry.target.id)) failure ??= entry;
-  });
-  for (const id of agentIds) beginWork(id);
-  changed();
+  const name = runName(action);
+  if (longRuns.has(name)) {
+    // Its last run is not over: a second one would do the same work beside it.
+    logEvent("action.skipped", { actor, target, data: { ...base, reason: "running" } });
+    return { ok: false, error: t("server.supervisor.actionRunning") };
+  }
+  const run: RunUnderWay = { action, actor, target, base, name, started: Date.now(), agentIds, sessions: new Set(), sessionId: options.sessionId };
+  openRun(run);
   try {
     const sent = mission ? prepareMission(mission) : null;
     const message = sent ? sent.text : action.instruction;
@@ -189,10 +197,11 @@ export async function runAction(
       legs = stageMissionLegs(mission, sent, (agentId) => createSession(agentId));
       for (const leg of legs) targets.push({ agentId: leg.agent.id, sessionId: leg.sessionId, attachments: leg.attachments });
     } else {
-      targets.push({ agentId: action.agentId, sessionId: sessionId ?? createSession(action.agentId), attachments: [] });
+      targets.push({ agentId: action.agentId, sessionId: run.sessionId ?? createSession(action.agentId), attachments: [] });
     }
-    sessionId = targets[0]!.sessionId;
-    for (const one of targets) sessions.add(one.sessionId);
+    run.sessionId = targets[0]!.sessionId;
+    for (const one of targets) run.sessions.add(one.sessionId);
+    const goal = action.untilDone ? { goal: message, run: goalRunOf(run, options.batch) } : undefined;
     const runs = targets.map((one) =>
       supervisor.runTask(one.agentId, text, {
         keepSession: true,
@@ -201,41 +210,176 @@ export async function runAction(
         actor,
         timeoutMs: ACTION_TIMEOUT_MS,
         attachments: one.attachments,
+        ...(goal ? { untilDone: goal } : {}),
       })
     );
     // The message is in the conversations (runTask sends it at once): the
     // mission has left, whatever the agents do next.
     if (mission && sent && legs) afterMissionSent(mission, sent, legs, { ...(action.id ? { actionId: action.id } : {}), actor });
-    // Every agent ends its turn before the run ends; the first error is the run's.
-    const settled = await Promise.allSettled(runs);
-    const rejected = settled.find((one): one is PromiseRejectedResult => one.status === "rejected");
-    if (rejected) throw rejected.reason;
-    const failed = failure as JournalEntry | null;
-    if (failed) {
-      const said = failed.data?.error;
-      logEvent("action.failed", {
-        actor,
-        target,
-        data: { ...base, reason: "error", ...(typeof said === "string" ? { message: said } : {}), session: sessionId, duration: seconds() },
-      });
-      return { ok: false, sessionId, ...(typeof said === "string" ? { error: said } : {}) };
-    }
-    logEvent("action.ran", { actor, target, data: { ...base, session: sessionId, ...(sessions.size > 1 ? { agents: sessions.size } : {}), duration: seconds() } });
-    return { ok: true, sessionId };
+    return await endOfRun(run, runs);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (error instanceof AgentsPausedError) {
-      logEvent("action.skipped", { actor, target, data: { ...base, reason: "paused" } });
-    } else if (error instanceof TaskTimeoutError) {
-      logEvent("action.failed", { actor, target, data: { ...base, reason: "timeout", minutes: error.minutes, ...(sessionId ? { session: sessionId } : {}) } });
-    } else {
-      logEvent("action.failed", { actor, target, data: { ...base, reason: "error", ...errorDetails(error), ...(sessionId ? { session: sessionId } : {}), duration: seconds() } });
-    }
-    return { ok: false, ...(sessionId ? { sessionId } : {}), error: message };
+    return runFailed(run, error);
   } finally {
-    stopWatching();
-    for (const id of agentIds) endWork(id);
-    changed();
+    closeRun(run);
+  }
+}
+
+/** A run from its start to its line in the journal. */
+interface RunUnderWay {
+  action: ActionRun;
+  actor: JournalActor;
+  target: JournalTarget;
+  /** What every line of the run says. */
+  base: Record<string, unknown>;
+  name: string;
+  started: number;
+  agentIds: string[];
+  /** Its conversations: one, or one per agent of a mission. */
+  sessions: Set<string>;
+  sessionId?: string;
+  /* A turn the provider refused ends like any other (turn_done): its failure
+     is the line the agent writes first, agent.turn.failed, in the run's
+     conversation. */
+  failure?: JournalEntry;
+  stopWatching?: () => void;
+}
+
+/** The actions whose run goes on until it is done, now. */
+const longRuns = new Set<string>();
+
+const runName = (action: ActionRun): string => action.id ?? (action.missionId ? `mission ${action.missionId}` : `${action.agentId} ${action.instruction}`);
+
+const secondsOf = (run: RunUnderWay): number => Math.round((Date.now() - run.started) / 1000);
+
+function openRun(run: RunUnderWay): void {
+  if (run.action.untilDone) longRuns.add(run.name);
+  run.stopWatching = onJournalEntry((entry) => {
+    if (entry.type === "agent.turn.failed" && entry.target?.kind === "session" && run.sessions.has(entry.target.id)) run.failure ??= entry;
+  });
+  for (const id of run.agentIds) beginWork(id);
+  changed();
+}
+
+function closeRun(run: RunUnderWay): void {
+  if (run.action.untilDone) longRuns.delete(run.name);
+  run.stopWatching?.();
+  for (const id of run.agentIds) endWork(id);
+  changed();
+}
+
+/** What a restart of the server needs to take the run up: kept with its goal. */
+function goalRunOf(run: RunUnderWay, batch?: EventBatch): GoalRun {
+  const { id, label, agentId, missionId, autoApprove, trigger } = run.action;
+  return {
+    kind: "action",
+    key: randomUUID(),
+    action: {
+      id,
+      label,
+      agentId,
+      ...(missionId ? { missionId } : {}),
+      autoApprove,
+      trigger,
+      ...(batch ? { event: batch.type, events: batch.count } : {}),
+      startedAt: new Date(run.started).toISOString(),
+    },
+  };
+}
+
+/** Every agent ends before the run ends; the first that did not do it is the run's. */
+async function endOfRun(run: RunUnderWay, runs: Promise<TaskResult>[]): Promise<RunOutcome> {
+  const { action, actor, target, base, sessions, sessionId } = run;
+  const settled = await Promise.allSettled(runs);
+  const rejected = settled.find((one): one is PromiseRejectedResult => one.status === "rejected");
+  if (rejected) return runFailed(run, rejected.reason);
+  const results = settled.map((one) => (one as PromiseFulfilledResult<TaskResult>).value);
+  const goals = results.filter((one) => one.goal !== undefined);
+  const relaunches = goals.reduce((sum, one) => sum + (one.goal?.relaunches ?? 0), 0);
+  const unmet = goals.find((one) => one.goal?.state !== "met");
+  if (unmet) {
+    const reason = unmet.goal?.reason ?? "user";
+    logEvent("action.failed", { actor, target, data: { ...base, reason: "goal", goal: reason, relaunches, session: unmet.sessionId, duration: secondsOf(run) } });
+    const agent = getAgent(action.agentId)?.name ?? action.agentId;
+    const why = unmet.goal?.remark || (reason === "user" ? t("http.notifications.goal.paused", { agent }) : t(`http.notifications.goal.${reason}`));
+    return { ok: false, sessionId: unmet.sessionId, error: why };
+  }
+  // A turn that failed and was tried again is not a failure of the run: its goal is met.
+  if (run.failure && goals.length === 0) {
+    const said = run.failure.data?.error;
+    logEvent("action.failed", {
+      actor,
+      target,
+      data: { ...base, reason: "error", ...(typeof said === "string" ? { message: said } : {}), session: sessionId, duration: secondsOf(run) },
+    });
+    return { ok: false, sessionId, ...(typeof said === "string" ? { error: said } : {}) };
+  }
+  logEvent("action.ran", {
+    actor,
+    target,
+    data: { ...base, session: sessionId, ...(sessions.size > 1 ? { agents: sessions.size } : {}), ...(relaunches > 0 ? { relaunches } : {}), duration: secondsOf(run) },
+  });
+  return { ok: true, sessionId };
+}
+
+function runFailed(run: RunUnderWay, error: unknown): RunOutcome {
+  const { actor, target, base, sessionId } = run;
+  const session = sessionId ? { session: sessionId } : {};
+  if (error instanceof AgentsPausedError) {
+    logEvent("action.skipped", { actor, target, data: { ...base, reason: "paused" } });
+  } else if (error instanceof TaskTimeoutError) {
+    logEvent("action.failed", { actor, target, data: { ...base, reason: "timeout", minutes: error.minutes, ...session } });
+  } else {
+    logEvent("action.failed", { actor, target, data: { ...base, reason: "error", ...errorDetails(error), ...session, duration: secondsOf(run) } });
+  }
+  return { ok: false, ...(sessionId ? { sessionId } : {}), error: error instanceof Error ? error.message : String(error) };
+}
+
+/**
+ * The runs "until it is done" the last stop of the server cut: each is
+ * followed again as the action it was, before the loop takes its goal up
+ * (GoalRunner.start). An agent of a mission that had ended keeps its end.
+ */
+export function resumeActionRuns(supervisor: AgentSupervisor): void {
+  const byRun = new Map<string, { agentId: string; sessionId: string; goal: Goal }[]>();
+  for (const agent of listAgents()) {
+    let active: Set<string> | null = null;
+    for (const [sessionId, goal] of Object.entries(readGoals(agent.id))) {
+      const key = goal.run?.kind === "action" && goal.run.action ? goal.run.key : undefined;
+      if (!key) continue;
+      active ??= new Set(listSessions(agent.id).filter((session) => session.status === "active").map((session) => session.id));
+      if (active.has(sessionId)) byRun.set(key, [...(byRun.get(key) ?? []), { agentId: agent.id, sessionId, goal }]);
+    }
+  }
+  for (const legs of byRun.values()) {
+    const live = legs.filter((leg) => inRun(leg.goal) && leg.goal.state === "running");
+    const kept = legs[0]!.goal.run!.action!;
+    if (live.length === 0) continue;
+    const action: ActionRun = { ...kept, agentId: getAgent(kept.agentId) ? kept.agentId : live[0]!.agentId, instruction: live[0]!.goal.goal, untilDone: true };
+    const run: RunUnderWay = {
+      action,
+      actor: actionActor(action),
+      target: actionTarget(action),
+      base: { trigger: action.trigger, ...(kept.event ? { event: kept.event, events: kept.events } : {}), ...(kept.missionId ? { mission: kept.missionId } : {}) },
+      name: runName(action),
+      started: Date.parse(kept.startedAt),
+      agentIds: live.map((leg) => leg.agentId),
+      sessions: new Set(legs.map((leg) => leg.sessionId)),
+      sessionId: live[0]!.sessionId,
+    };
+    const trigger = action.trigger === "event" && action.id && getEventTrigger(action.id) ? action.id : null;
+    if (trigger) takePlace(trigger, "untilDone");
+    openRun(run);
+    const runs = legs.map((leg) =>
+      live.includes(leg)
+        ? supervisor.followRun(leg.agentId, leg.sessionId, { actor: run.actor, autoApprove: action.autoApprove, timeoutMs: ACTION_TIMEOUT_MS })
+        : Promise.resolve<TaskResult>({ text: "", sessionId: leg.sessionId, goal: leg.goal })
+    );
+    void endOfRun(run, runs)
+      .catch((error) => runFailed(run, error))
+      .then((outcome) => {
+        closeRun(run);
+        if (trigger) leavePlace(trigger, "untilDone", outcome);
+      });
   }
 }
 
@@ -250,32 +394,33 @@ export function runScheduledAction(
   agentId: string,
   sessionId: string,
   instruction: string,
-  autoApprove: boolean
+  autoApprove: boolean,
+  untilDone = false
 ): Promise<RunOutcome> {
   let job: { id: string; label: string } | undefined;
   try {
     job = listCronJobs().find((one) => {
       const run = parseAgentCommand(one.command);
-      return run?.agentId === agentId && run.instruction === instruction && run.autoApprove === autoApprove;
+      return run?.agentId === agentId && run.instruction === instruction && run.autoApprove === autoApprove && run.untilDone === untilDone;
     });
   } catch {
     // The crontab cannot be read: the run goes on, unnamed.
   }
   return runAction(
     supervisor,
-    { id: job?.id ?? null, label: job?.label ?? null, agentId, instruction, autoApprove, trigger: "schedule" },
+    { id: job?.id ?? null, label: job?.label ?? null, agentId, instruction, autoApprove, untilDone, trigger: "schedule" },
     { sessionId }
   );
 }
 
 /** What `allkin mission` asks (cron, at an action's time): send the mission,
  *  as the action of the crontab it matches. */
-export function runScheduledMission(supervisor: AgentSupervisor, missionId: string, autoApprove: boolean): Promise<RunOutcome> {
+export function runScheduledMission(supervisor: AgentSupervisor, missionId: string, autoApprove: boolean, untilDone = false): Promise<RunOutcome> {
   let job: { id: string; label: string } | undefined;
   try {
     job = listCronJobs().find((one) => {
       const run = parseMissionCommand(one.command);
-      return run?.missionId === missionId && run.autoApprove === autoApprove;
+      return run?.missionId === missionId && run.autoApprove === autoApprove && run.untilDone === untilDone;
     });
   } catch {
     // The crontab cannot be read: the mission leaves all the same, unnamed.
@@ -287,6 +432,7 @@ export function runScheduledMission(supervisor: AgentSupervisor, missionId: stri
     instruction: "",
     missionId,
     autoApprove,
+    untilDone,
     trigger: "schedule",
   });
 }
@@ -401,9 +547,35 @@ interface TriggerState {
 }
 
 const states = new Map<string, TriggerState>();
-/** Runs on an event under way, and the actions waiting for one to end. */
-let parallel = 0;
+/** Runs on an event under way, the short ones and those that go on until they
+ *  are done apart, and the actions waiting for one to end. */
+const parallel = { once: 0, untilDone: 0 };
+type Place = keyof typeof parallel;
 const queued = new Set<string>();
+
+function takePlace(id: string, place: Place): void {
+  stateOf(id).running = true;
+  parallel[place] += 1;
+}
+
+/** A run on an event is over: what came meanwhile for it goes, and the actions
+ *  that waited for a place try again. */
+function leavePlace(id: string, place: Place, outcome: RunOutcome): void {
+  try {
+    noteTriggerEnd(id, outcome.ok, outcome.sessionId);
+  } catch (error) {
+    console.error(`[actions] end of ${id} not noted: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const state = stateOf(id);
+  state.running = false;
+  parallel[place] -= 1;
+  if (state.pending) arm(id, 0);
+  for (const next of [...queued]) {
+    queued.delete(next);
+    arm(next, 0);
+  }
+  changed();
+}
 
 function stateOf(id: string): TriggerState {
   let state = states.get(id);
@@ -481,6 +653,7 @@ function tryStart(id: string): void {
     instruction: trigger.instruction,
     ...(trigger.missionId ? { missionId: trigger.missionId } : {}),
     autoApprove: trigger.autoApprove,
+    ...(trigger.untilDone ? { untilDone: true } : {}),
     trigger: "event",
   };
   const now = Date.now();
@@ -504,39 +677,21 @@ function tryStart(id: string): void {
     arm(id, wait);
     return;
   }
-  if (parallel >= MAX_PARALLEL) {
+  const place: Place = trigger.untilDone ? "untilDone" : "once";
+  if (parallel[place] >= MAX_PARALLEL) {
     queued.add(id);
     return;
   }
   const batch = state.pending;
   state.pending = null;
   state.held = false;
-  state.running = true;
-  parallel += 1;
+  takePlace(id, place);
   try {
     noteTriggerRun(id);
   } catch (error) {
     console.error(`[actions] run of ${id} not noted: ${error instanceof Error ? error.message : String(error)}`);
   }
-  void runAction(supervisor, action, { batch })
-    .then((outcome) => {
-      try {
-        noteTriggerEnd(id, outcome.ok, outcome.sessionId);
-      } catch (error) {
-        console.error(`[actions] end of ${id} not noted: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    })
-    .finally(() => {
-      state.running = false;
-      parallel -= 1;
-      if (state.pending) arm(id, 0);
-      // A place is free: the actions that waited for one try again.
-      for (const next of [...queued]) {
-        queued.delete(next);
-        arm(next, 0);
-      }
-      changed();
-    });
+  void runAction(supervisor, action, { batch }).then((outcome) => leavePlace(id, place, outcome));
 }
 
 /** An action changed or deleted: what it gathered under its old settings goes. */

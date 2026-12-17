@@ -67,6 +67,8 @@ export type FirewallErrorCode =
   | "unknown-token"
   /** No package manager known, to install nftables. */
   | "no-manager"
+  /** Another program is installing software on the machine (its updates). */
+  | "packages-busy"
   /** The machine refused: `detail` says why, in its words. */
   | "failed";
 
@@ -303,6 +305,7 @@ function helperError(error: unknown): FirewallError {
     if (error.code === "ENOSUDO") return new FirewallError("needs-root", error.message);
     if (error.code === "ENOENT") return new FirewallError("no-nft");
     if (error.code === "ENOMANAGER") return new FirewallError("no-manager");
+    if (error.code === "EPKGBUSY") return new FirewallError("packages-busy", error.message);
     return new FirewallError("failed", error.message);
   }
   return new FirewallError("failed", error instanceof Error ? error.message : String(error));

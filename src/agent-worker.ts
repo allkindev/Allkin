@@ -10,7 +10,7 @@ import { getAgent, listAgents, sessionFilePath } from "./agents-store.js";
 import { installedSkillIds } from "./skills-store.js";
 import { AgentSession } from "./runtime/agent-session.js";
 import { reasoningOptions } from "./reasoning.js";
-import { createDelegateMcpServer, DELEGATE_TIMEOUT_MS, DELEGATE_TOOL_NAME, type DelegateFn } from "./delegate-tool.js";
+import { createDelegateMcpServer, DELEGATE_GOAL_WAIT_MS, DELEGATE_TIMEOUT_MS, DELEGATE_TOOL_NAME, type DelegateFn } from "./delegate-tool.js";
 import {
   createAgentAdminMcpServer,
   CREATE_AGENT_TOOL_NAME,
@@ -46,7 +46,9 @@ import type { ComputerRecord, ComputerRequestKind } from "./computers-protocol.j
 import { createMemoryMcpServer, MEMORY_SERVER_NAME, memoryToolNames } from "./memory-tool.js";
 import { createImageGenMcpServer, GENERATE_IMAGE_TOOL_NAME } from "./image-gen-tool.js";
 import { createMediaMcpServer, MEDIA_SERVER_NAME, MEDIA_TOOL_NAMES } from "./media-tools.js";
+import { createPdfFetchedHook, createPdfMcpServer, PDF_SERVER_NAME, READ_PDF_TOOL_NAME, type PdfToolOptions } from "./pdf-tool.js";
 import { createOfficeMcpServer, OFFICE_SERVER_NAME, OFFICE_TOOL_NAMES } from "./office-tool.js";
+import { createGoalMcpServer, GOAL_SERVER_NAME, START_GOAL_TOOL_NAME, type StartGoal } from "./goal-tool.js";
 import { getWorkFolder, workFolderBlocks, workFolderSearchBlocked } from "./work-folder.js";
 import type { WorkFolderRoot } from "./file-tools-hook.js";
 import { resolveCapability } from "./capabilities/index.js";
@@ -102,6 +104,17 @@ const computerLink = (sessionId: string): ComputerLink => ({
 
 
 
+/* Goals set by the agent (goal-tool.ts), answered by the supervisor's
+   goal_reply: the server holds them (server/goals.ts). */
+const pendingGoalStarts = new Map<string, (reply: Awaited<ReturnType<StartGoal>>) => void>();
+
+const goalStarter = (sessionId: string): StartGoal => (goal, proof) =>
+  new Promise((resolve) => {
+    const requestId = computerRequestId();
+    pendingGoalStarts.set(requestId, resolve);
+    send({ type: "goal_start", requestId, sessionId, goal, ...(proof ? { proof } : {}) });
+  });
+
 /** The supervisor answers every call, in time or by a code: no timer here. */
 const browserLink = (sessionId: string): BrowserLink => ({
   call: (kind: BrowserRequestKind, args: Record<string, unknown>) =>
@@ -114,13 +127,13 @@ const browserLink = (sessionId: string): BrowserLink => ({
 
 /** La session d'origine voyage avec la demande : c'est elle qui permettra au
  *  superviseur de remonter jusqu'à la conversation utilisateur à afficher. */
-const delegateFrom = (sessionId: string): DelegateFn => (targetAgentId, message, delegateDepth) => {
+const delegateFrom = (sessionId: string): DelegateFn => (targetAgentId, message, delegateDepth, untilDone) => {
   const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return new Promise<string>((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingDelegates.delete(requestId);
       reject(new Error("Délai dépassé en attendant la réponse de l'agent délégué."));
-    }, DELEGATE_TIMEOUT_MS);
+    }, untilDone ? DELEGATE_GOAL_WAIT_MS : DELEGATE_TIMEOUT_MS);
 
     pendingDelegates.set(requestId, {
       resolve: (text) => {
@@ -133,7 +146,7 @@ const delegateFrom = (sessionId: string): DelegateFn => (targetAgentId, message,
       },
     });
 
-    send({ type: "delegate_request", requestId, sessionId, targetAgentId, message, delegateDepth });
+    send({ type: "delegate_request", requestId, sessionId, targetAgentId, message, delegateDepth, ...(untilDone ? { untilDone: true } : {}) });
   });
 };
 
@@ -148,6 +161,31 @@ const agentLifecycleNotifier: AgentLifecycleNotifier = {
    never the approval. A command proposed in such a session waits for a human,
    or is refused when there is none. */
 const supervisedSessions = new Set<string>();
+
+/* The run of an action is over, and the user writes in its conversation: it is
+   theirs from then on. The session opened for the run, with what it lacks,
+   closes first; what came meanwhile goes to the one that takes its place. */
+const reopening = new Map<string, Extract<ParentToWorkerMessage, { type: "user_message" }>[]>();
+
+function receive(message: Extract<ParentToWorkerMessage, { type: "user_message" }>): void {
+  const { sessionId } = message;
+  const waiting = reopening.get(sessionId);
+  if (waiting) {
+    waiting.push(message);
+    return;
+  }
+  const live = sessions.get(sessionId);
+  const supervised = message.unattended === true || (message.delegateDepth ?? 0) > 0;
+  // At work — a turn, a sub-agent in the background — it is not cut: the message joins it.
+  if (live && !supervised && supervisedSessions.has(sessionId) && live.atRest) {
+    reopening.set(sessionId, [message]);
+    live.close();
+    return;
+  }
+  const session = getOrCreateSession(sessionId, message.delegateDepth ?? 0, message.fresh === true, message.unattended === true, message.observeTools === true);
+  if (message.observeTools) session.setObserveTools(true);
+  session.sendMessage(message.text, message.attachments ?? [], message.logged === true);
+}
 
 function getOrCreateSession(
   sessionId: string,
@@ -250,10 +288,26 @@ function getOrCreateSession(
           return folder ? { path: folder.path, readOnly: folder.mode === "read", blocks: workFolderBlocks, searchBlocked: workFolderSearchBlocked } : null;
         };
 
+  /* The goal of the conversation (goal-tool.ts, 2026-12-16): where a human
+     asks — never in a supervised session, never for a tool's agent. */
+  const setsGoals = !supervised && !agentMeta?.plugin;
+
+  /* PDFs (pdf-tool.ts, 2026-12-16): one tool, for every agent; by their
+     address too for one that already reaches the web, by a search or a browser. */
+  const pdf: PdfToolOptions = {
+    agentId,
+    sessionPath: sessionFilePath(agentId, sessionId),
+    web: rights.canBrowseWeb || rights.canUseBrowser,
+    ...(workFolder ? { workFolder } : {}),
+    onFiles: (files, timestamp) => send({ type: "files_saved", sessionId, timestamp, files }),
+  };
+
   // Chaque outil est monté ou absent, jamais « monté mais refusé » : c'est ce
   // qui rend les droits vérifiables d'un coup d'œil ici.
   const extraMcpServers = {
     "allkin-data": createAgentDataMcpServer(agentId),
+    [PDF_SERVER_NAME]: createPdfMcpServer(pdf),
+    ...(setsGoals ? { [GOAL_SERVER_NAME]: createGoalMcpServer(goalStarter(sessionId)) } : {}),
     // Word and Excel documents, read and changed in place: confined like the
     // file tools (2026-10-30), mounted with their competence only (2026-11-14).
     ...(usesOffice ? { [OFFICE_SERVER_NAME]: createOfficeMcpServer(agentId, workFolder) } : {}),
@@ -301,6 +355,7 @@ function getOrCreateSession(
             ...(browserOnComputers ? { computers: browserOnComputers } : {}),
             refs: browserRefs,
             dataDir: ensureAgentDataDir(agentId),
+            onFiles: (files, timestamp) => send({ type: "files_saved", sessionId, timestamp, files }),
             onExecuted: (record) => send({ type: "command_executed", sessionId, ...record }),
             onImage: (image, timestamp) => {
               send({ type: "image_generated", sessionId, timestamp, image });
@@ -422,6 +477,8 @@ function getOrCreateSession(
     // Reading, writing, editing and searching are the SDK's own tools (see
     // AgentSession.run and file-tools-hook.ts); deleting stays Allkin's, for its bin.
     DELETE_DATA_FILE_TOOL_NAME,
+    READ_PDF_TOOL_NAME,
+    ...(setsGoals ? [START_GOAL_TOOL_NAME] : []),
     ...(usesOffice ? OFFICE_TOOL_NAMES : []),
     ...(rights.canTalkToAgents ? [DELEGATE_TOOL_NAME] : []),
     ...(rights.systemAccess === "read" ? [READ_SYSTEM_TOOL_NAME] : []),
@@ -451,6 +508,7 @@ function getOrCreateSession(
     ...(workFolder ? { workFolder } : {}),
     extraMcpServers,
     extraAllowedTools,
+    postToolHooks: rights.canBrowseWeb ? [{ matcher: "WebFetch", hooks: [createPdfFetchedHook(pdf)] }] : [],
     canRunCommands: rights.systemAccess === "admin",
     ...(computers ? { computers, computerRefNames } : {}),
     ...(browserActs ? { browser: { refs: browserRefs } } : {}),
@@ -478,7 +536,8 @@ function getOrCreateSession(
     // précédente, au lieu de repartir sur une validation qu'on croyait levée.
     autoApproveAll: approvesAhead ? (agentMeta?.autoApproveAll ?? false) : false,
     fresh,
-    // An audit watches the tools (server/agent-audit.ts): see the two events below.
+    // An audit (server/agent-audit.ts) or a goal (server/goals.ts) watches the
+    // tools: see the two events below.
     observeTools,
     ...reasoningOptions(agentMeta?.effort, agentMeta?.thinking),
   });
@@ -499,7 +558,7 @@ function getOrCreateSession(
   session.on("subagent_activity", (activity) => send({ type: "subagent_activity", sessionId, ...activity }));
   session.on("command_executed", (record) => send({ type: "command_executed", sessionId, ...record }));
   session.on("context_compacted", (compact, timestamp) => send({ type: "context_compacted", sessionId, timestamp, compact }));
-  session.on("turn_done", (usage) => send({ type: "turn_done", sessionId, usage }));
+  session.on("turn_done", (usage, outcome) => send({ type: "turn_done", sessionId, usage, ...(outcome ? { outcome } : {}) }));
   session.on("rate_limit", (info) => {
     // Under the account this session runs on, as its usage is (usage-store.ts).
     const account = accountInForce(config, agentMeta?.accountId);
@@ -509,6 +568,13 @@ function getOrCreateSession(
   session.on("closed", () => {
     sessions.delete(sessionId);
     supervisedSessions.delete(sessionId);
+    const next = reopening.get(sessionId);
+    if (next) {
+      // Not an end for whoever follows the conversation: its next turn starts now.
+      reopening.delete(sessionId);
+      for (const message of next) receive(message);
+      return;
+    }
     send({ type: "closed", sessionId });
   });
 
@@ -518,15 +584,17 @@ function getOrCreateSession(
 
 process.on("message", (message: ParentToWorkerMessage) => {
   switch (message.type) {
-    case "user_message": {
-      const session = getOrCreateSession(
-        message.sessionId,
-        message.delegateDepth ?? 0,
-        message.fresh === true,
-        message.unattended === true,
-        message.observeTools === true
-      );
-      session.sendMessage(message.text, message.attachments ?? [], message.logged === true);
+    case "user_message":
+      receive(message);
+      break;
+    case "observe_tools": {
+      sessions.get(message.sessionId)?.setObserveTools(message.on);
+      break;
+    }
+    case "goal_reply": {
+      const resolve = pendingGoalStarts.get(message.requestId);
+      pendingGoalStarts.delete(message.requestId);
+      resolve?.(message.ok ? { ok: true } : { ok: false, code: message.code ?? "unavailable" });
       break;
     }
     case "set_auto_approve": {

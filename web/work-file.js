@@ -204,8 +204,11 @@ function renderWorkFileStrip() {
   let strip = el("work-file-offer");
   const agent = state.agents?.find((a) => a.id === state.currentAgentId);
   const ref = typeof wfAvailable === "function" && wfAvailable() ? neighbourFileRef() : null;
+  // One strip on the box at a time: the goal's comes first (web/goal.js); the
+  // file stays in the menu of the work folder's pill.
   const offered =
     ref &&
+    !(typeof goalStripShown === "function" && goalStripShown()) &&
     !workFileRefusal(agent, ref) &&
     !wfileSame(ref, state.workFile) &&
     workFileDismissed.get(state.currentSessionId) !== wfileKey(ref.scope, ref.path);

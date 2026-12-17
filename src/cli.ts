@@ -9,7 +9,7 @@ import { printHelp } from "./help.js";
 import { brand } from "./ui.js";
 import { t, tn } from "./i18n.js";
 import { errorDetails, logEvent } from "./journal.js";
-import { AUTO_APPROVE_FLAG } from "./crontab-store.js";
+import { AUTO_APPROVE_FLAG, UNTIL_DONE_FLAG } from "./crontab-store.js";
 import { agentExists, agentFolderName } from "./agents-store.js";
 import { applyPendingSwitch, listProfiles, ProfileError, requestSwitch } from "./profiles.js";
 
@@ -160,9 +160,8 @@ async function runManagement(args: string[]): Promise<void> {
   // Exécution non interactive d'une consigne : la forme qu'une tâche planifiée
   // pose dans la crontab pour réveiller un agent.
   if (args[0] === "run") {
-    // The task's own setting, written on its line by the Scheduled tasks page.
-    const autoApprove = args[1] === AUTO_APPROVE_FLAG;
-    const rest = args.slice(autoApprove ? 2 : 1);
+    // The action's own settings, written on its line by the Actions page.
+    const { autoApprove, untilDone, rest } = actionSettings(args.slice(1));
     // Its folder, or its name as it is written ("Admin VPS" → "admin vps").
     const agentId = rest[0] && !agentExists(rest[0]) ? agentFolderName(rest[0]) : rest[0];
     const message = rest.slice(1).join(" ").trim();
@@ -172,26 +171,34 @@ async function runManagement(args: string[]): Promise<void> {
       return;
     }
     ensureConfig();
-    await runAgentOnce(agentId, message, autoApprove);
+    await runAgentOnce(agentId, message, autoApprove, untilDone);
     return;
   }
 
   // A mission sent at an action's time: the line the Actions page writes in
   // the crontab for it (2026-11-05).
   if (args[0] === "mission") {
-    const autoApprove = args[1] === AUTO_APPROVE_FLAG;
-    const missionId = args[autoApprove ? 2 : 1];
+    const { autoApprove, untilDone, rest } = actionSettings(args.slice(1));
+    const missionId = rest[0];
     if (!missionId) {
       console.error(brand.error(t("cli.mission.usage")));
       process.exitCode = 1;
       return;
     }
     ensureConfig();
-    await runMissionOnce(missionId, autoApprove);
+    await runMissionOnce(missionId, autoApprove, untilDone);
     return;
   }
 
   printHelp();
+}
+
+/** The settings an action's line carries before its agent or its mission. */
+function actionSettings(args: string[]): { autoApprove: boolean; untilDone: boolean; rest: string[] } {
+  let at = 0;
+  const flags = new Set<string>();
+  while (args[at] === AUTO_APPROVE_FLAG || args[at] === UNTIL_DONE_FLAG) flags.add(args[at++]!);
+  return { autoApprove: flags.has(AUTO_APPROVE_FLAG), untilDone: flags.has(UNTIL_DONE_FLAG), rest: args.slice(at) };
 }
 
 function runProfileCli(args: string[]): void {

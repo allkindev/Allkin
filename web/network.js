@@ -110,11 +110,18 @@ async function loadNetworkOutside(refresh) {
   }
 }
 
+/** Why the installation of Tailscale failed: the machine's own updates, waited
+ *  for in vain, are said in plain words. */
+function tailscaleInstallFailure(job) {
+  if (job.error === "packages-busy") return t("network.install.packagesBusy");
+  return t("network.install.failed", { detail: job.detail || job.error || "" });
+}
+
 function announceInstallEnd(ts) {
   const running = ts?.job?.kind === "install" && ts.job.status === "running";
   if (net.installing && !running) {
     if (ts.job?.status === "done") showToast(t("network.install.done"));
-    else if (ts.job?.status === "failed") showToast(t("network.install.failed", { detail: ts.job.detail || ts.job.error || "" }), "ko");
+    else if (ts.job?.status === "failed") showToast(tailscaleInstallFailure(ts.job), "ko");
   }
   net.installing = running;
 }
@@ -376,8 +383,13 @@ function tailscaleUseRow(prefix, ts, view) {
   // Tailscale's own words explain a login that does not come.
   if (view !== "connected" && ts.wantRunning) for (const line of ts.health.slice(0, 2)) notes.push(t("network.health", { message: line }));
   const job = ts.job?.kind === "install" ? ts.job : null;
-  if (job?.status === "running") notes.push(t("network.install.running"));
-  else if (job?.status === "failed") notes.push(t("network.install.failed", { detail: job.detail || job.error || "" }));
+  if (job?.status === "running" && job.waitingFor !== undefined) {
+    // Another program installs software — a new machine's first updates:
+    // Allkin waits for it, then goes on by itself.
+    notes.push(t("network.install.waiting"));
+    if (job.waitingFor) notes.push(t("network.install.waiting.program", { program: job.waitingFor }));
+  } else if (job?.status === "running") notes.push(t("network.install.running"));
+  else if (job?.status === "failed") notes.push(tailscaleInstallFailure(job));
 
   if (!ts.installed) {
     const canInstall = ts.access === "root" || ts.access === "sudo";

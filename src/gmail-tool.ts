@@ -43,6 +43,7 @@ import {
   labelIds,
   listDrafts,
   listMessages,
+  messageIds,
   read,
   readableMessage,
   replyFields,
@@ -98,6 +99,13 @@ const USER = "/gmail/v1/users/me";
 const ID = /^[A-Za-z0-9_-]{1,200}$/;
 /** Ids named in one call, at most. */
 const MANY = 100;
+/** Messages a search may act on in one call: unless the agent says, and at most. */
+const BY_SEARCH = 1_000;
+const BY_SEARCH_MAX = 5_000;
+/** Ids in one call of batchModify (Gmail's own ceiling). */
+const BATCH = 1_000;
+/** Messages counted by count_only, at most. */
+const COUNT_MAX = 20_000;
 
 interface Call {
   method: string;
@@ -110,6 +118,16 @@ function idsOf(value: unknown): string[] | null {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > MANY || !value.every((one) => idOf(one))) return null;
   return [...new Set(value as string[])];
+}
+
+/** Messages named by a search in place of their ids: the search — undefined
+ *  when the call names ids —, or null when it is badly shaped: a blank search
+ *  would be the whole mailbox, and ids beside it would say two things. */
+function searchOf(input: Record<string, unknown>): string | undefined | null {
+  if (input.query === undefined || input.query === null) return undefined;
+  if (typeof input.query !== "string" || !input.query.trim()) return null;
+  if ([input.message_ids, input.thread_ids].some((ids) => Array.isArray(ids) && ids.length > 0)) return null;
+  return input.query.trim();
 }
 
 /**
@@ -150,12 +168,19 @@ export function gmailToolCalls(name: string, input: Record<string, unknown>): Ca
       return id ? [{ method: "PUT", path: `${USER}/drafts/${id}` }] : null;
     }
     case "modify_labels": {
+      const search = searchOf(input);
+      if (search === null) return null;
+      if (search) return [post(`${USER}/messages/batchModify`), ...get(`${USER}/messages`)];
       const messages = idsOf(input.message_ids);
       const threads = idsOf(input.thread_ids);
       if (!messages || !threads || messages.length + threads.length === 0) return null;
       return [...(messages.length ? [post(`${USER}/messages/batchModify`)] : []), ...threads.map((id) => post(`${USER}/threads/${id}/modify`))];
     }
     case "trash": {
+      const search = searchOf(input);
+      if (search === null) return null;
+      // Gmail's trash is a label like another: a thousand messages a call.
+      if (search) return [post(`${USER}/messages/batchModify`), ...get(`${USER}/messages`)];
       const messages = idsOf(input.message_ids);
       const threads = idsOf(input.thread_ids);
       if (!messages || !threads || messages.length + threads.length === 0) return null;
@@ -414,7 +439,7 @@ export function createGmailTools(options: GmailToolOptions) {
   const run = async (name: string, input: Record<string, unknown>, work: (service: ServiceConnection) => Promise<unknown>) => {
     if (options.readOnly && (WRITE_TOOLS as readonly string[]).includes(name)) return say(READ_ONLY_REFUSAL, true);
     const calls = gmailToolCalls(name, input);
-    if (!calls) return say("Badly shaped call: an id is missing or is not one of Gmail's (the ids come from search_messages, get_thread, list_drafts, list_labels).", true);
+    if (!calls) return say("Badly shaped call: an id is missing or is not one of Gmail's (the ids come from search_messages, get_thread, list_drafts, list_labels), or query is blank or given together with ids.", true);
     const aimed = target(options.enabledServiceIds, input.service_id);
     if ("error" in aimed) return say(aimed.error, true);
     const { service } = aimed;
@@ -452,27 +477,57 @@ export function createGmailTools(options: GmailToolOptions) {
     return { sent: true, id: sent.id, threadId: sent.threadId, to: message.to, subject: message.subject, attachments: message.attachments };
   };
 
+  /**
+   * The same change to every message a search finds: collected first, changed
+   * by the thousand, counted — no message enters the conversation. Stopped on
+   * the way, it says how far it went.
+   */
+  const changeFound = async (
+    service: ServiceConnection,
+    search: { q: string; trashed?: boolean; pageToken?: string },
+    max: number | undefined,
+    body: Record<string, string[]>,
+  ): Promise<{ found: number; nextPageToken?: string }> => {
+    const { ids: found, nextPageToken } = await messageIds(service, USER, search, Math.min(max ?? BY_SEARCH, BY_SEARCH_MAX));
+    for (let at = 0; at < found.length; at += BATCH) {
+      const res = await call(service, "POST", `${USER}/messages/batchModify`, {}, jsonBody({ ids: found.slice(at, at + BATCH), ...body }));
+      if (!res.ok && at > 0) throw new GmailError(res.status, `Gmail answered HTTP ${res.status} on the way: ${at} of the ${found.length} messages found are done, the others are not.`);
+      await done(res);
+    }
+    return { found: found.length, ...(nextPageToken ? { nextPageToken } : {}) };
+  };
+  const query = z
+    .string()
+    .optional()
+    .describe("In place of ids: every message this Gmail search finds, in one call — the way to deal with many. Only counts come back.");
+  const maxMessages = z.number().int().min(1).max(BY_SEARCH_MAX).optional().describe(`With query: how many messages at most (${BY_SEARCH} by default, ${BY_SEARCH_MAX} at most).`);
+
   /* ---- Reading ---- */
 
   const searchMessages = tool(
     "search_messages",
     "Searches the mailbox and lists messages: id, threadId, from, to, subject, date, snippet, unread, labels. " +
       'query is Gmail\'s own search: from:, to:, subject:, has:attachment, label:, in:inbox, is:unread, newer_than:2d, after:2026/01/31, "exact words". ' +
-      "Without query: the latest messages. Reading never marks as read.",
+      "Without query: the latest messages. count_only gives the exact number of messages found and lists none. Reading never marks as read.",
     {
       query: z.string().optional().describe("Gmail search, as typed in Gmail's search box."),
       max_results: z.number().int().min(1).max(25).optional().describe("How many messages (10 by default, 25 at most)."),
       page_token: z.string().optional().describe("nextPageToken of the previous answer, for the next page."),
+      count_only: z.boolean().optional().describe("Only count what the search finds."),
       service_id: serviceId,
     },
     (args) =>
-      run("search_messages", args, (service) =>
-        listMessages(service, USER, {
+      run("search_messages", args, async (service) => {
+        if (args.count_only) {
+          const { ids: found, nextPageToken } = await messageIds(service, USER, { q: args.query ?? "" }, COUNT_MAX);
+          return { count: found.length, exact: !nextPageToken, ...(nextPageToken ? { note: `There are more than ${COUNT_MAX}.` } : {}) };
+        }
+        return listMessages(service, USER, {
           ...(args.query ? { q: args.query } : {}),
           ...(args.max_results ? { maxResults: String(args.max_results) } : {}),
           ...(args.page_token ? { pageToken: args.page_token } : {}),
-        }),
-      ),
+        });
+      }),
   );
 
   const getMessage = tool(
@@ -651,18 +706,33 @@ export function createGmailTools(options: GmailToolOptions) {
   const modifyLabels = tool(
     "modify_labels",
     "Adds and removes labels on messages or on whole conversations — which is also how a mail is marked read (remove UNREAD) or unread, starred (add STARRED), archived (remove INBOX), " +
-      "marked important, or sent to spam (add SPAM). Labels are named by their name or their id.",
+      "marked important, or sent to spam (add SPAM). Labels are named by their name or their id. " +
+      "The messages are named by their ids, or all at once by a search (query).",
     {
       message_ids: ids("Messages, by their id."),
       thread_ids: ids("Whole conversations, by their threadId."),
       add: z.array(z.string()).optional().describe("Labels to add (names or ids)."),
       remove: z.array(z.string()).optional().describe("Labels to remove (names or ids)."),
+      query,
+      max_messages: maxMessages,
+      page_token: z.string().optional().describe("With query: nextPageToken of the previous answer, for the messages it left."),
       service_id: serviceId,
     },
     (args) =>
       run("modify_labels", args, async (service) => {
         if (!args.add?.length && !args.remove?.length) throw new GmailError(400, "Name at least one label, in add or in remove.");
         const body = { addLabelIds: await labelIds(service, USER, args.add ?? []), removeLabelIds: await labelIds(service, USER, args.remove ?? []) };
+        const search = searchOf(args);
+        if (search) {
+          const { found, nextPageToken } = await changeFound(service, { q: search, pageToken: args.page_token }, args.max_messages, body);
+          return {
+            modified: true,
+            messages: found,
+            added: body.addLabelIds,
+            removed: body.removeLabelIds,
+            ...(nextPageToken ? { more: true, nextPageToken, note: "Messages found by this search are left: the same call with page_token goes on." } : { more: false }),
+          };
+        }
         const messages = idsOf(args.message_ids) ?? [];
         const threads = idsOf(args.thread_ids) ?? [];
         if (messages.length) await done(await call(service, "POST", `${USER}/messages/batchModify`, {}, jsonBody({ ids: messages, ...body })));
@@ -673,15 +743,33 @@ export function createGmailTools(options: GmailToolOptions) {
 
   const trash = tool(
     "trash",
-    "Moves messages or whole conversations to the trash, where Gmail keeps them thirty days — or brings them back (restore).",
+    "Moves messages or whole conversations to the trash, where Gmail keeps them thirty days — or brings them back (restore). " +
+      "The messages are named by their ids, or all at once by a search (query): count them first with search_messages count_only.",
     {
       message_ids: ids("Messages, by their id."),
       thread_ids: ids("Whole conversations, by their threadId."),
+      query,
+      max_messages: maxMessages,
       restore: z.boolean().optional().describe("true brings them back from the trash."),
       service_id: serviceId,
     },
     (args) =>
       run("trash", args, async (service) => {
+        const search = searchOf(args);
+        if (search) {
+          const { found, nextPageToken } = await changeFound(
+            service,
+            { q: search, trashed: args.restore === true },
+            args.max_messages,
+            args.restore === true ? { removeLabelIds: ["TRASH"] } : { addLabelIds: ["TRASH"] },
+          );
+          return {
+            [args.restore === true ? "restored" : "trashed"]: true,
+            messages: found,
+            more: Boolean(nextPageToken),
+            ...(nextPageToken ? { note: "Messages found by this search are left: the same call again goes on with them." } : {}),
+          };
+        }
         const verb = args.restore === true ? "untrash" : "trash";
         const messages = idsOf(args.message_ids) ?? [];
         const threads = idsOf(args.thread_ids) ?? [];

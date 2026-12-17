@@ -22,7 +22,7 @@ import { preferences, type Preferences } from "./preferences.js";
 const MAX_NOTIFICATIONS = 200;
 
 /** `script`: written by a script (`allkin notify`). */
-export type NotificationKind = "reply" | "error" | "agent_down" | "plugin_crashed" | "update_available" | "update_done" | "update_failed" | "plugin_update" | "script";
+export type NotificationKind = "reply" | "error" | "agent_down" | "plugin_crashed" | "update_available" | "update_done" | "update_failed" | "plugin_update" | "script" | "goal";
 export type NotificationLevel = "info" | "success" | "warning" | "error";
 
 /** Où mène un clic sur la notification — interprété par l'interface. */
@@ -107,6 +107,7 @@ const KIND_GROUP: Record<NotificationKind, keyof Preferences["notify"]> = {
   update_failed: "updates",
   plugin_update: "updates",
   script: "replies",
+  goal: "replies",
 };
 
 export function addNotification(input: NewNotification): AppNotification {

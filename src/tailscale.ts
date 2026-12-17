@@ -32,6 +32,7 @@ import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { failureLine, packagesHolder, packagesLocked } from "./packages-busy.js";
 import { systemUserName } from "./system-password.js";
 
 export type ServerKind = "tailscale" | "headscale" | "allkin";
@@ -67,9 +68,14 @@ export class TailscaleError extends Error {
 export interface TailscaleJob {
   kind: "install";
   status: "running" | "done" | "failed";
-  error?: TailscaleErrorCode;
+  /** "packages-busy": another program was still installing software on the
+   *  machine when Allkin gave up waiting for it. */
+  error?: TailscaleErrorCode | "packages-busy";
   detail?: string;
   startedAt: string;
+  /** While Allkin waits for another program to be done installing software —
+   *  the system's updates, on a new machine: its short name, "" when unknown. */
+  waitingFor?: string;
 }
 
 export interface TailscaleState {
@@ -643,9 +649,44 @@ export async function logoutTailscale(): Promise<void> {
 
 // ---- Installation ----
 
+/** How long an installation waits for the machine's own updates: the first
+ *  ones of a new machine take minutes, not seconds. */
+const PACKAGES_WAIT_MS = 30 * 60_000;
+const PACKAGES_POLL_MS = 3000;
+/** Between two tries when only the refusal told that the packages are taken. */
+const PACKAGES_RETRY_MS = 10_000;
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Runs the installer, after whoever is installing software already: waits
+ *  while apt's locks are held, and tries again when the package manager
+ *  refuses for that reason (the script may be run twice: it writes the same
+ *  files again). Null when they are still taken after PACKAGES_WAIT_MS. */
+async function runInstaller(script: string, root: boolean, current: TailscaleJob): Promise<RunResult | null> {
+  const deadline = Date.now() + PACKAGES_WAIT_MS;
+  // LC_ALL=C: the refusal is recognised by its words.
+  const command = ["env", "LC_ALL=C", "sh", script];
+  if (!root) command.unshift("sudo", "-n");
+  for (;;) {
+    for (let holder = packagesHolder(); holder !== null; holder = packagesHolder()) {
+      if (current.waitingFor === undefined) console.log(`[tailscale] installation: waiting for ${holder || "another program"}, which is installing software`);
+      current.waitingFor = holder;
+      if (Date.now() > deadline) return null;
+      await pause(PACKAGES_POLL_MS);
+    }
+    delete current.waitingFor;
+    const result = await run(command[0], command.slice(1), 15 * 60_000);
+    if (result.code === 0 || !packagesLocked(result.stderr)) return result;
+    if (Date.now() > deadline) return null;
+    current.waitingFor = packagesHolder() ?? "";
+    await pause(PACKAGES_RETRY_MS);
+  }
+}
+
 /** Installs Tailscale with its official script, as root (directly or through
  *  `sudo -n`), then names Allkin's account its operator. Returns at once: the
- *  job runs on, followed through tailscaleState().job. */
+ *  job runs on, followed through tailscaleState().job. The machine's own
+ *  updates are waited for, and the job says so (2026-12-16). */
 export async function installTailscale(): Promise<TailscaleJob> {
   if (busy || job?.status === "running") throw new TailscaleError("busy");
   if (findTailscale()) return (job = { kind: "install", status: "done", startedAt: new Date().toISOString() });
@@ -660,9 +701,15 @@ export async function installTailscale(): Promise<TailscaleJob> {
       if (!response.ok) throw new TailscaleError("failed", `${INSTALL_SCRIPT_URL}: HTTP ${response.status}`);
       const script = join(dir, "install.sh");
       writeFileSync(script, await response.text(), { mode: 0o700 });
-      const result = root ? await run("sh", [script], 15 * 60_000) : await run("sudo", ["-n", "sh", script], 15 * 60_000);
+      const result = await runInstaller(script, root, current);
+      if (!result) {
+        current.status = "failed";
+        current.error = "packages-busy";
+        console.error("[tailscale] installation given up: another program is still installing software");
+        return;
+      }
       const bin = findTailscale();
-      if (result.code !== 0 || !bin) throw new TailscaleError("failed", lastLine(`${result.stderr}\n${result.stdout}`));
+      if (result.code !== 0 || !bin) throw new TailscaleError("failed", failureLine(result.stderr, result.stdout));
       if (!root) {
         // tailscaled takes a moment to open its socket after the package starts it.
         for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -678,6 +725,7 @@ export async function installTailscale(): Promise<TailscaleJob> {
       current.detail = error instanceof TailscaleError ? error.detail : error instanceof Error ? error.message : String(error);
       console.error(`[tailscale] installation failed: ${current.detail}`);
     } finally {
+      delete current.waitingFor;
       rmSync(dir, { recursive: true, force: true });
     }
   })();

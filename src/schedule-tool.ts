@@ -84,6 +84,10 @@ export const ACTION_MANAGE_TOOL_NAMES = [SCHEDULE_CREATE_TOOL_NAME, SCHEDULE_CAN
 // An agent's id is its name (2026-11-21): the same form as isValidId (agents-store.ts).
 const AGENT_ID = /^[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}_ -]{0,62}[\p{L}\p{M}\p{N}_-])?$/u;
 
+const UNTIL_DONE =
+  "For a work one answer cannot finish (a whole mailbox, a long list): the agent is sent back to its instruction until it is checked as done, " +
+  "and the action does not start again meanwhile. Write the instruction as a goal one can check. Left out: one answer per run, right for a report or a check.";
+
 function texte(contenu: string, erreur = false) {
   return { content: [{ type: "text" as const, text: contenu }], ...(erreur ? { isError: true as const } : {}) };
 }
@@ -135,6 +139,7 @@ function createScheduleTools(agentId: string, agentsJoignables: string[], manage
         .string()
         .describe("The instruction sent to the agent at the set time. Write it as a message: it will be read out of context."),
       label: z.string().describe("A short name, in the user's language, shown on the user's \"Actions\" page."),
+      until_done: z.boolean().optional().describe(UNTIL_DONE),
     },
     async (args) => {
       const cible = args.agent_id.trim();
@@ -154,7 +159,7 @@ function createScheduleTools(agentId: string, agentsJoignables: string[], manage
       try {
         const job = createCronJob({
           schedule: args.schedule,
-          command: buildAgentCommand(cible, args.instruction),
+          command: buildAgentCommand(cible, args.instruction, false, args.until_done === true),
           label: args.label,
           requestedBy: agentId,
         });
@@ -191,6 +196,7 @@ function createScheduleTools(agentId: string, agentsJoignables: string[], manage
         .optional()
         .describe("The least time between two runs, in minutes: 1, 5 (the default), 15, 60, 360 or 1440. What happens meanwhile goes to the next run, all at once."),
       max_per_hour: z.number().optional().describe("At most this many runs an hour, from 1 to 60 (6 by default)."),
+      until_done: z.boolean().optional().describe(UNTIL_DONE),
     },
     async (args) => {
       const cible = args.agent_id.trim();
@@ -212,6 +218,7 @@ function createScheduleTools(agentId: string, agentsJoignables: string[], manage
             instruction: args.instruction,
             // The owner's setting alone, on the Actions page: never an agent's.
             autoApprove: false,
+            untilDone: args.until_done === true,
             event: { type, level: args.level, agentId: args.about_agent?.trim() || undefined, actor: args.actor },
             ...(args.cooldown_minutes !== undefined ? { cooldown: args.cooldown_minutes * 60 } : {}),
             ...(args.max_per_hour !== undefined ? { maxPerHour: args.max_per_hour } : {}),
@@ -344,6 +351,11 @@ export function createValidateScheduleHook(sessionPath: string, requestApproval:
       explanation = action
         ? t("server.schedule.approval.cancel", { label: action.label, schedule: action.schedule })
         : t("server.schedule.approval.cancelUnknown", { id: cible });
+    }
+
+    // What is approved says it: hours of work are not one answer.
+    if (pre.tool_name !== SCHEDULE_CANCEL_TOOL_NAME && (pre.tool_input as Record<string, unknown>).until_done === true) {
+      explanation += ` ${t("server.schedule.approval.untilDone")}`;
     }
 
     const approved = await requestApproval({ command, explanation, riskLevel: "moyen", tool: pre.tool_name });

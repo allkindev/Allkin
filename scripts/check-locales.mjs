@@ -10,7 +10,7 @@
  *   · an entry does not use the same {variables} as its English counterpart;
  *   · a key used in web/index.html or one of the scripts of web/ (app.js, explorer.js,
  *     home-widgets.js, skills.js, shortcuts.js, network.js, ssh.js, journal.js, system.js,
- *     icon-picker.js, action-page.js, chat-images.js) exists in no
+ *     icon-picker.js, action-page.js, chat-images.js, goal.js, audio-player.js) exists in no
  *     dictionary.
  *
  *   · a server entry is not written on one line as  "key": "text",  or does not
@@ -58,7 +58,7 @@ for (const language of LANGUAGES.filter((l) => l !== "en")) {
 const used = new Set();
 const html = readFileSync(join(ROOT, "web", "index.html"), "utf-8");
 for (const match of html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)) used.add(match[1]);
-const script = ["app.js", "explorer.js", "home-widgets.js", "skills.js", "shortcuts.js", "network.js", "ssh.js", "journal.js", "system.js", "icon-picker.js", "action-page.js", "chat-images.js"].map((file) => readFileSync(join(ROOT, "web", file), "utf-8")).join("\n");
+const script = ["app.js", "explorer.js", "home-widgets.js", "skills.js", "shortcuts.js", "network.js", "ssh.js", "journal.js", "system.js", "icon-picker.js", "action-page.js", "chat-images.js", "goal.js", "audio-player.js"].map((file) => readFileSync(join(ROOT, "web", file), "utf-8")).join("\n");
 for (const match of script.matchAll(/\bt\(\s*"([^"]+)"/g)) used.add(match[1]);
 // tn("key", count) reads "key.one" or "key.other": both must exist.
 for (const match of script.matchAll(/\btn\(\s*"([^"]+)"/g)) {

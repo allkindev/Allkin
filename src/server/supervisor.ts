@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import { appendDelegationRecord, createSession, getAgent, removeSession, sessionFilePath, updateAgent, type AgentMeta } from "../agents-store.js";
 import { cleanApprovalPattern } from "../command-whitelist.js";
 import { syncAgentWorkshop } from "../agent-workshop.js";
-import { DELEGATE_TIMEOUT_MS } from "../delegate-tool.js";
+import { DELEGATE_GOAL_MS, DELEGATE_TIMEOUT_MS } from "../delegate-tool.js";
 import { DEFAULT_AGENT_IDLE_TIMEOUT_MINUTES, readConfig } from "../config.js";
 import { appendHistoryEvent, readHistory, type AgentExchangeRecord } from "../history.js";
 import type { EngineCommand } from "../engine-commands.js";
@@ -18,6 +18,8 @@ import { closeAllBrowsers, requestBrowser } from "../browser/engine.js";
 import { recordAccountLimits } from "../account-status.js";
 import type { ClientEventMessage, ParentToWorkerMessage, SessionWork, WorkStep, WorkerToParentMessage } from "./protocol.js";
 import type { SubagentActivity } from "../runtime/agent-session.js";
+import type { GoalRefusal } from "../goal-tool.js";
+import type { Goal, GoalPause, GoalRun } from "../goals-store.js";
 
 const isCompiled = import.meta.url.endsWith(".js");
 const WORKER_PATH = fileURLToPath(new URL(isCompiled ? "../agent-worker.js" : "../agent-worker.ts", import.meta.url));
@@ -37,6 +39,20 @@ const MAX_RAPID_RESTARTS = 5;
  * fin normale ait toujours la priorité, assez tôt pour ne rien laisser traîner.
  */
 const DELEGATE_RECLAIM_MS = DELEGATE_TIMEOUT_MS + 60_000;
+/** What an agent gets back of a request carried over many turns. */
+const DELEGATE_ANSWER_CHARS = 30_000;
+/** Why a request "until it is done" came back unfinished, for the asking agent. */
+const GOAL_ENDS: Record<GoalPause, string> = {
+  user: "the user stopped it",
+  needs_user: "it cannot go on without an answer or a decision",
+  impossible: "it cannot be done as asked",
+  idle: "the agent stopped acting on it",
+  limit: "it was taken up as many times as allowed",
+  failed: "its turns kept failing",
+  disabled: "the agent was switched off",
+};
+const notFinished = (why: string, remark?: string): string =>
+  `[Allkin] What you asked for is not finished: ${why}.${remark ? ` ${remark}` : ""} What was done stays done. To go on, ask again with what was missing: the agent starts a new conversation and knows nothing of this one.`;
 const RESTART_WINDOW_MS = 30_000;
 const RESTART_DELAY_MS = 2_000;
 /** What is kept of the end of a worker's stderr, to tell why it crashed. */
@@ -88,6 +104,11 @@ interface DelegateEntry {
    *  l'échange doit survivre ailleurs. */
   request: string;
   requestedAt: string;
+  /** How deep in a chain this session is, given again with every turn. */
+  depth?: number;
+  /** "Until it is done": the answer waits for the end of the goal
+   *  (server/goals.ts), not of the first turn; what each turn said. */
+  untilDone?: { turns: string[] };
 }
 
 /**
@@ -108,13 +129,23 @@ interface TaskEntry {
   keepSession: boolean;
   actor?: JournalActor;
   onText?: (text: string) => void;
+  /** Nobody is there and nothing is approved ahead: said with every message. */
+  unattended: boolean;
+  /** The run ends with its goal (server/goals.ts), not with its first turn. */
+  untilDone: boolean;
+  timeoutMs: number;
 }
 
 export interface TaskResult {
   text: string;
   usage?: unknown;
   sessionId: string;
+  /** Run until it is done: how its goal ended — null when it was taken away. */
+  goal?: GoalEnd | null;
 }
+
+/** How a goal ended, for who waits for it. */
+export type GoalEnd = Pick<Goal, "state" | "reason" | "remark" | "relaunches">;
 
 export interface TaskOptions {
   /** Past it the task is interrupted. */
@@ -134,6 +165,9 @@ export interface TaskOptions {
   onText?: (text: string) => void;
   /** Files given with the message (a mission sent by an action). */
   attachments?: Attachment[];
+  /** The work goes on until it is done (server/goals.ts): what is to be
+   *  reached, and the run it belongs to. `timeoutMs` then bounds one turn. */
+  untilDone?: { goal: string; run: GoalRun };
 }
 
 /** Délai de garde d'une tâche : au-delà, elle est abandonnée. */
@@ -187,6 +221,14 @@ export interface AgentSupervisor {
   on(event: "status", listener: (s: AgentStatusChange) => void): this;
   /** L'agent redémarrait en boucle : le superviseur a renoncé à le relancer. */
   on(event: "gave_up", listener: (e: { agentId: string }) => void): this;
+  /* What the goals listen to (server/goals.ts): a message of someone's left,
+     the user stopped the turn, a worker went with whatever it was doing, the
+     emergency stop was lifted. */
+  on(event: "user_message" | "interrupted", listener: (e: { agentId: string; sessionId: string }) => void): this;
+  on(event: "worker_gone", listener: (e: { agentId: string; crashed: boolean }) => void): this;
+  on(event: "resumed", listener: () => void): this;
+  /** What happens in a delegation asked "until it is done": no page shows it. */
+  on(event: "run_event", listener: (e: AgentEvent) => void): this;
 }
 
 /**
@@ -307,6 +349,118 @@ export class AgentSupervisor extends EventEmitter {
     return this.awaitingSince.get(agentId) ?? null;
   }
 
+  /* ---- The goal of a conversation (server/goals.ts, 2026-12-16) ----
+     The loop is not here: the supervisor only keeps a session at work between
+     two of its turns, and says what the loop listens to — the events
+     "user_message", "interrupted", "worker_gone" and "resumed". */
+
+  /** True for a session whose work is not over with its turn. Set by the loop. */
+  keepsWorking: ((agentId: string, sessionId: string) => boolean) | null = null;
+  /** An agent sets the goal of its conversation (goal-tool.ts). Set by the loop. */
+  startGoal: ((agentId: string, sessionId: string, goal: string, proof?: string) => { ok: true } | { ok: false; code: GoalRefusal }) | null = null;
+
+  /** A goal for a run nobody follows: an action, a delegation. Returns what
+   *  the model reads after the message, or null when the session cannot have
+   *  one. Set by the loop, like the two below. */
+  startRunGoal: ((agentId: string, sessionId: string, goal: string, run: GoalRun) => string | null) | null = null;
+  /** The run of a session ends otherwise than by its goal: the goal goes with
+   *  it, or stays paused in a conversation that stays. */
+  dropRunGoal: ((agentId: string, sessionId: string, keep: boolean, why?: string) => void) | null = null;
+  /** Whether a goal under way waits for an hour to come, with nothing running. */
+  goalWaits: ((agentId: string, sessionId: string) => boolean) | null = null;
+
+  /**
+   * The goal of a run has ended — met, paused, or taken away (null): what
+   * waited for it gets its answer. Called by the loop.
+   */
+  goalEnded(agentId: string, sessionId: string, end: GoalEnd | null): void {
+    const task = this.taskSessions.get(sessionId);
+    if (task?.untilDone) {
+      this.finishTask(sessionId, null, { text: task.buffer.join("\n\n"), sessionId, goal: end });
+      return;
+    }
+    const delegation = this.delegateSessions.get(sessionId);
+    if (delegation?.untilDone) this.answerDelegation(agentId, sessionId, delegation, end);
+  }
+
+  /** What a message to this session must say again: a worker restarted has
+   *  forgotten that nobody is there, or how deep in a chain it works. */
+  private terms(sessionId: string): { unattended?: true; delegateDepth?: number } {
+    const task = this.taskSessions.get(sessionId);
+    if (task) return task.unattended ? { unattended: true } : {};
+    const depth = this.delegateSessions.get(sessionId)?.depth;
+    return depth ? { delegateDepth: depth } : {};
+  }
+
+  /** The worker a supervised session now runs in. */
+  private follow(agentId: string, sessionId: string): void {
+    const child = this.children.get(agentId);
+    const task = this.taskSessions.get(sessionId);
+    if (task) {
+      // Its agent may have been renamed meanwhile: the folder moved with the session.
+      task.agentId = agentId;
+      task.child = child;
+      if (task.untilDone) this.armTask(sessionId, task);
+    }
+    const delegation = this.delegateSessions.get(sessionId);
+    if (delegation) {
+      delegation.targetAgentId = agentId;
+      delegation.targetChild = child;
+    }
+  }
+
+  /** Turns of this session running or waiting behind one — none between two
+   *  turns of a goal, though the session is at work. */
+  turnsUnderWay(sessionId: string): number {
+    return this.work.get(sessionId)?.turns ?? 0;
+  }
+
+  /** A session nobody watches: a delegation, a task run by program, an action. */
+  isSupervised(sessionId: string): boolean {
+    return this.delegateSessions.has(sessionId) || this.taskSessions.has(sessionId);
+  }
+
+  subagentsAtWork(agentId: string, sessionId: string): boolean {
+    for (const entry of this.subagents.get(agentId)?.values() ?? []) if (entry.endedAt === undefined && entry.view.sessionId === sessionId) return true;
+    return false;
+  }
+
+  /** At work with no turn under way: what comes next is the loop's to send. */
+  holdWork(agentId: string, sessionId: string): void {
+    if (!this.work.has(sessionId)) this.work.set(sessionId, { agentId, since: Date.now(), turns: 0, steps: [] });
+    this.mark(this.workingSessions, agentId, sessionId, true);
+    this.emitStatus(agentId);
+  }
+
+  /** At rest again, unless a turn runs: its own end says it then. */
+  releaseWork(agentId: string, sessionId: string): void {
+    const work = this.work.get(sessionId);
+    if (!work || work.turns > 0) return;
+    this.work.delete(sessionId);
+    this.mark(this.workingSessions, agentId, sessionId, false);
+    this.emitStatus(agentId);
+  }
+
+  /** The tool calls of a session reported from now on, or no longer (its next
+   *  messages say it again: sendUserMessage). */
+  observeTools(agentId: string, sessionId: string, on: boolean): void {
+    this.send(agentId, { type: "observe_tools", sessionId, on });
+  }
+
+  /**
+   * A turn of a goal: a message of the server's, which the thread shows as a
+   * line of its own (server/goals.ts) and never as the user's words.
+   */
+  sendGoalTurn(agentId: string, sessionId: string, text: string): void {
+    if (this.paused) throw new AgentsPausedError();
+    if (getAgent(agentId)?.disabled) throw new AgentDisabledError(agentId);
+    this.ensureAwake(agentId);
+    this.beginWork(agentId, sessionId, true);
+    this.emitStatus(agentId);
+    this.follow(agentId, sessionId);
+    this.send(agentId, { type: "user_message", sessionId, text, observeTools: true, logged: true, fresh: false, ...this.terms(sessionId) });
+  }
+
   /** Un tour démarre : l'agent travaille, et son erreur précédente n'a plus
    *  lieu d'être signalée. */
   private beginWork(agentId: string, sessionId: string, newTurn = false): void {
@@ -315,7 +469,14 @@ export class AgentSupervisor extends EventEmitter {
     const work = this.work.get(sessionId);
     if (!work) this.work.set(sessionId, { agentId, since: Date.now(), turns: 1, steps: [] });
     // A message sent while the agent works waits for its turn: one more to go.
-    else if (newTurn) work.turns += 1;
+    else if (newTurn) {
+      // Between two turns of a goal: this one starts now.
+      if (work.turns === 0) {
+        work.since = Date.now();
+        work.steps = [];
+      }
+      work.turns += 1;
+    }
   }
 
   /** True while this session works or waits for the user (a command to
@@ -544,9 +705,11 @@ export class AgentSupervisor extends EventEmitter {
     this.stopAll();
   }
 
-  /** Lets agents start again. None is woken: the next message does it. */
+  /** Lets agents start again. None is woken: the next message does it — or the
+   *  goal one was working towards (server/goals.ts). */
   resumeAll(): void {
     this.paused = false;
+    this.emit("resumed");
   }
 
   /** At startup, when config.json says a stop is in force. */
@@ -659,6 +822,7 @@ export class AgentSupervisor extends EventEmitter {
     if (!child) return;
     this.forgetTurns(agentId);
     this.emitStatus(agentId);
+    this.emit("worker_gone", { agentId, crashed: false });
   }
 
   /** stopAgent, resolved once its process is gone (at most a few seconds):
@@ -743,18 +907,25 @@ export class AgentSupervisor extends EventEmitter {
        Settled at the exit, stop or crash alike: their sessions' files are
        removed, and the process that wrote them is gone now. */
     for (const [sessionId, entry] of [...this.delegateSessions]) {
-      if (entry.targetChild === child) {
+      if (entry.targetChild === child && entry.untilDone && entry.originChild !== child) {
+        // Asked until it is done: the loop takes it up in the next worker.
+        entry.targetChild = undefined;
+      } else if (entry.targetChild === child) {
         this.failDelegation(sessionId, t("server.supervisor.agentStoppedNamed", { agent: agentId }));
       } else if (entry.originChild === child) {
         this.abandonDelegation(sessionId, entry);
       }
     }
     for (const [sessionId, entry] of [...this.taskSessions]) {
-      if (entry.child === child) this.finishTask(sessionId, new Error(t("server.supervisor.agentStopped")));
+      if (entry.child !== child) continue;
+      // Until it is done: the loop takes it up, once the agent may work again.
+      if (entry.untilDone) entry.child = undefined;
+      else this.finishTask(sessionId, new Error(t("server.supervisor.agentStopped")));
     }
     this.stopSubagentsOf(agentId, child);
     if (!crashed) return;
     this.emitStatus(agentId);
+    this.emit("worker_gone", { agentId, crashed: true });
 
     console.error(`[supervisor] agent "${agentId}" stopped (code ${code}), restarting...`);
     const now = Date.now();
@@ -830,7 +1001,7 @@ export class AgentSupervisor extends EventEmitter {
     attachments: Attachment[] = [],
     delegateDepth?: number,
     unattended = false,
-    /** An audit (server/agent-audit.ts): the worker reports every tool call. */
+    /** An audit (server/agent-audit.ts), a goal (server/goals.ts): the worker reports every tool call. */
     observeTools = false,
     /** What the model reads in place of `text`, which alone goes in the
      *  thread: the work file of the session puts its context before it. */
@@ -865,9 +1036,11 @@ export class AgentSupervisor extends EventEmitter {
       attachments,
       delegateDepth,
       ...(unattended ? { unattended } : {}),
-      ...(observeTools ? { observeTools } : {}),
+      ...this.terms(sessionId),
+      ...(observeTools || this.keepsWorking?.(agentId, sessionId) ? { observeTools: true } : {}),
       ...(logged ? { logged, fresh } : {}),
     });
+    this.emit("user_message", { agentId, sessionId });
   }
 
   /**
@@ -1051,6 +1224,22 @@ export class AgentSupervisor extends EventEmitter {
     // A request running on one of the user's computers is cancelled with the turn.
     cancelComputerCalls({ sessionId });
     if (this.forgetPending(agentId, sessionId)) this.emitStatus(agentId);
+    // Stopped by the user: what another agent was carrying to its end for this turn stops too.
+    if (!quiet) {
+      this.stopRunsFor(sessionId);
+      this.emit("interrupted", { agentId, sessionId });
+    }
+  }
+
+  /** The delegations "until it is done" asked from this session, and those
+   *  they asked in turn: nobody waits for them any more. The others end with
+   *  their one turn, as always. */
+  private stopRunsFor(originSessionId: string): void {
+    for (const [sessionId, entry] of [...this.delegateSessions]) {
+      if (entry.originSessionId !== originSessionId) continue;
+      if (entry.untilDone) this.abandonDelegation(sessionId, entry);
+      else this.stopRunsFor(sessionId);
+    }
   }
 
   private handleChildMessage(agentId: string, child: ChildProcess, message: WorkerToParentMessage): void {
@@ -1107,6 +1296,13 @@ export class AgentSupervisor extends EventEmitter {
       void requestBrowser(agentId, kind, args).then((reply) => this.send(agentId, { type: "browser_reply", requestId, ...reply }));
       return;
     }
+    /* The agent sets the goal of its conversation: the loop holds it. */
+    if (message.type === "goal_start") {
+      const { requestId, sessionId, goal, proof } = message;
+      const reply = this.startGoal?.(agentId, sessionId, goal, proof) ?? { ok: false as const, code: "unavailable" as const };
+      this.send(agentId, { type: "goal_reply", requestId, ...reply });
+      return;
+    }
     /* A subscription's windows, as the engine just read them: kept for the
        Consumption page (account-status.ts), sent to no client. */
     if (message.type === "account_limits") {
@@ -1140,10 +1336,18 @@ export class AgentSupervisor extends EventEmitter {
       const work = this.work.get(message.sessionId);
       let queued = 0;
       if (work && message.type !== "closed") {
-        if (message.type === "turn_done") work.turns -= 1;
+        if (message.type === "turn_done") work.turns = Math.max(0, work.turns - 1);
         queued = message.type === "turn_done" ? work.turns : work.turns - 1;
       }
-      if (work && queued > 0) {
+      /* A goal under way: the turn is over, the work is not. The session stays
+         at work until the loop sends the next one, or says it is done. */
+      if (queued <= 0 && message.type !== "closed" && this.keepsWorking?.(agentId, message.sessionId)) {
+        if (message.type === "turn_done") {
+          this.work.set(message.sessionId, { agentId, since: Date.now(), turns: 0, steps: [] });
+          this.mark(this.workingSessions, agentId, message.sessionId, true);
+          message = { ...message, queued: 1 };
+        }
+      } else if (work && queued > 0) {
         if (message.type === "turn_done") {
           work.since = Date.now();
           work.steps = [];
@@ -1211,6 +1415,7 @@ export class AgentSupervisor extends EventEmitter {
       request: entry.request,
       response,
     });
+    if (entry.untilDone) this.dropRunGoal?.(targetAgentId, sessionId, false);
     this.closeSession(targetAgentId, sessionId);
     // Après closeSession : le worker doit lâcher le fichier avant l'effacement.
     removeSession(targetAgentId, sessionId);
@@ -1280,13 +1485,23 @@ export class AgentSupervisor extends EventEmitter {
       buffer: [],
       request: request.message,
       requestedAt: new Date().toISOString(),
+      ...(delegateDepth ? { depth: delegateDepth } : {}),
     };
+    const guidance = request.untilDone ? (this.startRunGoal?.(targetAgentId, sessionId, request.message, { kind: "delegation" }) ?? null) : null;
+    if (guidance !== null) entry.untilDone = { turns: [] };
     entry.timer = setTimeout(() => {
+      if (entry.untilDone) {
+        // What was done and said so far is worth more than a refusal.
+        this.interrupt(targetAgentId, sessionId, true);
+        this.stopRunsFor(sessionId);
+        this.answerDelegation(targetAgentId, sessionId, entry, "timeout");
+        return;
+      }
       this.failDelegation(
         sessionId,
         t("server.supervisor.delegateTimeout", { agent: targetAgentId, minutes: Math.round(DELEGATE_TIMEOUT_MS / 60_000) })
       );
-    }, DELEGATE_RECLAIM_MS);
+    }, entry.untilDone ? DELEGATE_GOAL_MS : DELEGATE_RECLAIM_MS);
     // Le minuteur ne doit pas maintenir le process en vie à lui seul.
     entry.timer.unref?.();
     this.delegateSessions.set(sessionId, entry);
@@ -1297,10 +1512,36 @@ export class AgentSupervisor extends EventEmitter {
          that a web page or a file has turned (see prompts/agent-rules.md). */
       const origin = getAgent(entry.originAgentId);
       const envelope = `[Message from the agent "${origin?.name ?? entry.originAgentId}" (${entry.originAgentId}), not from the user]`;
-      this.sendUserMessage(targetAgentId, sessionId, `${envelope}\n\n${request.message}`, [], delegateDepth);
+      const text = `${envelope}\n\n${request.message}`;
+      this.sendUserMessage(targetAgentId, sessionId, text, [], delegateDepth, false, false, guidance === null ? undefined : `${text}\n\n${guidance}`);
     } catch (error) {
       this.failDelegation(sessionId, error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /**
+   * The end of a request carried "until it is done": the asking agent gets
+   * what was said, the last turns first when there are many, and how it
+   * ended — with what is missing when it is not finished.
+   */
+  private answerDelegation(targetAgentId: string, sessionId: string, entry: DelegateEntry, end: GoalEnd | "timeout" | null): void {
+    this.clearDelegateTimer(entry);
+    this.delegateSessions.delete(sessionId);
+    const turns = [...(entry.untilDone?.turns ?? []), entry.buffer.join("\n\n")].filter((text) => text.trim());
+    const kept: string[] = [];
+    let size = 0;
+    for (const text of turns.reverse()) {
+      if (kept.length > 0 && size + text.length > DELEGATE_ANSWER_CHARS) break;
+      kept.unshift(text);
+      size += text.length;
+    }
+    const met = end !== null && end !== "timeout" && end.state === "met";
+    const response = kept.join("\n\n") || t("server.supervisor.delegateNoText");
+    const note = end === "timeout" ? notFinished(`its time is up (${Math.round(DELEGATE_GOAL_MS / 60_000)} minutes)`) : met ? "[Allkin] Checked: what you asked for is done." : notFinished(end?.reason ? GOAL_ENDS[end.reason] : "it was stopped", end?.remark);
+    const cut = kept.length < turns.length ? "[Allkin] Its earlier answers are left out.\n\n" : "";
+    this.send(entry.originAgentId, { type: "delegate_response", requestId: entry.requestId, text: `${cut}${response}\n\n${note}` });
+    this.publishExchange(entry, targetAgentId, response, met);
+    this.discardDelegateSession(targetAgentId, sessionId, entry, response);
   }
 
   /**
@@ -1330,6 +1571,11 @@ export class AgentSupervisor extends EventEmitter {
    */
   private abandonDelegation(sessionId: string, entry: DelegateEntry): void {
     this.clearDelegateTimer(entry);
+    if (entry.untilDone) {
+      // Hours of work for nobody otherwise: its turn stops, and what it asked of others.
+      this.interrupt(entry.targetAgentId, sessionId, true);
+      this.stopRunsFor(sessionId);
+    }
     this.delegateSessions.delete(sessionId);
     this.discardDelegateSession(
       entry.targetAgentId,
@@ -1383,6 +1629,9 @@ export class AgentSupervisor extends EventEmitter {
   }
 
   private handleDelegateChildEvent(targetAgentId: string, entry: DelegateEntry, message: WorkerToParentMessage): void {
+    if (entry.untilDone && "sessionId" in message) {
+      this.emit("run_event", { agentId: targetAgentId, sessionId: message.sessionId, message } as AgentEvent);
+    }
     if (message.type === "assistant_text") {
       entry.buffer.push(message.text);
       return;
@@ -1400,6 +1649,16 @@ export class AgentSupervisor extends EventEmitter {
     // l'agent délégué reçoit une annulation et poursuit par écrit.
     if (message.type === "form_request") {
       this.respondForm(targetAgentId, message.sessionId, message.requestId, null);
+      return;
+    }
+
+    if (entry.untilDone) {
+      // The end of a turn is not the end of the request: the loop decides, and
+      // it alone hears a session no page shows (goalEnded gives the answer).
+      if (message.type === "turn_done") {
+        entry.untilDone.turns.push(entry.buffer.join("\n\n"));
+        entry.buffer = [];
+      }
       return;
     }
 
@@ -1445,10 +1704,35 @@ export class AgentSupervisor extends EventEmitter {
     if (!getAgent(agentId)) return Promise.reject(new Error(t("server.supervisor.taskAgentNotFound", { agent: agentId })));
     if (getAgent(agentId)?.disabled) return Promise.reject(new AgentDisabledError(agentId));
     if (this.paused) return Promise.reject(new AgentsPausedError());
-    const timeoutMs = options.timeoutMs ?? TASK_TIMEOUT_MS;
-    const keepSession = options.keepSession === true;
     this.ensureAwake(agentId);
     const sessionId = options.sessionId ?? createSession(agentId);
+    return this.openTask(agentId, sessionId, options, () => {
+      let modelText: string | undefined;
+      if (options.untilDone) {
+        const guidance = this.startRunGoal?.(agentId, sessionId, options.untilDone.goal, options.untilDone.run) ?? null;
+        // A session that takes no goal runs once, as without the setting.
+        if (guidance === null) this.taskSessions.get(sessionId)!.untilDone = false;
+        else modelText = `${text}\n\n${guidance}`;
+      }
+      this.sendUserMessage(agentId, sessionId, text, options.attachments ?? [], undefined, options.autoApprove !== true, false, modelText);
+    });
+  }
+
+  /**
+   * A run "until it is done" that a restart of the server cut: what its goal
+   * will do from now on is followed again, under the rules it left with.
+   * Nothing is sent here: the loop takes the goal up (server/goals.ts).
+   */
+  followRun(agentId: string, sessionId: string, options: Pick<TaskOptions, "actor" | "autoApprove" | "timeoutMs">): Promise<TaskResult> {
+    return this.openTask(agentId, sessionId, { ...options, keepSession: true, untilDone: true }, () => {});
+  }
+
+  private openTask(
+    agentId: string,
+    sessionId: string,
+    options: Omit<TaskOptions, "untilDone"> & { untilDone?: unknown },
+    start: () => void
+  ): Promise<TaskResult> {
     return new Promise<TaskResult>((resolve, reject) => {
       const entry: TaskEntry = {
         agentId,
@@ -1457,28 +1741,44 @@ export class AgentSupervisor extends EventEmitter {
         timer: null,
         resolve,
         reject,
-        keepSession,
+        keepSession: options.keepSession === true,
+        unattended: options.autoApprove !== true,
+        untilDone: Boolean(options.untilDone),
+        timeoutMs: options.timeoutMs ?? TASK_TIMEOUT_MS,
         ...(options.actor ? { actor: options.actor } : {}),
         ...(options.onText ? { onText: options.onText } : {}),
       };
-      entry.timer = setTimeout(() => {
-        // The session of a task is thrown away at its end: the line names the agent.
-        logEvent("agent.turn.interrupted", {
-          actor: { kind: "system" },
-          target: keepSession ? { kind: "session", id: sessionId, agentId } : { kind: "agent", id: agentId, name: getAgent(agentId)?.name ?? agentId },
-          data: { reason: "timeout", minutes: Math.round(timeoutMs / 60_000) },
-        });
-        this.interrupt(agentId, sessionId, true);
-        this.finishTask(sessionId, new TaskTimeoutError(Math.round(timeoutMs / 60_000)));
-      }, timeoutMs);
-      entry.timer.unref?.();
       this.taskSessions.set(sessionId, entry);
+      this.armTask(sessionId, entry);
       try {
-        this.sendUserMessage(agentId, sessionId, text, options.attachments ?? [], undefined, options.autoApprove !== true);
+        start();
       } catch (error) {
         this.finishTask(sessionId, error instanceof Error ? error : new Error(String(error)));
       }
     });
+  }
+
+  /** The time a task has — each of its turns, for a run until it is done. */
+  private armTask(sessionId: string, entry: TaskEntry): void {
+    if (entry.timer) clearTimeout(entry.timer);
+    const { agentId, timeoutMs, keepSession } = entry;
+    const minutes = Math.round(timeoutMs / 60_000);
+    entry.timer = setTimeout(() => {
+      // Held by the emergency stop, or until a subscription's limit lifts: nothing hangs.
+      if (entry.untilDone && (this.paused || this.goalWaits?.(agentId, sessionId))) {
+        this.armTask(sessionId, entry);
+        return;
+      }
+      // The session of a task is thrown away at its end: the line names the agent.
+      logEvent("agent.turn.interrupted", {
+        actor: { kind: "system" },
+        target: keepSession ? { kind: "session", id: sessionId, agentId } : { kind: "agent", id: agentId, name: getAgent(agentId)?.name ?? agentId },
+        data: { reason: "timeout", minutes },
+      });
+      this.interrupt(agentId, sessionId, true);
+      this.finishTask(sessionId, new TaskTimeoutError(minutes));
+    }, timeoutMs);
+    entry.timer.unref?.();
   }
 
   private handleTaskChildEvent(entry: TaskEntry, message: WorkerToParentMessage): void {
@@ -1507,6 +1807,8 @@ export class AgentSupervisor extends EventEmitter {
       // A tool's task at work: the profile lights up what it uses, and shows its sub-agents.
       this.emit("event", { agentId: entry.agentId, sessionId, message } satisfies AgentEvent);
     }
+    // Until it is done: the loop says when (goalEnded), past a turn that failed too.
+    if (entry.untilDone) return;
     if (message.type === "turn_done") {
       this.finishTask(sessionId, null, { text: entry.buffer.join("\n\n"), usage: message.usage, sessionId });
     } else if (message.type === "error") {
@@ -1519,6 +1821,11 @@ export class AgentSupervisor extends EventEmitter {
     if (!entry) return;
     this.taskSessions.delete(sessionId);
     if (entry.timer) clearTimeout(entry.timer);
+    // Over before its goal (its time, a message that could not leave): the goal waits for the user.
+    if (entry.untilDone && error) {
+      this.stopRunsFor(sessionId);
+      this.dropRunGoal?.(entry.agentId, sessionId, true, error.message);
+    }
     try {
       // An action's conversation stays as an `allkin run` always left it: a
       // sub-agent it sent in the background may still answer there.

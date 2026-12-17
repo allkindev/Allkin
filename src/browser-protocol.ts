@@ -97,6 +97,8 @@ export const BROWSER_LIMITS = {
   screenshotMaxWidth: 1280,
   screenshotBytes: 2_000_000,
   downloadBytes: 100 * 1024 * 1024,
+  /** How long a reply waits for a download under way; it goes on after it, told at the next one. */
+  downloadWaitMs: 45_000,
   /** What the thread keeps of a result. */
   outputChars: 4_000,
   /** The viewport of the agent's browser: what the live view shows. */
@@ -137,6 +139,11 @@ export interface BrowserNavigateResult {
   snapshot: string;
   dialog?: BrowserDialog;
   blocked?: BrowserBlock;
+  /** The address was a file, not a page: downloaded (the reply's `downloads`,
+   *  once landed), the page shown is still the one before. */
+  file?: true;
+  /** The PDFs the page shows inside itself. */
+  pdfs?: string[];
 }
 
 export interface BrowserReadResult {
@@ -149,6 +156,8 @@ export interface BrowserReadResult {
   /** read `text`: characters left after `offset` + what was sent. */
   remaining?: number;
   dialog?: BrowserDialog;
+  /** The PDFs the page shows inside itself. */
+  pdfs?: string[];
 }
 
 export interface BrowserActResult {
@@ -182,6 +191,8 @@ export interface BrowserDownloadRecord {
   name: string;
   bytes: number;
   url: string;
+  /** The folder already held it, byte for byte: nothing new was written. */
+  known?: true;
 }
 
 /** A browser as the server lists it (Settings › Browser and computers, the live view). */

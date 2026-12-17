@@ -162,7 +162,7 @@ export async function reviewConversation(agentId: string, sessionId: string): Pr
     } finally {
       clearTimeout(timer);
     }
-    if (result) recordReviewUsage(agentId, sessionId, base, agent.accountId, result, Date.now() - started);
+    if (result) recordOneShotUsage(agentId, sessionId, base, agent.accountId, result, Date.now() - started);
     // A failure written as an answer (see session-compact.ts): nothing to apply.
     if (!result || result.is_error || result.subtype !== "success" || /API Error|Failed to authenticate/i.test(answer)) return 0;
     const ops = parseOps(answer);
@@ -201,8 +201,9 @@ export async function reviewConversation(agentId: string, sessionId: string): Pr
   }
 }
 
-/** The call's tokens, in the agent's ledger, like a turn of the conversation it read. */
-function recordReviewUsage(
+/** The tokens of a one-shot call of the server (a review, the check of a goal), in the
+ *  agent's ledger, like a turn of the conversation it read. */
+export function recordOneShotUsage(
   agentId: string,
   sessionId: string,
   base: ReturnType<typeof readConfig>,
@@ -236,6 +237,6 @@ function recordReviewUsage(
       models,
     });
   } catch (error) {
-    console.error(`[memory] usage of the review of ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`[memory] usage of a call for ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

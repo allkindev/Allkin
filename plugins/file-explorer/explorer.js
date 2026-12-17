@@ -89,7 +89,7 @@ const FX = {
 const FX_BY_EXT = {
   png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image", svg: "image", bmp: "image", heic: "image", avif: "image",
   mp4: "video", mov: "video", webm: "video", mkv: "video", avi: "video",
-  mp3: "audio", wav: "audio", ogg: "audio", flac: "audio", m4a: "audio",
+  mp3: "audio", wav: "audio", ogg: "audio", oga: "audio", opus: "audio", flac: "audio", m4a: "audio", aac: "audio", weba: "audio",
   pdf: "pdf",
   zip: "archive", tar: "archive", gz: "archive", tgz: "archive", bz2: "archive", xz: "archive", "7z": "archive", rar: "archive",
   sh: "script", bash: "script", zsh: "script", py: "script", rb: "script", pl: "script",
@@ -607,11 +607,22 @@ function entreesVisibles() {
   return q ? entries.filter((e) => normaliser(e.name).includes(q)) : entries;
 }
 
-function renderDataTable() {
+/** `keep`: the folder changed on the disk while it is shown. The rows of the
+ *  items that did not change stay the same nodes, so that nothing moves under
+ *  the pointer, the finger or the focus; only what changed is drawn. */
+function renderDataTable({ keep = false } = {}) {
   updateSortIndicators();
   el("data-table").classList.toggle("select-mode", dataViewState.selectMode);
   const bodyEl = el("data-table-body");
-  bodyEl.innerHTML = "";
+  const gardees = new Map();
+  if (keep) for (const row of bodyEl.querySelectorAll(".data-row[data-path]")) gardees.set(row.dataset.path, row);
+  // What is drawn goes before this row, the first of those still in place.
+  let place = null;
+  if (gardees.size) {
+    for (const row of [...bodyEl.children]) if (!row.dataset.path) row.remove();
+    place = bodyEl.firstElementChild;
+  } else bodyEl.innerHTML = "";
+  const poser = (node) => bodyEl.insertBefore(node, place);
   const agent = dataViewState.agent;
   const entries = entreesVisibles();
   const template = el("data-row-template");
@@ -632,7 +643,16 @@ function renderDataTable() {
     row.querySelector(".data-row-select").innerHTML = "";
     row.querySelector(".data-row-actions").innerHTML = "";
     row.addEventListener("click", () => loadDataPath(parent));
-    bodyEl.appendChild(node);
+    poser(node);
+  }
+
+  // The rows of what is gone, or changed, first: the others then follow.
+  const voulues = new Map(entries.map((entry) => [joinDataPath(dataViewState.path, entry.name), signatureLigne(entry)]));
+  for (const [chemin, row] of gardees) {
+    if (voulues.get(chemin) === row.signature) continue;
+    if (row === place) place = row.nextElementSibling;
+    row.remove();
+    gardees.delete(chemin);
   }
 
   if (entries.length === 0) {
@@ -654,9 +674,16 @@ function renderDataTable() {
   }
 
   for (const entry of entries) {
+    const entryPath = joinDataPath(dataViewState.path, entry.name);
+    const gardee = gardees.get(entryPath);
+    if (gardee) {
+      if (gardee === place) place = gardee.nextElementSibling;
+      else poser(gardee);
+      continue;
+    }
     const node = template.content.cloneNode(true);
     const row = node.querySelector(".data-row");
-    const entryPath = joinDataPath(dataViewState.path, entry.name);
+    row.signature = signatureLigne(entry);
     poserIcone(row.querySelector(".data-row-icon"), entry, entryPath);
     row.querySelector(".data-row-name-text").textContent = entry.name;
     row.querySelector(".data-row-name-text").title = entry.name;
@@ -736,9 +763,32 @@ function renderDataTable() {
       await supprimerElements([entryPath], entry.name);
     });
 
-    bodyEl.appendChild(node);
+    poser(node);
+  }
+  marquerSon();
+}
+
+/** All that a row shows or allows of its item. */
+const signatureLigne = (entry) => JSON.stringify([dataViewState.agent?.id, dataViewState.folderLock, entry]);
+
+/** The sound being listened to (core.sound, 2026-12-17) is marked on its row:
+ *  three moving bars in place of its icon, until another takes its place. */
+function marquerSon() {
+  const agentId = dataViewState.agent?.id;
+  if (!core.sound || !agentId) return;
+  for (const row of el("data-table-body").querySelectorAll(".data-row[data-path]")) {
+    const path = isAllkin() ? toAbsolute(row.dataset.path) : row.dataset.path;
+    const ecoute = core.sound.isCurrent({ agentId, path });
+    if (!ecoute && !row.classList.contains("is-sounding")) continue;
+    row.classList.toggle("is-sounding", ecoute);
+    const tuile = row.querySelector(".data-row-icon");
+    if (ecoute) tuile.innerHTML = core.sound.equalizer();
+    else poserIcone(tuile, { type: "file", name: row.dataset.path.split("/").pop() }, row.dataset.path);
   }
 }
+core.sound?.on((what) => {
+  if (what === "track" || what === "state") marquerSon();
+});
 
 /** Opens a file of the view in its editor — or, on the machine, as its lock
  *  allows: the event log and the rules of sudo in the read-only viewer, a
@@ -1813,6 +1863,70 @@ el("data-ctx-delete").addEventListener("click", async () => {
  *  was asked (another folder, another window) is not shown. */
 let dataRequest = 0;
 
+/** What a listing says of the folder, beside its items. */
+function retenirDossier(agent, { writable, lock, bin, canWrite, root, folder }) {
+  // "Edit as root" is offered only where the server says sudo would answer.
+  dataViewState.root = agent.id === ALLKIN_SCOPE && root === true;
+  // The machine in read-only mode (chosen here, or on another device): the
+  // same view, where nothing changes — the server refuses it all the same.
+  dataViewState.readOnly = agent.id === ALLKIN_SCOPE && writable === false;
+  if (agent.id === ALLKIN_SCOPE) renderAllkinMode(!dataViewState.readOnly);
+  dataViewState.folderLock =
+    agent.id === ALLKIN_SCOPE ? (lock ?? (dataViewState.readOnly ? "readOnly" : canWrite === false ? "noWrite" : null)) : null;
+  dataViewState.bin = agent.id === ALLKIN_SCOPE ? (bin ?? null) : null;
+  dataViewState.folder = typeof folder === "string" ? folder : null;
+  // Nothing is created in a folder out of reach (the event log).
+  for (const id of ["data-upload-btn", "folder-new-btn", "file-new-btn"]) el(id).disabled = Boolean(dataViewState.folderLock);
+}
+
+/* ---- The folder shown follows the disk (2026-12-17, core.watchFolder) ----
+   An item added, removed or changed — by an agent, a command, another
+   device — shows by itself, the page where it was: its scroll, its filter,
+   its sort, its selection less what is gone. */
+let finSuivi = null;
+
+function suivreDossier(agent, path) {
+  const request = dataRequest;
+  finSuivi = core.watchFolder?.(agent.id, path, (news) => {
+    // Another folder was asked for since: its own listing comes.
+    if (dataViewState.agent !== agent || dataViewState.path !== path || request !== dataRequest) return;
+    if (news.gone) void quitterDossierDisparu(agent, path);
+    else montrerChangements(agent, news.listing);
+  }) ?? null;
+}
+
+function cesserDeSuivre() {
+  finSuivi?.();
+  finSuivi = null;
+}
+
+function montrerChangements(agent, listing) {
+  const avant = JSON.stringify([dataViewState.entries, dataViewState.folderLock, dataViewState.root]);
+  retenirDossier(agent, listing);
+  // One's own change, drawn already when it was made.
+  if (JSON.stringify([listing.entries, dataViewState.folderLock, dataViewState.root]) === avant) return;
+  dataViewState.entries = listing.entries;
+  const presents = new Set(listing.entries.map((entry) => joinDataPath(dataViewState.path, entry.name)));
+  for (const chemin of [...dataViewState.selected]) if (!presents.has(chemin)) dataViewState.selected.delete(chemin);
+  renderDataTable({ keep: true });
+  updateDataMenuActionsState();
+}
+
+/** The folder shown was deleted, moved or renamed: the nearest one still there. */
+async function quitterDossierDisparu(agent, path) {
+  const request = dataRequest;
+  const encore = () => dataViewState.agent === agent && request === dataRequest;
+  for (let parent = path; parent; ) {
+    parent = parent.includes("/") ? parent.slice(0, parent.lastIndexOf("/")) : "";
+    const la = await api(`/api/agents/${agent.id}/data?path=${encodeURIComponent(parent)}`).then(() => true, () => false);
+    if (!encore()) return;
+    if (!la) continue;
+    bulle(t("plugin.file-explorer.folder.gone", { name: path.split("/").pop() }), "ko");
+    await loadDataPath(parent);
+    return;
+  }
+}
+
 async function loadDataPath(path) {
   const agent = dataViewState.agent;
   if (!agent) return;
@@ -1820,21 +1934,13 @@ async function loadDataPath(path) {
   const tab = dataViewState.tab?.kind === "files" && dataViewState.tab.agentId === agent.id ? dataViewState.tab : null;
   const request = ++dataRequest;
   el("data-error").classList.add("hidden");
+  // Followed from before it is read: nothing is missed in between.
+  suivreDossier(agent, path);
   try {
-    const { entries, writable, lock, bin, canWrite, root, folder } = await api(`/api/agents/${agent.id}/data?path=${encodeURIComponent(path)}`);
+    const listing = await api(`/api/agents/${agent.id}/data?path=${encodeURIComponent(path)}`);
     if (request !== dataRequest) return;
-    // "Edit as root" is offered only where the server says sudo would answer.
-    dataViewState.root = agent.id === ALLKIN_SCOPE && root === true;
-    // The machine in read-only mode (chosen here, or on another device): the
-    // same view, where nothing changes — the server refuses it all the same.
-    dataViewState.readOnly = agent.id === ALLKIN_SCOPE && writable === false;
-    if (agent.id === ALLKIN_SCOPE) renderAllkinMode(!dataViewState.readOnly);
-    dataViewState.folderLock =
-      agent.id === ALLKIN_SCOPE ? (lock ?? (dataViewState.readOnly ? "readOnly" : canWrite === false ? "noWrite" : null)) : null;
-    dataViewState.bin = agent.id === ALLKIN_SCOPE ? (bin ?? null) : null;
-    dataViewState.folder = typeof folder === "string" ? folder : null;
-    // Nothing is created in a folder out of reach (the event log).
-    for (const id of ["data-upload-btn", "folder-new-btn", "file-new-btn"]) el(id).disabled = Boolean(dataViewState.folderLock);
+    const { entries } = listing;
+    retenirDossier(agent, listing);
     // Un filtre vaut pour le dossier où on l'a tapé.
     if (path !== dataViewState.path) {
       dataViewState.filter = "";
@@ -1866,6 +1972,8 @@ async function loadDataPath(path) {
     if (request !== dataRequest) return;
     el("data-error").textContent = err.message;
     el("data-error").classList.remove("hidden");
+    // The folder of before is still the one shown.
+    if (dataViewState.path !== path) suivreDossier(agent, dataViewState.path);
   }
 }
 
@@ -2292,6 +2400,7 @@ window.Allkin.registerTabKind("files", {
   tooltip: (tab) => filesWindowTooltip(tab),
   scroller: () => document.querySelector("#data-view .data-table-wrap"),
   activate: (tab) => openFilesTabView(tab),
+  leave: () => cesserDeSuivre(),
 });
 
 

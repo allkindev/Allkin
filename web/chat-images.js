@@ -17,7 +17,24 @@
    goes with it. Sending to a mission attaches it to the sheet. Both copy the
    file, as picking it by hand would: no right is involved. */
 
-const CHAT_IMAGE_HOLDERS = ".msg-image-thumb, img.md-img[data-zoom], .msg-files-img";
+const CHAT_IMAGE_HOLDERS = ".msg-image-thumb, img.md-img[data-zoom], img.md-img[data-remote], .msg-files-img";
+
+/* A fourth kind since 2026-12-15: an image of another site an agent named in
+   a message, shown once the user asked for it (markdown.js, mdRemoteImage).
+   It is no file of Allkin's: the viewer enlarges it, and its menu holds what
+   an address allows -- open it in the browser, copy it -- and nothing that
+   needs a file (the editor, a conversation, a mission). */
+function chatRemoteImage(img) {
+  let url;
+  try {
+    url = new URL(img.currentSrc || img.src);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const name = decodeURIComponent(url.pathname.split("/").pop() || "") || url.host;
+  return { src: url.href, remote: true, host: url.host, name, caption: img.alt || name };
+}
 
 /** The image an address of Allkin's serves: { src, agentId, path, name, caption }, or null. */
 function chatImageFromSrc(src, caption = "") {
@@ -41,7 +58,8 @@ function chatImageOf(target) {
   const holder = node?.closest?.(CHAT_IMAGE_HOLDERS);
   if (!holder) return null;
   const img = holder instanceof HTMLImageElement ? holder : holder.querySelector("img");
-  const image = img ? chatImageFromSrc(img.currentSrc || img.src, img.alt) : null;
+  const remote = img?.matches("img.md-img[data-remote]");
+  const image = !img ? null : remote ? chatRemoteImage(img) : chatImageFromSrc(img.currentSrc || img.src, img.alt);
   return image ? { image, holder } : null;
 }
 
@@ -353,6 +371,13 @@ function chatImageMenuItems(image, { viewer = false } = {}) {
     closeImageViewer();
     action();
   };
+  if (image.remote) {
+    return [
+      !viewer && { label: t("chat.image.enlarge"), icon: "zoomIn", onClick: () => openImageViewer(image) },
+      { label: t("chat.image.remote.open"), icon: "open", meta: image.host, onClick: () => window.open(image.src, "_blank", "noopener,noreferrer") },
+      { label: t("chat.image.remote.copy"), icon: "copy", onClick: () => copyRemoteImageAddress(image) },
+    ];
+  }
   return [
     !viewer && { label: t("chat.image.enlarge"), icon: "zoomIn", onClick: () => openImageViewer(image) },
     { label: t("chat.image.openTab"), icon: "doc", onClick: leave(() => openMessageFile(image.agentId, image)) },
@@ -409,6 +434,16 @@ function chatImageMissionEntries(image) {
       return { label: missionLabel(mission), iconHtml: glyphSvg(FILE_GLYPHS.text), meta: agents.length ? agentNamesList(agents) : "", onClick: send(mission) };
     }),
   ];
+}
+
+async function copyRemoteImageAddress(image) {
+  try {
+    await navigator.clipboard.writeText(image.src);
+    showToast(t("chat.image.remote.copied"));
+  } catch {
+    // The clipboard is refused (a page served without https): the address is shown to be copied by hand.
+    showToast(image.src, "ko");
+  }
 }
 
 function downloadChatImage(image) {

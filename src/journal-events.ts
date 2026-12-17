@@ -124,6 +124,16 @@ export const JOURNAL_EVENTS = {
   // The engine summarised the beginning of a conversation to free its context:
   // `trigger`, and the tokens `before` and `after`. The session as target.
   "session.compacted": { cat: "agents", level: "info" },
+  /* The goal of a conversation (server/goals.ts), the session as target —
+     never its text: set (signed by who set it), paused (`reason`, a warning
+     when it is not the user's doing), taken up again, met, given up.
+     `relaunches`: how many times the agent was sent back to the work. */
+  "goal.started": { cat: "agents", level: "info" },
+  "goal.paused": { cat: "agents", level: "info" },
+  "goal.resumed": { cat: "agents", level: "info" },
+  "goal.changed": { cat: "agents", level: "info" },
+  "goal.met": { cat: "agents", level: "info" },
+  "goal.cleared": { cat: "agents", level: "info" },
   "session.deleted": { cat: "agents", level: "info" },
   // A session the user named: `title` ("" when it went back to its first message's).
   "session.renamed": { cat: "agents", level: "info" },
@@ -174,6 +184,13 @@ export const JOURNAL_EVENTS = {
      the tree. Not coalesced: every sequence was approved, every one a line. */
   "computer.screen": { cat: "computers", level: "info" },
   "computer.stopped": { cat: "computers", level: "warning" },
+
+  /* A PDF an agent downloaded by its address, without its browser (pdf-tool.ts,
+     2026-12-16): signed by the agent — `name`, `bytes`, `site` —, and one that
+     did not come (`reason`: forbidden-site, blocked-network, too-large,
+     not-a-pdf, refused, unreachable…). The site, never the whole address. */
+  "web.downloaded": { cat: "agents", level: "info" },
+  "web.download.refused": { cat: "agents", level: "warning", coalesce: "data" },
 
   /* The browser of the agent (browser/engine.ts, browser-tool.ts,
      2026-11-04): a Chrome of its own on this machine, the agent as actor and
@@ -347,9 +364,12 @@ export const JOURNAL_EVENTS = {
      `event` (the type it waits for), `changed` (the fields). A run is one
      line, written when it ends (server/actions.ts) and signed by the action
      itself: `action.ran {trigger, event?, events?, session, duration}`,
-     `action.failed {reason: error | timeout, …}`, and `action.skipped
-     {reason: limit | paused | agent}` for a run that could not start. A line
-     signed by an action never starts an action on an event. */
+     `action.failed {reason: error | timeout | goal, …}`, and `action.skipped
+     {reason: limit | paused | agent | running}` for a run that could not
+     start. One that goes on until it is done (server/goals.ts) says how many
+     `relaunches` it took, and unfinished, why its goal stopped (`goal`): its
+     goal writes no line of its own. A line signed by an action never starts
+     an action on an event. */
   "action.created": { cat: "tasks", level: "info" },
   "action.changed": { cat: "tasks", level: "info" },
   "action.deleted": { cat: "tasks", level: "info" },

@@ -131,6 +131,15 @@ const es: Record<keyof typeof en, string> = {
   "http.notifications.failed": "{agent} ha encontrado un error",
   "http.notifications.stopped.title": "{agent} se ha detenido",
   "http.notifications.stopped.body": "Se reiniciaba en bucle: Allkin ha dejado de relanzarlo. Volverá a arrancar con el próximo mensaje.",
+  "http.notifications.goal.met": "{agent} ha alcanzado su objetivo",
+  "http.notifications.goal.paused": "{agent} ha puesto su objetivo en pausa",
+  "http.notifications.goal.waiting": "{agent} espera su aprobación para seguir con su objetivo",
+  "http.notifications.goal.needs_user": "Necesita una respuesta o una decisión suya.",
+  "http.notifications.goal.impossible": "Lo que se pide no se puede hacer.",
+  "http.notifications.goal.idle": "Han pasado varios turnos sin una sola acción.",
+  "http.notifications.goal.limit": "Se ha relanzado tantas veces como está permitido.",
+  "http.notifications.goal.failed": "Sus turnos fallan uno tras otro.",
+  "http.notifications.goal.disabled": "El agente está desactivado.",
   // ---- Workspaces ----
   "http.workspaces.notFound": "Workspace no encontrado.",
   // ---- Services ----
@@ -209,6 +218,7 @@ const es: Record<keyof typeof en, string> = {
   "http.firewall.busy": "Un cambio del cortafuegos espera su confirmación: espera un momento.",
   "http.firewall.unknownToken": "Demasiado tarde: el cambio se ha deshecho.",
   "http.firewall.noManager": "Allkin no sabe instalar paquetes en esta máquina.",
+  "http.firewall.packagesBusy": "Esta máquina ya está instalando software, casi siempre las actualizaciones del sistema. Espere a que terminen y vuelva a intentarlo.",
   "http.firewall.failed": "La máquina lo ha rechazado: {detail}",
   "http.firewall.failedNoDetail": "La máquina lo ha rechazado sin decir por qué.",
   "http.ssh.needsRoot": "Allkin no tiene derechos de administrador en esta máquina: no puede modificar el servidor SSH.",

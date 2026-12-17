@@ -317,6 +317,8 @@ export function buildSystemPrompt(agentId: string, sessionId?: string): string {
        de planifier doit savoir vers quoi renvoyer ; un agent qui l'a doit
        savoir que c'est le seul chemin. ~230 tokens, mis en cache dès le premier
        tour — le prix d'un `at` installé à la main est plus élevé. */
+    // Added on 2026-12-16: a user's copy of the rules may predate it.
+    shippedRule("allkin.turn"),
     rule("allkin.planification"),
     rights.systemAccess === "none" ? "" : machineBlock(),
     /* Ne concerne que les agents qui exécutent vraiment quelque chose. C'est

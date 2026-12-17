@@ -1,9 +1,11 @@
 import type { Attachment } from "../attachments.js";
 import type { EngineCommand } from "../engine-commands.js";
 import type { FormSpec, FormValues } from "../form-tool.js";
-import type { AgentExchangeRecord, ContextCompactRecord, ImageRecord, MediaRecord, MemoryRecord, MessageFile } from "../history.js";
+import type { AgentExchangeRecord, ContextCompactRecord, GoalRecord, ImageRecord, MediaRecord, MemoryRecord, MessageFile } from "../history.js";
 import type { RelayedEvent } from "../journal.js";
-import type { SubagentActivity } from "../runtime/agent-session.js";
+import type { SubagentActivity, TurnOutcome } from "../runtime/agent-session.js";
+import type { GoalRefusal } from "../goal-tool.js";
+import type { GoalView } from "./goals.js";
 import type { TurnUsageRecord } from "../usage-store.js";
 import type { ComputerRequestKind } from "../computers-protocol.js";
 import type { BrowserRequestKind } from "../browser-protocol.js";
@@ -22,8 +24,9 @@ export type ParentToWorkerMessage =
       delegateDepth?: number;
       /** Nobody is in front of the screen (a task run by program): no automatic approval. */
       unattended?: boolean;
-      /** An audit (server/agent-audit.ts): every tool call and its result go
-       *  up as tool_call / tool_result messages, for the server to judge. */
+      /** An audit (server/agent-audit.ts), or a goal under way
+       *  (server/goals.ts): every tool call and its result go up as
+       *  tool_call / tool_result messages, for the server to judge. */
       observeTools?: boolean;
       logged?: boolean;
       fresh?: boolean;
@@ -51,6 +54,10 @@ export type ParentToWorkerMessage =
   | { type: "computer_reply"; requestId: string; ok: boolean; result?: unknown; code?: string; message?: string }
   /* The answer of the agent's browser to a browser_call (browser/engine.ts). */
   | { type: "browser_reply"; requestId: string; ok: boolean; result?: unknown; code?: string; message?: string }
+  /* The server's answer to a goal_start (server/goals.ts). */
+  | { type: "goal_reply"; requestId: string; ok: boolean; code?: GoalRefusal }
+  // The tool calls of a live session reported from now on, or no longer.
+  | { type: "observe_tools"; sessionId: string; on: boolean }
   /* The machine's time zone changed (src/machine-time.ts): the worker reads
      it again, as the server did. */
   | { type: "time_zone_changed" };
@@ -133,7 +140,8 @@ export type WorkerToParentMessage =
   // The engine summarised the beginning of the conversation to free its
   // context: its line in the thread at once (it is in the history too).
   | { type: "context_compacted"; sessionId: string; timestamp: string; compact: ContextCompactRecord }
-  /* A session opened with `observeTools` (an audit, server/agent-audit.ts):
+  /* A session with `observeTools` (an audit, server/agent-audit.ts; a goal
+     under way, server/goals.ts):
      what was called, with which arguments, and what came back — digests, not
      the full texts (see AgentSession). The server judges them; the model's
      own account of what it did is never trusted. A `denied` result is a
@@ -151,8 +159,10 @@ export type WorkerToParentMessage =
   // usage absent si la comptabilité a échoué : le tour reste terminé, c'est
   // seulement la ligne de coût qui manque.
   // `queued`, set by the supervisor: messages sent during this turn that the
-  // agent starts on now — the session keeps working.
-  | { type: "turn_done"; sessionId: string; usage?: TurnUsageRecord; queued?: number }
+  // agent starts on now — the session keeps working. At least 1 while a goal
+  // is under way: the work is not over with the turn (keepsWorking).
+  // `outcome`: how it ended, when it was not by itself.
+  | { type: "turn_done"; sessionId: string; usage?: TurnUsageRecord; queued?: number; outcome?: TurnOutcome }
   | { type: "error"; sessionId: string; message: string }
   | { type: "closed"; sessionId: string }
   /* What the engine read of a subscription's windows in the headers of a
@@ -169,7 +179,12 @@ export type WorkerToParentMessage =
       targetAgentId: string;
       message: string;
       delegateDepth: number;
+      /** The answer waits until the task is checked as done (server/goals.ts). */
+      untilDone?: boolean;
     }
+  /* The agent sets the goal of its conversation (goal-tool.ts): the server
+     holds the goals (server/goals.ts) and answers with goal_reply. */
+  | { type: "goal_start"; requestId: string; sessionId: string; goal: string; proof?: string }
   | { type: "agent_created"; agentId: string }
   | { type: "agent_removed"; agentId: string }
   /* A request for one of the user's computers (computers-tool.ts): the
@@ -200,6 +215,24 @@ export interface AgentExchangeMessage {
   exchange: AgentExchangeRecord;
 }
 
+/**
+ * A step of a conversation's goal, made by the server (server/goals.ts): its
+ * line in the thread (`record`), or the answer to a /goal that changed nothing
+ * (`say`: where the goal stands, or why not); the goal as it stands now, null
+ * once it is gone; and what the session is doing (`now`: the server's clock),
+ * for the page's work indicator.
+ */
+export interface GoalMessage {
+  type: "goal";
+  sessionId: string;
+  timestamp: string;
+  record?: GoalRecord;
+  say?: "status" | "none" | GoalRefusal;
+  goal: GoalView | null;
+  work: SessionWork | null;
+  now: number;
+}
+
 /** Ce qu'un client web peut recevoir : les messages du worker, plus ceux que le
  *  superviseur synthétise lui-même. */
 /** One line of what a working session did: a tool call, or the phase it is in. */
@@ -221,4 +254,4 @@ export interface SessionWork {
   steps: WorkStep[];
 }
 
-export type ClientEventMessage = WorkerToParentMessage | AgentExchangeMessage;
+export type ClientEventMessage = WorkerToParentMessage | AgentExchangeMessage | GoalMessage;

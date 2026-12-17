@@ -182,6 +182,9 @@ export async function socketRequest(
  * approval off for it — unless the task carries `autoApprove`, the setting the
  * owner ticks on the task itself: then what the agent is allowed to run
  * without asking, it also runs here.
+ *
+ * `untilDone`, another setting of the action: the server carries what it asks
+ * to its end, over as many turns as it takes, and says when it is over.
  */
 /** `allkin notify "<title>" ["<text>"]`: a notification in the interface,
  *  from a script (one a shortcut runs, most often). */
@@ -256,7 +259,7 @@ export async function callServiceCli(args: string[]): Promise<void> {
   });
 }
 
-export async function runAgentOnce(agentId: string, message: string, autoApprove = false): Promise<void> {
+export async function runAgentOnce(agentId: string, message: string, autoApprove = false, untilDone = false): Promise<void> {
   let socket: Socket;
   try {
     socket = await connectSocket();
@@ -283,7 +286,7 @@ export async function runAgentOnce(agentId: string, message: string, autoApprove
           sessionId = String(msg.sessionId);
           // `action`: the server runs it as an action (server/actions.ts); an
           // older one ignores the flag and the refusals below still hold.
-          writeLine(socket, { type: "message", agentId, sessionId, text: message, unattended: !autoApprove, action: true });
+          writeLine(socket, { type: "message", agentId, sessionId, text: message, unattended: !autoApprove, action: true, ...(untilDone ? { untilDone } : {}) });
           break;
         case "assistant_text":
           console.log(String(msg.text));
@@ -313,11 +316,21 @@ export async function runAgentOnce(agentId: string, message: string, autoApprove
           console.error("[allkin run] form cancelled automatically (non-interactive run).");
           break;
         case "turn_done":
+          // Until it is done, a turn is not the end: the server says it.
+          if (!untilDone) finish();
+          break;
+        case "action_done":
+          if (msg.ok !== true) {
+            if (msg.error) console.error(String(msg.error));
+            failed = true;
+          }
           finish();
           break;
         case "session_error":
         case "error":
           console.error(String(msg.message));
+          // A turn that failed is tried again: the end comes with action_done.
+          if (untilDone && msg.sessionId) break;
           failed = true;
           finish();
           break;
@@ -343,7 +356,7 @@ export async function runAgentOnce(agentId: string, message: string, autoApprove
  * time (2026-11-05). The server sends the mission as that action
  * (server/actions.ts) and says when the run ends; nothing is streamed here.
  */
-export async function runMissionOnce(missionId: string, autoApprove = false): Promise<void> {
+export async function runMissionOnce(missionId: string, autoApprove = false, untilDone = false): Promise<void> {
   let socket: Socket;
   try {
     socket = await connectSocket();
@@ -373,7 +386,7 @@ export async function runMissionOnce(missionId: string, autoApprove = false): Pr
       resolve();
     });
     socket.once("close", () => resolve());
-    writeLine(socket, { type: "mission_action", missionId, autoApprove });
+    writeLine(socket, { type: "mission_action", missionId, autoApprove, ...(untilDone ? { untilDone } : {}) });
   });
   socket.end();
   if (failed) process.exitCode = 1;
