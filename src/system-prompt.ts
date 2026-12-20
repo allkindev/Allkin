@@ -16,6 +16,7 @@ import { detectDistro, detectPackageManager, detectPrivileges } from "./env-dete
 import { readHistory } from "./history.js";
 import { optionalRule, rule, shippedRule } from "./prompt-templates.js";
 import { readConfig } from "./config.js";
+import { accountSearchesTheWeb } from "./ai-accounts.js";
 import { DEFAULT_LANGUAGE, LANGUAGE_NAMES, resolveLanguage } from "./language.js";
 import { t, type MessageKey } from "./i18n.js";
 import type { HistoryEvent } from "./history.js";
@@ -330,7 +331,7 @@ export function buildSystemPrompt(agentId: string, sessionId?: string): string {
     otherAgentsBlock(agentId, reachableAgents(meta, others)),
     enabledServicesBlock(agentId),
     memoryBlock(agentId, rights),
-    rightsBlock(self, others),
+    rightsBlock(self, others, { webSearch: accountSearchesTheWeb(meta?.accountId) }),
     historyBlock,
     /* Last, so that it has the final word over a role or a rule written in
        another language: the rules file is in French, the user may not be. */

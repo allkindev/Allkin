@@ -96,7 +96,7 @@ export async function generateClaudeMd(input: GenerateClaudeMdInput): Promise<st
       tools: [],
       mcpServers: {},
       allowedTools: [],
-      env: resolveApiKeyEnv(config),
+      env: await resolveApiKeyEnv(config),
       ...(config.model ? { model: config.model } : {}),
     },
   })) {

@@ -126,6 +126,7 @@ const es: Record<keyof typeof en, string> = {
   "data.speech.refused": "{label} ha rechazado la clave ({detail})",
   "data.speech.unreachable": "No se puede contactar con {label} ({detail})",
   "data.speech.provider": "{label} ha respondido con un error ({detail})",
+  "data.speech.speaker": "Interlocutor {n}",
   "data.imageGen.cloudflare.model.flux": "FLUX.1 schnell: mejor resultado, cuadrado",
   "data.imageGen.cloudflare.model.sdxl": "SDXL Lightning: muy rápido, todos los formatos",
   "data.imageGen.cloudflare.model.dreamshaper": "DreamShaper 8: ilustración, rápido",

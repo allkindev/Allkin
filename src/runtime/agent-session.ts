@@ -16,7 +16,8 @@ import {
   type ThinkingConfig,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { PostToolUseFailureHookInput, PostToolUseHookInput, PreToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
-import { resolveApiKeyEnv, type AllkinConfig } from "../config.js";
+import { namesClaudeModels, resolveApiKeyEnv, searchesTheWeb, type AllkinConfig } from "../config.js";
+import { watchGateway, type GatewayWait } from "../translation-gateway/server.js";
 import { buildSystemPrompt } from "../system-prompt.js";
 import { createRunCommandMcpServer, type CommandExecutedRecord } from "../run-command-tool.js";
 import { ensureAgentDataDir } from "../agent-data.js";
@@ -59,6 +60,7 @@ import { sessionFilePath } from "../agents-store.js";
 import { buildContentBlocks, messageFiles, type Attachment } from "../attachments.js";
 import { ASK_FORM_TOOL_NAME, createAskFormMcpServer, type FormSpec, type FormValues } from "../form-tool.js";
 import { recordTurnUsage, turnDelta, type TokenCounters, type TurnUsageRecord } from "../usage-store.js";
+import { readContextFill, readContextReport, withTimeout, type ContextFill, type ContextReport } from "../context-usage.js";
 import { createConfineFilesHook, createMissingFileHook, SDK_FILE_TOOLS, SDK_FILE_TOOLS_MATCHER, type WorkFolderRoot } from "../file-tools-hook.js";
 import { pdfReadHook, READ_PDF_TOOL_NAME } from "../pdf-tool.js";
 import { ensureSkillsDirs, SKILLS_PLUGIN_NAME, SKILLS_PLUGIN_ROOT } from "../skills-store.js";
@@ -173,6 +175,7 @@ function toolItem(nom: string, entree: Record<string, unknown>, dataDir: string)
       return texte("path") || undefined;
     // A PDF (pdf-tool.ts), Word and Excel (office-tool.ts): the document, named like a file.
     case READ_PDF_TOOL_NAME:
+    case "mcp__allkin-library__library_add":
     case "mcp__allkin-office__office_read":
     case "mcp__allkin-office__office_edit_doc":
     case "mcp__allkin-office__office_edit_sheet":
@@ -227,6 +230,17 @@ function describeToolUse(nom: string, entree: Record<string, unknown>): string {
       return t("server.agentSession.activity.read", { path: court(texte("url"), 45) || fichier(texte("path")) });
     case "mcp__allkin-office__office_read":
       return t("server.agentSession.activity.read", { path: fichier(texte("path")) });
+    // The library (library-tool.ts): a file kept and read, a search, a source read again.
+    case "mcp__allkin-library__library_add":
+      return t("server.agentSession.activity.read", { path: fichier(texte("path")) });
+    case "mcp__allkin-library__library_search":
+      return t("server.agentSession.activity.search", { query: court(texte("query"), 30) });
+    case "mcp__allkin-library__library_read":
+      return t("server.agentSession.activity.read", { path: court(texte("id"), 45) });
+    case "mcp__allkin-library__library_list":
+      return t("server.agentSession.activity.list");
+    case "mcp__allkin-library__library_forget":
+      return t("server.agentSession.activity.delete", { path: court(texte("id")) });
     case "mcp__allkin-office__office_edit_doc":
     case "mcp__allkin-office__office_edit_sheet":
     case "mcp__allkin-office__office_create":
@@ -757,6 +771,8 @@ export class AgentSession extends EventEmitter {
   /** A turn runs (from its message to its result), and someone asked to
    *  interrupt it: an interrupted turn is not a failure (journalTurnEnd). */
   private turnRunning = false;
+  /** When the turn in flight started: a wait older than it is not its own (providerWait). */
+  private turnStartedAt = 0;
   private interruptAsked = false;
   /** The commands of the engine this server sent (engineCommand()), by
    *  message: the one kind of "/" that reaches the engine unmarked. */
@@ -837,6 +853,15 @@ export class AgentSession extends EventEmitter {
     const voulu = model?.trim() || this.config.model?.trim() || undefined;
     if (voulu === this.model) return;
     this.model = voulu;
+    if (this.activeQuery && namesClaudeModels(this.config)) {
+      /* The engine's own requests were given the former model when it
+         started (resolveApiKeyEnv): it starts again, as for a change of
+         effort, and the thread is taken up where it was. */
+      this.redemarrage = true;
+      this.releaseTurnGate?.();
+      this.queue.interrompre();
+      return;
+    }
     await this.activeQuery?.setModel(voulu).catch(() => {
       /* Un CLI qui refuse le changement à chaud ne doit pas casser la session :
          le modèle est enregistré sur l'agent de toute façon, et s'appliquera à
@@ -943,6 +968,50 @@ export class AgentSession extends EventEmitter {
       this.started = true;
       void this.run();
     }
+  }
+
+  /**
+   * How full the model's context is once a turn ended, for the gauge of the
+   * conversation's band: the engine's own figures, read from the usage of
+   * its last response — no model call, no token-count call. A reading that
+   * fails or takes too long is no reading: the turn ends all the same.
+   */
+  private async contextFill(active: Query): Promise<ContextFill | undefined> {
+    try {
+      return readContextFill(await withTimeout(active.getContextUsage({ detail: "summary" }), 1500));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * What fills the model's context, by category, for the window of the
+   * gauge (2026-12-18). Counted by the provider when it can ("full"), else
+   * the engine's estimate ("summary"); neither calls the model. A
+   * conversation asleep is taken up again first — the engine starts and
+   * waits, nothing is sent to it. Throws when the engine gives nothing.
+   */
+  async contextUsage(): Promise<ContextReport> {
+    if (this.closed) throw new Error("closed");
+    if (!this.started) {
+      this.started = true;
+      void this.run();
+    }
+    const until = Date.now() + 15_000;
+    while (!this.activeQuery) {
+      if (this.closed || Date.now() > until) throw new Error("no engine");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const active = this.activeQuery;
+    for (const detail of ["full", "summary"] as const) {
+      try {
+        const report = readContextReport(await withTimeout(active.getContextUsage({ detail }), detail === "full" ? 20_000 : 5000), detail);
+        if (report) return report;
+      } catch {
+        // The provider counts no tokens, or the engine is busy: the next way.
+      }
+    }
+    throw new Error("no report");
   }
 
   /** The note that tells the agent of its work folder, when that changed
@@ -1241,7 +1310,7 @@ export class AgentSession extends EventEmitter {
    * write per turn, negligible next to a model call. Unreadable accounting
    * must never break the conversation, hence the try/catch.
    */
-  private recordUsage(message: SDKResultMessage): TurnUsageRecord | undefined {
+  private recordUsage(message: SDKResultMessage, context?: ContextFill): TurnUsageRecord | undefined {
     try {
       const cumulative: Record<string, TokenCounters> = {};
       for (const [model, usage] of Object.entries(message.modelUsage ?? {})) cumulative[model] = modelCounters(usage);
@@ -1294,6 +1363,7 @@ export class AgentSession extends EventEmitter {
         models,
         ...(Object.keys(this.subagentUsage).length > 0 ? { subagents: this.subagentUsage } : {}),
         ...(this.screenUsage.count > 0 ? { screens: this.screenUsage } : {}),
+        ...(context ? { context } : {}),
       };
       this.subagentUsage = {};
       this.screenUsage = { count: 0, tokens: 0 };
@@ -1469,6 +1539,60 @@ export class AgentSession extends EventEmitter {
     this.emit("activity", label, true);
   }
 
+  /** The tick that keeps the wait for a provider told (providerWait). */
+  private waitTold: NodeJS.Timeout | null = null;
+  /** A wait the gateway gave up a moment ago (watchGateway): what the
+   *  engine's next message of an error is about (providerSilence). */
+  private gaveUp: { provider: string; model: string; seconds: number; at: number; overQuota?: true } | null = null;
+
+  /**
+   * A provider reached through the translation gateway keeps a request of
+   * this conversation waiting — a model overloaded, a queue: the indicator
+   * says so, with how long, instead of looking stuck. Told by the gateway
+   * (watchGateway), with nothing once the provider speaks or the request ends.
+   */
+  private providerWait(wait: GatewayWait | undefined): void {
+    const was = this.waitTold !== null;
+    if (this.waitTold) clearInterval(this.waitTold);
+    this.waitTold = null;
+    /* Only the turn in flight is told, and only what it asked: the engine
+       sends side requests of its own (no tools, a few tokens), and one the
+       provider holds may outlive the turn — told then, it would bring the
+       work indicator back under an answer already given. */
+    if (!wait || !this.turnRunning || wait.since < this.turnStartedAt) {
+      // The phase alone ends: what the agent does next says the rest.
+      if (was && this.turnRunning) this.emit("activity", "", true);
+      return;
+    }
+    const tell = () => {
+      if (!this.turnRunning) {
+        this.providerWait(undefined);
+        return;
+      }
+      // An answer is being written meanwhile: the wait is a side request's.
+      if (this.streaming && Date.now() - this.streaming.told < 3000) return;
+      this.emit("activity", t("server.agentSession.activity.providerWait", { provider: wait.provider, seconds: Math.round((Date.now() - wait.since) / 1000) }), true);
+    };
+    tell();
+    this.waitTold = setInterval(tell, 5000);
+  }
+
+  /**
+   * The engine says an error of the API in a message of its own, in its
+   * English, with advice about a gateway the user knows nothing of. When
+   * that error is a wait the gateway gave up, Allkin says it itself, in the
+   * user's language: the sentence, or nothing when the message is about
+   * something else.
+   */
+  private providerSilence(): string | undefined {
+    const silence = this.gaveUp;
+    this.gaveUp = null;
+    // The engine speaks at once: an older wait is not what it speaks of.
+    if (!silence || Date.now() - silence.at > 15_000) return undefined;
+    if (silence.overQuota) return t("server.agentSession.providerOverQuota", { provider: silence.provider, model: silence.model });
+    return t("server.agentSession.providerSilent", { provider: silence.provider, model: silence.model, seconds: silence.seconds });
+  }
+
   private async *generateMessages(): AsyncGenerator<SDKUserMessage> {
     while (true) {
       await this.turnGate;
@@ -1476,6 +1600,7 @@ export class AgentSession extends EventEmitter {
       if (msg === null) return;
       this.armTurnGate();
       this.turnRunning = true;
+      this.turnStartedAt = Date.now();
       this.interruptAsked = false;
       this.compactAsked = this.engineCommands.get(msg) === "compact";
       yield msg;
@@ -1508,7 +1633,8 @@ export class AgentSession extends EventEmitter {
     // lire, n'atteignent pas la machine, et n'ont pas d'équivalent maison.
     // Cités deux fois exprès : `tools` décide de leur existence, `allowedTools`
     // de leur exécution sans demander la permission à chaque appel.
-    const webTools = this.canBrowseWeb ? ["WebSearch", "WebFetch"] : [];
+    // WebSearch is left out where the provider cannot run it: the model would only meet a refusal.
+    const webTools = this.canBrowseWeb ? [...(searchesTheWeb(this.config) ? ["WebSearch"] : []), "WebFetch"] : [];
 
     // Monté pour tout le monde, sans droit associé : un formulaire ne fait que
     // poser des questions à l'utilisateur, il n'accède à rien.
@@ -1748,6 +1874,27 @@ export class AgentSession extends EventEmitter {
        never reached the engine (a worker that did not start, or died before
        the engine saved anything) and a compaction's summary. */
     const resume = (this.isResume || this.sdkDemarre) && (await engineHasConversation(this.sessionId));
+    // Resolved here, not inside the options below: from this line to the
+    // query being kept (`activeQuery`), nothing waits. The engine gets a door
+    // of its own on the translation gateway, when its provider is reached
+    // through it: what that provider makes the conversation wait for is told.
+    const door = /^[A-Za-z0-9_-]{1,64}$/.test(this.sessionId) ? this.sessionId : undefined;
+    // The engine's own requests (naming the session, a sub-agent) go to the agent's model, not the account's.
+    const env = await resolveApiKeyEnv(this.model ? { ...this.config, model: this.model } : this.config, door);
+    const unwatch = door
+      ? watchGateway(door, {
+          // The conversation's own requests carry the agent's tools; the
+          // engine's side requests (a title) are not the user's business.
+          only: (wait) => wait.tools,
+          waiting: (wait) => this.providerWait(wait),
+          gaveUp: (wait, ms) => {
+            this.gaveUp = { provider: wait.provider, model: wait.model, seconds: Math.round(ms / 1000), at: Date.now() };
+          },
+          overQuota: (wait) => {
+            this.gaveUp = { provider: wait.provider, model: wait.model, seconds: 0, at: Date.now(), overQuota: true };
+          },
+        })
+      : undefined;
 
     /* A conversation that begins counts from zero. One taken up again does
        not: the engine's totals go on from those of its transcript, so the
@@ -1798,7 +1945,7 @@ export class AgentSession extends EventEmitter {
           ...(postToolUseHooks.length > 0 ? { PostToolUse: postToolUseHooks } : {}),
           ...(postToolUseFailureHooks.length > 0 ? { PostToolUseFailure: postToolUseFailureHooks } : {}),
         },
-        env: resolveApiKeyEnv(this.config),
+        env,
         ...(this.model ? { model: this.model } : {}),
         /* Non posés quand ils sont absents : le SDK a ses propres défauts, et
            un réglage « par défaut » écrit en dur ici deviendrait faux à la
@@ -1858,12 +2005,14 @@ export class AgentSession extends EventEmitter {
               continue;
             }
             if (block.type === "text") {
+              // An error of the API, said by the engine — or by Allkin, when it knows better.
+              const text = (message.error ? this.providerSilence() : undefined) ?? block.text;
               appendHistoryEvent(this.sessionPath, {
                 type: "assistant_message",
                 timestamp: new Date().toISOString(),
-                text: block.text,
+                text,
               });
-              this.emit("assistant_text", block.text);
+              this.emit("assistant_text", text);
             }
           }
         } else if (message.type === "rate_limit_event") {
@@ -1877,11 +2026,14 @@ export class AgentSession extends EventEmitter {
           // Comptabilisé avant tout traitement d'erreur : un tour qui échoue a
           // quand même consommé des tokens, et le SDK renseigne usage/coût sur
           // les deux formes de résultat.
-          const usage = this.recordUsage(message);
+          const usage = this.recordUsage(message, await this.contextFill(activeQuery));
           if (message.subtype !== "success") {
             this.emit("error", t("server.agentSession.error", { message: message.subtype }));
           }
           const outcome = this.journalTurnEnd(message);
+          this.gaveUp = null;
+          // The turn is over: what still waits is no longer its own.
+          this.providerWait(undefined);
           this.toolsEnded(null);
           this.releaseTurnGate?.();
           this.emit("turn_done", usage, outcome);
@@ -1900,6 +2052,8 @@ export class AgentSession extends EventEmitter {
       this.interruptAsked = false;
     } finally {
       this.activeQuery = null;
+      unwatch?.();
+      this.providerWait(undefined);
       this.stopSubagents();
       /* Changement de profondeur de raisonnement : on rouvre une requête au lieu
          de déclarer la session close. Rien n'est perdu — la file a été

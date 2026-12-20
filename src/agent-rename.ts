@@ -13,7 +13,7 @@
  *   · its folder (agent.json, role, sessions, data/, avatar, usage…) and the
  *     `id` of its agent.json;
  *   · its uploads (uploads/<id>/);
- *   · the other agents' `allowedAgentIds`, the orchestrator of the config;
+ *   · the other agents' `allowedAgentIds` and `autoApproveFrom`, the orchestrator of the config;
  *   · the workspaces, the open windows, the notifications, the missions and
  *     their history;
  *   · the actions that wake it: on a schedule (`allkin run <id> …` in the
@@ -96,6 +96,12 @@ export function renameAgentId(oldId: string, newId: string): AgentMeta {
           { allowedAgentIds: other.allowedAgentIds.map((id) => (id === oldId ? newId : id)) },
           { allowRightsChange: true }
         );
+      }
+    }
+    // The agents whose automatic approval its requests carry: it is the same agent.
+    for (const other of listAgents()) {
+      if (other.autoApproveFrom?.includes(oldId)) {
+        updateAgent(other.id, { autoApproveFrom: other.autoApproveFrom.map((id) => (id === oldId ? newId : id)) }, { allowRightsChange: true });
       }
     }
   });

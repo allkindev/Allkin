@@ -1,5 +1,6 @@
+import { manualUpstream } from "./translation-gateway/upstreams.js";
 import { query, type ModelInfo } from "@anthropic-ai/claude-agent-sdk";
-import { activeProvider, readConfig, resolveApiKeyEnv, usesCompatibleEngine, type AllkinConfig, type ProviderId } from "./config.js";
+import { activeProvider, readConfig, resolveApiKeyEnv, TRANSLATED_PROVIDERS, usesCompatibleEngine, type AllkinConfig, type ProviderId } from "./config.js";
 import { createHash } from "node:crypto";
 import { currentLanguage, t, type MessageKey } from "./i18n.js";
 import { engineIdentity } from "./ai-accounts.js";
@@ -72,7 +73,15 @@ export interface ModelCatalog {
    *  tiers, c'est le fournisseur qui nomme ses modèles (« anthropic/claude-sonnet-4.5 »,
    *  « qwen3-coder:480b-cloud »), et aucune liste d'Allkin ne serait juste. */
   freeform?: boolean;
+  /** The levels of Effort a provider of another format is given, through the
+   *  translation gateway (2026-12-21): offered for every model of its list
+   *  but those it says do not reason. Absent elsewhere on a third party. */
+  effortLevels?: string[];
 }
+
+/** `high` is the provider's own default there, `max` its highest (see
+ *  `reasoningEffort` in the gateway). */
+const TRANSLATED_EFFORTS = ["low", "medium", "high", "max"];
 
 /**
  * Liste de secours, utilisée seulement quand le CLI ne répond pas (pas encore
@@ -145,7 +154,7 @@ async function askSdk(config: AllkinConfig): Promise<ModelInfo[]> {
       tools: [],
       mcpServers: {},
       allowedTools: [],
-      env: resolveApiKeyEnv(config),
+      env: await resolveApiKeyEnv(config),
     },
   });
 
@@ -249,7 +258,16 @@ async function askOllama(baseUrl: string, token?: string): Promise<ModelChoice[]
  * of its configuration (those its key may use). What a provider adds (a display name, a context
  * window) is read under the names it uses.
  */
-async function askModelList(url: string, token?: string): Promise<ModelChoice[]> {
+/**
+ * The models of a provider's list that hold no conversation, by the family
+ * their id names — embeddings, voices, pictures, video, moderation —, for the
+ * providers that list them with the rest and say nothing to tell them apart
+ * (OpenAI, Gemini, xAI): a model that cannot answer an agent is not offered.
+ */
+const NOT_CHAT = /(?:^|[-_/.])(?:embed|embedding|tts|whisper|dall-e|imagen|imagine|veo|moderation|transcribe|realtime|sora|aqa|davinci|babbage|audio|speech|image)(?:$|[-_/.\d])/i;
+const CHAT_ONLY: ProviderId[] = ["openai", "gemini", "xai"];
+
+async function askModelList(url: string, token?: string, chatOnly = false): Promise<ModelChoice[]> {
   const reponse = await fetch(url, {
     // Both headers: MiniMax documents `x-api-key`, the others a bearer token.
     headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}`, "x-api-key": token } : {}) },
@@ -260,12 +278,36 @@ async function askModelList(url: string, token?: string): Promise<ModelChoice[]>
   const json = (await reponse.json()) as { data?: unknown };
   const rows = Array.isArray(json?.data) ? (json.data as Array<Record<string, unknown>>) : [];
   return rows
-    .filter((row) => typeof row.id === "string" && row.id)
+    // Groq names its models switched off (`active: false`): none can answer.
+    .filter((row) => typeof row.id === "string" && row.id && row.active !== false)
+    // Mistral says what each model can do: one that cannot hold a
+    // conversation or call a tool cannot be an agent's.
+    .filter((row) => {
+      const can = row.capabilities;
+      return !(can && typeof can === "object" && ((can as Record<string, unknown>).completion_chat === false || (can as Record<string, unknown>).function_calling === false));
+    })
+    .filter((row) => !chatOnly || !NOT_CHAT.test(row.id as string))
     .map((row) => {
-      const id = row.id as string;
+      // Google names its models under "models/"; a conversation names them without.
+      const id = (row.id as string).replace(/^models\//, "");
       const name = typeof row.name === "string" ? row.name : typeof row.display_name === "string" ? row.display_name : "";
-      const context = typeof row.context_window === "number" ? row.context_window : typeof row.context_length === "number" ? row.context_length : undefined;
-      return { value: id, label: id, description: name === id ? "" : name, ...(context ? { contextLength: context } : {}) };
+      const context =
+        typeof row.context_window === "number"
+          ? row.context_window
+          : typeof row.context_length === "number"
+            ? row.context_length
+            : typeof row.max_context_length === "number"
+              ? row.max_context_length
+              : undefined;
+      return {
+        value: id,
+        label: id,
+        description: name === id ? "" : name,
+        ...(context ? { contextLength: context } : {}),
+        // NVIDIA says it of a few of its models.
+        ...(typeof row.supports_tools === "boolean" ? { supportsTools: row.supports_tools } : {}),
+        ...(row.supports_thinking === false ? { supportsEffort: false } : {}),
+      };
     })
     .sort((a, b) => a.value.localeCompare(b.value));
 }
@@ -276,7 +318,23 @@ const MODEL_LIST_URLS: Partial<Record<ProviderId, string>> = {
   deepseek: "https://api.deepseek.com/models",
   moonshot: "https://api.moonshot.ai/v1/models",
   minimax: "https://api.minimax.io/anthropic/v1/models",
+  nvidia: "https://integrate.api.nvidia.com/v1/models",
+  // Read with the account's key, like DeepSeek's.
+  groq: "https://api.groq.com/openai/v1/models",
+  openai: "https://api.openai.com/v1/models",
+  gemini: "https://generativelanguage.googleapis.com/v1beta/openai/models",
+  mistral: "https://api.mistral.ai/v1/models",
+  xai: "https://api.grok.com/v1/models",
 };
+
+/**
+ * The lists anybody may read: asked without the account's key — there before
+ * a key is typed, and a key is never sent where it is not needed. NVIDIA's
+ * names every model of its catalogue, the ones that hold no conversation
+ * (embeddings, safety filters) among them, with nothing to tell them apart:
+ * the connection test says whether a model answers.
+ */
+const PUBLIC_MODEL_LISTS: ProviderId[] = ["nvidia"];
 
 /**
  * The language models LM Studio has on its disk (`/api/v1/models`, its own
@@ -319,12 +377,22 @@ async function askLmStudio(baseUrl: string, token?: string): Promise<ModelChoice
  */
 async function loadProviderCatalog(config: AllkinConfig, provider: ProviderId): Promise<ModelCatalog> {
   const baseUrl = config.engine!.baseUrl!.trim().replace(/\/+$/, "");
-  const vide: ModelCatalog = { models: [], provider, source: "compatible", freeform: true };
+  const vide: ModelCatalog = {
+    models: [],
+    provider,
+    source: "compatible",
+    freeform: true,
+    ...(TRANSLATED_PROVIDERS[provider] ? { effortLevels: TRANSLATED_EFFORTS } : {}),
+  };
   const token = config.engine!.token;
-  const listUrl = provider === "litellm" ? `${baseUrl}/v1/models` : MODEL_LIST_URLS[provider];
+  // A server at an address of the user's own, in OpenAI's format: its list is
+  // beside its conversations, its key optional.
+  const typed = provider === "openai-format";
+  const listUrl = provider === "litellm" ? `${baseUrl}/v1/models` : typed ? `${manualUpstream(baseUrl)?.baseUrl ?? baseUrl}/models` : MODEL_LIST_URLS[provider];
   if (provider !== "openrouter" && provider !== "ollama" && provider !== "lmstudio" && !listUrl) return vide;
+  const open = PUBLIC_MODEL_LISTS.includes(provider);
   // A list read with the account's key: nothing to ask before the key is there.
-  if (listUrl && !token && provider !== "litellm") return vide;
+  if (listUrl && !token && provider !== "litellm" && !typed && !open) return vide;
   try {
     const models =
       provider === "openrouter"
@@ -333,8 +401,8 @@ async function loadProviderCatalog(config: AllkinConfig, provider: ProviderId): 
           ? await askOllama(baseUrl, token)
           : provider === "lmstudio"
             ? await askLmStudio(baseUrl, token)
-            : await askModelList(listUrl!, token);
-    return { models, provider, source: "provider", freeform: true };
+            : await askModelList(listUrl!, open ? undefined : token, CHAT_ONLY.includes(provider));
+    return { ...vide, models, source: "provider" };
   } catch (error) {
     // « fetch failed » ne dit rien à personne : on nomme les deux pannes courantes.
     const nom = error instanceof Error ? error.name : "";
@@ -403,7 +471,7 @@ export async function listModels(config: AllkinConfig = readConfig()): Promise<M
       const ttl =
         catalog.error || catalog.source === "fallback"
           ? CACHE_TTL_ERROR_MS
-          : provider === "ollama" || provider === "lmstudio" || provider === "litellm"
+          : provider === "ollama" || provider === "lmstudio" || provider === "litellm" || provider === "openai-format"
             ? CACHE_TTL_OLLAMA_MS
             : CACHE_TTL_MS;
       cache.set(key, { at: Date.now(), ttl, catalog });
@@ -415,4 +483,30 @@ export async function listModels(config: AllkinConfig = readConfig()): Promise<M
 
   inFlight.set(key, promise);
   return promise;
+}
+
+/** How long a session's start may wait for the list to learn a model's window. */
+const WINDOW_LOOKUP_MS = 3_000;
+
+/**
+ * The context window the provider gives for `model` in its own list of
+ * models (Groq's `context_window`, OpenRouter's `context_length`…), for an
+ * engine of a third party: the engine knows only Claude's windows, and takes
+ * 200,000 tokens for any other model — what its gauge and its compaction then
+ * count against. Nothing when the provider does not say it, or does not
+ * answer in time: the engine keeps its own assumption.
+ */
+export async function contextWindowOf(config: AllkinConfig, model: string | undefined): Promise<number | undefined> {
+  if (!model || !usesCompatibleEngine(config)) return undefined;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), WINDOW_LOOKUP_MS);
+  });
+  try {
+    const catalog = await Promise.race([listModels(config).catch(() => undefined), late]);
+    const window = catalog?.models.find((choice) => choice.value === model)?.contextLength;
+    return typeof window === "number" && Number.isFinite(window) && window > 0 ? Math.round(window) : undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }

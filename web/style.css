@@ -2133,105 +2133,142 @@ select[size]:not([size="1"]) option {
 }
 .msg.agent .msg-body { background: var(--bubble-agent-bg); }
 
-/* ---- Conversation entre agents ----
-   Ni « Toi » ni l'agent de la conversation : deux tiers qui se parlent. Le bloc
-   sort donc de la grammaire des messages — encadré, en retrait, replié sur son
-   en-tête — pour être consultable sans couper la lecture du fil.
+/* ---- The quiet lines of a thread ----
+   What happens backstage — a command that ran without a card, an exchange
+   between two agents, a call to a service, a form answered, a memory kept —
+   is one plain line (2026-12-18): the dim text, no ground, no frame, no
+   capitals; the records of a kind that follow each other are one line, their
+   count in a pill. A failure, and a risk above "low", are the only colours a
+   line may carry. Unfolded, a row per record (.thread-item), each opening on
+   what it holds.
 
-   Masqué par défaut : c'est la classe `show-exchanges` du conteneur qui le
-   révèle. Les blocs sont insérés dans tous les cas, ce qui permet à la case du
-   menu de faire apparaître aussi ce qui a déjà eu lieu.
-
-   Sans marge propre : `.chat-messages > *` centre déjà chaque bloc sur la même
-   colonne que les messages (souvent à largeur pleine, marges nulles — voir
-   plus haut). Une marge ici s'ajouterait par-dessus au lieu de la remplacer,
-   poussant le bloc au-delà du bord droit de la colonne (et rendant tout le fil
-   défilable horizontalement rien que pour ce débord). Le « retrait » reste
-   lisible par la bordure et le fond teintés, pas par un décalage. */
-.msg.agent-exchange { display: none; }
-.chat-messages.show-exchanges .msg.agent-exchange {
-  display: block;
-  border: 1px solid var(--exchange-border);
-  border-left: 3px solid var(--exchange);
-  border-radius: var(--radius);
-  background: var(--exchange-soft);
-  padding: var(--sp-2) var(--sp-3);
-}
-.exchange-head {
+   No margin of its own: `.chat-messages > *` already centres every block on
+   the column of the messages. */
+.thread-record { display: block; min-width: 0; }
+.thread-record-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--sp-2);
   cursor: pointer;
   list-style: none;
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
+  color: var(--text-faint);
 }
-.exchange-head::-webkit-details-marker { display: none; }
-/* Chevron maison : le marqueur natif ne se colore pas de façon fiable. */
-.exchange-head::before {
+.thread-record-head::-webkit-details-marker { display: none; }
+/* A chevron of our own: the native marker does not take a colour reliably. */
+.thread-record-head::before,
+.thread-item-head::before {
   content: "▸";
-  color: var(--exchange);
+  color: var(--text-faint);
+  font-size: var(--text-2xs);
   transition: transform 0.15s ease;
 }
-.msg.agent-exchange[open] .exchange-head::before { transform: rotate(90deg); }
-.exchange-route {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--exchange);
-  /* Deux noms d'agent : sans ça un nom long empêche la ligne de rétrécir
-     (min-width auto par défaut sur un enfant flex) et déborde au lieu de
-     casser proprement. */
+.thread-record[open] > .thread-record-head::before,
+.thread-item[open] > .thread-item-head::before { transform: rotate(90deg); }
+.thread-record-head > .msg-time { margin-left: auto; flex-shrink: 0; }
+.thread-record-title,
+.thread-record-note {
+  flex: 0 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.exchange-note { color: var(--text-faint); }
-.msg.agent-exchange.failed .exchange-route { color: var(--risk-high); }
-.msg.agent-exchange.failed { border-left-color: var(--risk-high); }
-.exchange-head .msg-time { margin-left: auto; }
-.exchange-body {
+.thread-record-title { color: var(--text-dim); }
+.thread-record-head:hover .thread-record-title { color: var(--text); }
+.thread-record-note { flex-shrink: 1000; }
+.thread-record-note:empty { display: none; }
+.thread-record-count {
+  flex-shrink: 0;
+  padding: 0 var(--sp-2);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text-dim);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.thread-record-head > .risk { flex-shrink: 0; padding-block: 0; }
+.thread-record.failed .thread-record-note { color: var(--risk-high); }
+
+.thread-record-list {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  margin-top: var(--sp-3);
-  padding-top: var(--sp-3);
-  border-top: 1px dashed var(--exchange-border);
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-alt);
+  min-width: 0;
 }
+.thread-record-list > * + * { border-top: 1px solid var(--border); }
+.thread-item-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--text-dim);
+}
+.thread-item-head::-webkit-details-marker { display: none; }
+.thread-item-line,
+.thread-item-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+.thread-item-line { font-family: var(--font-mono); }
+.thread-item-title { font-weight: 500; }
+.thread-item-note { flex-shrink: 1000; font-weight: 400; color: var(--text-faint); }
+.thread-item-head > .msg-time { margin-left: auto; flex-shrink: 0; }
+/* What a row says at its end, before its time: a risk, the status of a call. */
+.thread-item-end { margin-left: auto; flex-shrink: 0; }
+.thread-item-end + .msg-time { margin-left: 0; }
+.thread-item-head > .risk { padding-block: 0; }
+.thread-item-status { font-size: var(--text-2xs); font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.thread-item.failed :is(.thread-item-status, .thread-item-note) { color: var(--risk-high); }
+/* Unfolded, what was run or called is shown whole. */
+.thread-item[open] > .thread-item-head { align-items: baseline; }
+.thread-item[open] .thread-item-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-item-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 0 var(--sp-3); min-width: 0; }
+.thread-item-body:empty { display: none; }
+/* Alone under a line that says it already, a record shows what it holds
+   without its row; alone, a record that is a line of its own stays that line. */
+.thread-record[data-bare][data-count="1"] .thread-item-head { display: none; }
+.thread-record[data-bare][data-count="1"] .thread-item-body { padding-top: var(--sp-3); }
+.thread-record[data-plain][data-count="1"] > .thread-record-head { display: none; }
+.thread-record[data-plain][data-count="1"] > .thread-record-list { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.thread-record[data-plain]:not([data-count="1"]) > .thread-record-list > * { padding: var(--sp-2) 0; }
+
+/* Hidden unless the agent's settings show them — the exchanges and the
+   commands by "show all", the calls to the services by their own switch. The
+   lines are inserted in every case: the setting also reveals what already
+   happened. A form answered and a memory are always shown. */
+.msg.command-record,
+.msg.agent-exchange,
+.service-record { display: none; }
+.chat-messages.show-exchanges .msg.command-record,
+.chat-messages.show-exchanges .msg.agent-exchange,
+.chat-messages.show-service-calls .service-record { display: block; }
+
+/* What the records hold, unfolded. */
+.exchange-part + .exchange-part { margin-top: var(--sp-1); }
 .exchange-label {
   display: block;
   font-size: var(--text-2xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
+  font-weight: 600;
   color: var(--text-dim);
   margin-bottom: var(--sp-1);
 }
 .exchange-text { font-size: var(--text-sm); line-height: 1.65; color: var(--text); overflow-wrap: anywhere; }
-/* La demande est du texte brut (le message tel qu'il a été transmis) ; la
-   réponse est du Markdown déjà converti en balises. */
+/* The request is plain text (the message as it was passed on); the answer is
+   Markdown already turned into tags. */
 .exchange-request .exchange-text { white-space: pre-wrap; color: var(--text-dim); }
-
-/* ---- Commande exécutée sans validation humaine ----
-   Même famille que la conversation entre agents juste au-dessus : bloc en
-   retrait, replié par défaut, montré par le même réglage « Afficher tous ».
-   Couleur ambre (celle du risque moyen) plutôt que le violet des échanges :
-   ce n'est pas un tiers qui parle, c'est une commande qui a tourné sans
-   qu'on ait eu à cliquer — mérite un signal, pas la couleur d'un dialogue. */
-.msg.command-record { display: none; }
-.chat-messages.show-exchanges .msg.command-record {
-  display: block;
-  border: 1px solid color-mix(in srgb, var(--risk-mid) 35%, transparent);
-  border-left: 3px solid var(--risk-mid);
-  border-radius: var(--radius);
-  background: var(--risk-mid-soft);
-  padding: var(--sp-2) var(--sp-3);
-}
-.command-record-title {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--risk-mid);
-  min-width: 0;
-}
 .command-record-output {
   margin: 0;
   padding: var(--sp-2) var(--sp-3);
@@ -2246,10 +2283,7 @@ select[size]:not([size="1"]) option {
   color: var(--text-dim);
 }
 .command-record-exit { font-size: var(--text-2xs); color: var(--text-faint); }
-/* Chevron et couleur du titre assortis à l'ambre du bloc plutôt qu'au violet
-   des échanges, que .exchange-head porte par défaut. */
-.msg.command-record .exchange-head::before { color: var(--risk-mid); }
-.msg.command-record[open] .exchange-head::before { transform: rotate(90deg); }
+.service-call-error { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; color: var(--risk-high); }
 
 .proposal-card {
   border-radius: var(--radius);
@@ -2262,7 +2296,7 @@ select[size]:not([size="1"]) option {
   box-shadow: var(--shadow-sm);
 }
 /* Non scopées à .proposal-card : réutilisées telles quelles par le bloc
-   « commande approuvée automatiquement » (voir .command-record plus bas) —
+   « commande approuvée automatiquement » (voir .thread-record plus haut) —
    même commande, même badge de risque, qu'elle ait attendu un clic ou non. */
 .command {
   font-family: var(--font-mono);
@@ -2415,28 +2449,7 @@ select[size]:not([size="1"]) option {
    se présenter comme tel. */
 .form-card.resolved .form-field.type-checkbox { cursor: default; }
 
-/* Formulaire déjà répondu, rejoué depuis l'historique. Contrairement aux
-   échanges entre agents et aux commandes auto-approuvées, il reste visible
-   sans réglage : c'est l'utilisateur lui-même qui a saisi ces valeurs, elles
-   font partie de la conversation au même titre qu'un message. */
-.msg.form-record {
-  display: block;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--bg-alt);
-  padding: var(--sp-2) var(--sp-3);
-}
-.form-record-title {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--accent);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.msg.form-record .exchange-head::before { color: var(--accent); }
-.msg.form-record[open] .exchange-head::before { transform: rotate(90deg); }
+/* The values of a form already answered, under its quiet line (.thread-record). */
 .form-record-values {
   margin: 0;
   display: grid;
@@ -3316,6 +3329,23 @@ button.history-summary-item:hover { background: color-mix(in srgb, var(--text) 6
 .history-entry.flagged { border-color: color-mix(in srgb, #f59e0b 45%, transparent); background: linear-gradient(to right, color-mix(in srgb, #f59e0b 10%, var(--bg-alt)), var(--bg-alt) 60%); }
 .history-entry.flagged::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: #f59e0b; }
 .history-entry.delegation { border-style: dashed; }
+/* A record of the thread, between two messages of the whole conversation
+   (2026-12-18) — a command that ran, an exchange between agents, a call to a
+   service, a form answered: quieter than a message — no card, a rule at its
+   left —, what was run or called whole on its line, the rest unfolded. */
+.history-record { margin-left: 1rem; padding: 0.15rem 0 0.15rem 0.9rem; border-left: 2px solid var(--border); min-width: 0; }
+.history-record-head { display: flex; flex-direction: column; gap: 0.3rem; cursor: pointer; list-style: none; }
+.history-record-head::-webkit-details-marker { display: none; }
+.history-record-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px var(--sp-2); font-size: var(--text-xs); color: var(--text-faint); }
+.history-record-meta > .hist-entry-time { flex: 0 0 auto; white-space: nowrap; }
+.history-record-meta::before { content: "▸"; font-size: var(--text-2xs); transition: transform 0.15s ease; }
+.history-record[open] .history-record-meta::before { transform: rotate(90deg); }
+.history-record-label { font-weight: 600; color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
+.history-record.failed :is(.history-record-label, .history-record-note, .thread-item-status) { color: var(--risk-high); }
+.history-record-meta > :is(.risk, .thread-item-status) { flex-shrink: 0; margin-left: auto; padding-block: 0; }
+.history-record-line { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-record-body { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); min-width: 0; }
+.history-record-body:empty { display: none; }
 .hist-entry-avatar { width: 2rem; height: 2rem; flex-shrink: 0; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background-color: var(--avatar-color, var(--accent)); color: #fff; font-size: var(--text-xs); font-weight: 700; }
 .hist-entry-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .hist-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
@@ -4856,70 +4886,6 @@ label.action-row { cursor: pointer; user-select: none; }
 ::highlight(allkin-md-selection) {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
   color: var(--text);
-}
-
-/* Trace d'un appel sortant vers un service externe, dans le fil.
-   Une ligne discrète, pas une carte : ce n'est pas une action à valider mais
-   une trace à relire, elle ne doit pas hacher la conversation. L'échec, lui,
-   se signale — c'est le seul cas où l'on veut s'arrêter dessus. */
-/* Appels aux services externes (OVH, Google…).
-   ----------------------------------------------------------------------------
-   Même traitement que les échanges entre agents juste au-dessus, et pour la
-   même raison : c'est une trace technique, utile pour comprendre après coup ce
-   qui a bougé sur un compte, mais qui n'a pas à hacher la lecture d'une
-   conversation. Masqué par défaut, révélé par `show-service-calls` sur le
-   conteneur.
-
-   La ligne est TOUJOURS insérée, même masquée : cocher la case plus tard fait
-   donc apparaître aussi ce qui a déjà eu lieu, sans recharger le fil.
-
-   Teinte empruntée à l'accent plutôt qu'au violet des échanges : deux natures
-   de trace différentes doivent se distinguer d'un coup d'œil, avant d'être
-   lues. */
-.service-call { display: none; }
-.chat-messages.show-service-calls .service-call {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  border: 1px solid var(--accent-soft);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  padding: var(--sp-1) var(--sp-3);
-  font-size: var(--text-2xs);
-  color: var(--text-dim);
-}
-.service-call-label {
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--accent);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.service-call-path {
-  font-family: var(--font-mono);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.service-call-status {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-}
-.chat-messages.show-service-calls .service-call.failed {
-  border-color: var(--risk-high);
-  border-left-color: var(--risk-high);
-  background: transparent;
-}
-.service-call.failed .service-call-label,
-.service-call.failed .service-call-status { color: var(--risk-high); }
-.service-call-error {
-  flex-basis: 100%;
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-  color: var(--risk-high);
 }
 
 /* ---- Section « Rôle » ----
@@ -8248,6 +8214,11 @@ button.ag-session-tool:hover { background: color-mix(in srgb, var(--text) 9%, tr
   button.ag-session-tool { width: var(--list-row-h); height: var(--list-row-h); }
 }
 .ag-sessions-note { margin: 0; height: var(--list-row-h); display: flex; align-items: center; padding: 0 var(--sp-2) 0 calc(6px + var(--tile-size) + var(--sp-2)); font-size: var(--text-2xs); color: var(--text-faint); }
+/* Under a conversation of the Workspace list (2026-12-18): that row is set in
+   further than an agent's, and its sessions follow it — their glyph under its
+   picture, their title under its name. */
+.tab-row + .ag-sessions button.ag-session-main { padding-left: var(--sp-3); gap: 0.6rem; }
+.tab-row + .ag-sessions .ag-sessions-note { padding-left: calc(var(--sp-3) + var(--tile-size) + 0.6rem); }
 @media (max-width: 720px) {
   button.ag-session-main { font-size: var(--text-sm); }
 }
@@ -9291,17 +9262,15 @@ button.sm-avatar img,
 .user-avatar-action { display: flex; align-items: center; gap: var(--sp-2); }
 
 /* ---- Missions --------------------------------------------------------------
-   The page is one band per agent (2026-11-05, style C):
-   its head — the picture, the name, what it holds, "+ Mission" —, then its
-   cards, the sheets to send first (a draft dashed, a permanent one plain),
-   then the missions sent with where their conversation stands. The sheet is
-   a page of paper: a large title, the bar "for whom, how", then the sheet
-   one writes on, and the attachments under it. */
+   The page is tiles (2026-12-20, style B « Tuiles en ligne », the tiles
+   keeping the ground of the pills and no hairline): a sheet to send is its
+   agent's picture, its title and the names of its agents — a « Groupe »
+   badge when it goes to several —, the tiles in as many columns as the page
+   holds; the missions sent are quiet lines under them. The sheet is a page
+   of paper: a large title, the bar "for whom, how", then the sheet one
+   writes on, and the attachments under it. */
 .missions-page { max-width: 120rem; gap: var(--sp-3); }
-.missions-lead { margin: calc(-1 * var(--sp-2)) 0 var(--sp-1); color: var(--text-faint); font-size: var(--text-sm); }
-/* Four columns at most (2026-11-05, style F), the
-   blocks stacked in them; the page scrolls down, never sideways. */
-.missions-list { columns: 4; column-gap: var(--sp-3); }
+.missions-list { display: flex; flex-direction: column; }
 .missions-none { margin: var(--sp-4) 0; color: var(--text-faint); font-size: var(--text-sm); text-align: center; }
 .missions-empty {
   display: flex;
@@ -9317,37 +9286,69 @@ button.sm-avatar img,
 .missions-empty p { margin: 0; }
 .missions-empty .icon { width: 2.2rem; height: 2.2rem; opacity: 0.8; }
 
-.mission-band {
-  display: flex; flex-direction: column; break-inside: avoid; margin: 0 0 var(--sp-3);
-  border-radius: var(--card-radius); background: var(--bg-alt);
-  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+
+/* A sheet to send: a tile on the ground of the pills, no hairline. */
+.mission-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: var(--sp-2); }
+.mission-tile {
+  position: relative; display: flex; align-items: center; gap: var(--sp-3); min-width: 0;
+  padding: 10px 12px; border-radius: var(--card-radius); background: var(--pill-ground);
+  cursor: pointer; outline: none;
 }
-.mission-band-head {
-  display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 10px 9px 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-}
-.mission-band-avatar {
-  display: inline-grid; place-items: center; flex: none;
-  width: 32px; height: 32px; border-radius: 30%;
+.mission-tile:hover { background: var(--pill-ground-hover); }
+.mission-tile:focus-visible { box-shadow: var(--focus-ring); }
+.mission-tile-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mission-tile-title { font-size: var(--text-sm); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-tile-names { font-size: var(--text-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-tile-title.is-untitled, .mission-tile-names.is-none { color: var(--text-faint); font-style: italic; font-weight: 500; }
+.mission-tile-marks { align-self: flex-start; display: inline-flex; gap: 3px; flex: none; color: var(--text-faint); }
+.mission-tile-mark { display: grid; place-items: center; }
+.mission-tile-mark svg { width: 14px; height: 14px; }
+
+/* The picture of a mission, and its « Groupe » badge. */
+.mission-pic { position: relative; display: inline-flex; flex: none; }
+.mission-pic-avatar {
+  display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 28%;
   background-color: var(--avatar-color, var(--bg-alt)); background-size: cover; background-position: center;
   color: #fff; font-size: var(--text-lg); font-weight: 700;
 }
-.mission-band-avatar:not(.is-avatar) { color: var(--text-dim); }
-.mission-band-avatar svg { width: 18px; height: 18px; }
-.mission-band-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.mission-band-name { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
-.mission-band-meta { font-size: var(--text-2xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button.mission-band-add { flex: none; display: grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); min-height: 0; padding: 0; }
-.mission-band-add svg { width: 15px; height: 15px; }
-.mission-band-cards { display: flex; flex-direction: column; gap: var(--sp-2); padding: 10px; }
-.mission-band-cards:empty { display: none; }
-/* « Envoyées »: between the sheets and the missions sent. */
-.mission-band-rule {
-  display: flex; align-items: center; gap: var(--sp-2); margin: 4px 2px 0;
-  font-size: var(--text-2xs); font-weight: 700; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em;
+.mission-pic-avatar.is-gone { background: var(--bg-alt); color: var(--text-dim); }
+.mission-pic-avatar.is-none { background: transparent; border: 1.5px dashed var(--border-strong); color: var(--text-faint); box-sizing: border-box; }
+.mission-pic-avatar.is-none svg { width: 18px; height: 18px; }
+.mission-pic-group {
+  position: absolute; right: -6px; bottom: -6px; display: inline-flex; align-items: center; gap: 1px;
+  height: 17px; padding: 0 5px 0 3px; border-radius: 9px; background: var(--grad-on); color: #fff;
+  font-size: var(--text-2xs); font-weight: 700; line-height: 1; box-shadow: 0 0 0 2px var(--bg);
 }
-.mission-band-rule::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-button.mission-band-more { align-self: flex-start; margin: 0 2px; font-size: var(--text-xs); text-decoration: none; }
+.mission-pic-group svg { width: 11px; height: 11px; }
+.mission-sent-pic .mission-pic-avatar { width: 22px; height: 22px; border-radius: 30%; font-size: var(--text-2xs); }
+.mission-sent-pic .mission-pic-avatar.is-none svg { width: 12px; height: 12px; }
+.mission-sent-pic .mission-pic-group { right: -5px; bottom: -4px; height: 13px; padding: 0 3px 0 2px; font-size: 9px; }
+.mission-sent-pic .mission-pic-group svg { width: 8px; height: 8px; }
+
+/* The missions sent: one quiet line each, under the tiles. */
+.missions-sent { margin-top: var(--sp-5); display: flex; flex-direction: column; }
+.missions-sent:first-child { margin-top: 0; }
+.missions-sent-head { margin: 0 0 var(--sp-3); font-size: var(--text-sm); font-weight: 600; color: var(--text-dim); }
+.missions-sent-lines { display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.mission-sent {
+  display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) 8rem 6.5rem; align-items: center; gap: var(--sp-3);
+  min-height: 40px; padding: 4px var(--sp-2); border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm); cursor: pointer; outline: none;
+}
+.mission-sent:hover { background: var(--bg-alt); }
+.mission-sent:focus-visible { box-shadow: inset var(--focus-ring); }
+.mission-sent-title { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-sent-names { font-size: var(--text-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-sent-state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--text-dim); white-space: nowrap; }
+.mission-sent-state::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--state, var(--text-faint)); }
+.mission-sent-state.is-working { --state: var(--accent); }
+.mission-sent-state.is-awaiting { --state: var(--risk-mid); }
+.mission-sent-state.is-replied { --state: var(--risk-low); }
+.mission-sent-when { font-size: var(--text-xs); color: var(--text-faint); text-align: right; white-space: nowrap; }
+button.missions-sent-more { align-self: flex-start; margin: var(--sp-2) 2px 0; font-size: var(--text-xs); text-decoration: none; }
+/* The page lacks room: the names, then the time, leave the line. */
+@container (max-width: 50rem) { .mission-sent { grid-template-columns: auto minmax(0, 1fr) auto 5rem; } .mission-sent-names { display: none; } }
+@container (max-width: 30rem) { .mission-sent { grid-template-columns: auto minmax(0, 1fr) auto; } .mission-sent-when { display: none; } }
 
 /* A sheet read in the one window before it is edited (2026-11-05). */
 .mission-preview .modal-title.is-untitled { color: var(--text-faint); font-style: italic; }
@@ -9363,25 +9364,6 @@ button.mission-band-more { align-self: flex-start; margin: 0 2px; font-size: var
 button.mission-preview-edit { display: inline-flex; align-items: center; gap: 6px; }
 button.mission-preview-edit svg { width: 15px; height: 15px; }
 
-/* The Groups band (2026-11-05): the missions sent to several agents at
-   once, a group per set of agents; its head folds it. */
-button.mission-groups-head {
-  width: 100%; min-height: 0; height: auto; padding: 10px 10px 9px 12px; text-align: left;
-  border: none; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: 0;
-  background: transparent; box-shadow: none; color: inherit; font: inherit;
-}
-button.mission-groups-head:hover { background: transparent; transform: none; box-shadow: none; }
-button.mission-groups-head:focus-visible { box-shadow: var(--focus-ring); border-radius: var(--card-radius) var(--card-radius) 0 0; }
-.mission-groups { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
-.mission-groups.is-folded button.mission-groups-head { border-bottom: none; }
-.mission-groups .mission-band-avatar { background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised)); color: var(--accent); }
-.mission-groups-chevron { flex: none; display: grid; place-items: center; width: 24px; height: 24px; color: var(--text-dim); transition: transform 0.15s; }
-.mission-groups-chevron svg { width: 16px; height: 16px; }
-.mission-groups.is-folded .mission-groups-chevron { transform: rotate(-90deg); }
-.mission-group { display: flex; flex-direction: column; }
-.mission-group-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 10px 10px 0 12px; }
-.mission-group .mission-band-cards { padding-top: var(--sp-2); }
-.mission-group-names { flex: 1; min-width: 0; font-size: var(--text-sm); font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The pictures of a group, one over the other. */
 .mission-stack { display: inline-flex; flex: none; }
 .mission-stack-avatar {
@@ -9393,49 +9375,12 @@ button.mission-groups-head:focus-visible { box-shadow: var(--focus-ring); border
 .mission-stack-avatar + .mission-stack-avatar { margin-left: -6px; }
 .mission-stack-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .mission-stack-rest { background: var(--bg-alt); color: var(--text-dim); }
-/* A mission sent to several: a line per agent, its state at the right. */
-.mission-card-recipients { display: flex; flex-direction: column; gap: 3px; }
-.mission-card-recipient { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-xs); color: var(--text-dim); }
-.mission-card-recipient .agent-picker-avatar { width: 16px; height: 16px; border-radius: 5px; }
-.mission-card-recipient-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mission-card-recipient-state { flex: none; display: grid; place-items: center; color: var(--text-dim); }
-.mission-card-recipient-state svg { width: 14px; height: 14px; }
-.mission-card-recipient-state.is-working { color: var(--accent); }
-.mission-card-recipient-state.is-awaiting { color: var(--risk-mid); }
-.mission-card-recipient-state.is-replied { color: var(--risk-low); }
 /* The sheet's picker with several agents: their pictures stacked. */
 .agent-picker-avatar.is-stack { width: auto; overflow: visible; background: transparent; display: inline-flex; border-radius: 0; }
 .agent-picker-avatar.is-stack > .agent-picker-avatar { box-shadow: 0 0 0 2px var(--bg); }
 .agent-picker-avatar.is-stack > .agent-picker-avatar + .agent-picker-avatar { margin-left: -6px; }
 
-.mission-card {
-  position: relative; display: flex; flex-direction: column; gap: 5px; min-width: 0;
-  padding: 10px 12px; border-radius: 10px;
-  background: var(--bg-raised); border: 1px solid var(--border);
-  cursor: pointer; outline: none;
-}
-.mission-card:hover { border-color: var(--border-strong); }
-.mission-card:focus-visible { border-color: var(--focus-border); box-shadow: var(--focus-ring); }
-.mission-card.is-draft { background: var(--bg); border-style: dashed; }
-.mission-card.is-awaiting { border-color: color-mix(in srgb, var(--risk-mid) 55%, var(--border)); }
-.mission-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 24px; }
-.mission-card-when { margin-left: auto; flex: none; font-size: var(--text-2xs); color: var(--text-faint); white-space: nowrap; }
-.mission-card-title { font-size: var(--text-sm); font-weight: 600; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
-.mission-card-sub { font-size: var(--text-xs); color: var(--text-dim); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-:is(.mission-card-title, .mission-card-sub).is-untitled { color: var(--text-faint); font-style: italic; font-weight: 500; }
-.mission-card-foot { font-size: var(--text-2xs); font-weight: 600; color: var(--text-faint); }
-button.mission-card-more {
-  position: absolute; top: 6px; right: 6px;
-  display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0;
-  border: none; border-radius: 6px; background: transparent; box-shadow: none; color: var(--text-dim);
-  opacity: 0;
-}
-button.mission-card-more svg { width: 16px; height: 16px; }
-.mission-card:is(:hover, :focus-within) button.mission-card-more { opacity: 1; }
-button.mission-card-more:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
-@media (hover: none) { button.mission-card-more { opacity: 1; } }
-
-/* The kind of a card (draft, permanent) or where a sent one stands. */
+/* The kind of a sheet in its window (draft, permanent). */
 .mission-pill {
   display: inline-flex; align-items: center; gap: 4px; flex: none;
   height: 20px; padding: 0 7px; border-radius: 10px;
@@ -9465,15 +9410,8 @@ button.mission-card-more:hover { background: color-mix(in srgb, var(--text) 9%, 
   font-size: var(--text-2xs); font-weight: 700; line-height: 16px; text-align: center;
 }
 .mission-bar .mission-toggle + .mission-toggle { margin-left: var(--sp-4); }
-/* The bar of the page: the search gives way, the filter keeps its words. */
+/* The bar of the page: the search gives way. */
 #missions-view .page-bar .hub-search { flex: 1 1 18rem; min-width: 0; max-width: 22rem; }
-#missions-view .page-bar .missions-filter { flex: none; }
-#missions-view .page-bar .missions-filter button.seg-switch-btn { width: auto; min-width: max-content; padding: 0 0.6rem; white-space: nowrap; }
-
-/* The view lacks room: two columns, then one (a phone, a pane). */
-@container (max-width: 66rem) { .missions-list { columns: 3; } }
-@container (max-width: 50rem) { .missions-list { columns: 2; } }
-@container (max-width: 36rem) { .missions-list { columns: 1; } }
 
 .mission-view {
   flex: 1;
@@ -9580,6 +9518,26 @@ button.mission-send svg { width: 16px; height: 16px; }
   font-size: var(--text-sm);
 }
 .mission-remote.hidden { display: none; }
+
+/* A mission written by a form (2026-12-20, style A « Fiche à formulaire »):
+   its two faces, the form in the grammar of the settings, the text it writes
+   drawn as the agent will read it. */
+.mission-faces { align-self: flex-start; }
+.mission-faces .seg-switch-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mission-faces .icon, .mission-form-seg .icon { width: 0.875rem; height: 0.875rem; flex: none; }
+.mission-form { display: flex; flex-direction: column; gap: var(--sp-5); padding-bottom: var(--sp-4); }
+.mission-form-inline { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.mission-form-seg .seg-switch-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+button.mission-form-choice { display: inline-flex; align-items: center; gap: 6px; max-width: 16rem; white-space: nowrap; }
+button.mission-form-choice > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+button.mission-form-choice .icon { width: 0.875rem; height: 0.875rem; flex: none; }
+button.mission-form-choice .mission-form-caret { width: 0.75rem; height: 0.75rem; color: var(--text-faint); }
+input.mission-form-input { width: 18rem; max-width: 100%; }
+.mission-form .option-action { display: flex; flex-direction: column; align-items: flex-end; }
+.mission-form .option-action > .field-error { max-width: 30rem; text-align: right; }
+.mission-form-checks-note:empty { display: none; }
+.mission-form-checks-note + .field-error { padding: 0 var(--set-row-pad-x); }
+.mission-form-text { padding: var(--sp-4) var(--sp-5); border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--bg-alt); }
 
 .mission-sheet {
   flex: 1;
@@ -10751,7 +10709,7 @@ html[data-allkin-titlebar="overlay"]:not([data-allkin-fullscreen]) .split-pane.i
    hairline until
    then): the bars' slate, a tone deeper under the pointer; the hairline
    (--pill-line) half way between that ground and the lines' colour. */
-.pill-bands, .pill-band { --pill-ground: var(--bg-alt); --pill-ground-hover: color-mix(in srgb, var(--bg-alt) 92%, var(--text)); --pill-line: color-mix(in srgb, var(--border) 50%, var(--bg-alt)); }
+.pill-bands, .pill-band, .missions-list { --pill-ground: var(--bg-alt); --pill-ground-hover: color-mix(in srgb, var(--bg-alt) 92%, var(--text)); --pill-line: color-mix(in srgb, var(--border) 50%, var(--bg-alt)); }
 .pill-bands { display: block; columns: 4 15rem; column-gap: var(--sp-5); padding: var(--sp-4) 0 var(--sp-4); }
 .pill-band { break-inside: avoid; margin: 0 0 var(--sp-5); min-width: 0; }
 .pill-band.is-headless { column-span: all; margin-bottom: 0; }
@@ -14971,13 +14929,17 @@ button.ptree-session.ptree-memory.is-new { background: color-mix(in srgb, var(--
 /* Settings › General › Date and time: the machine's clock, every second. */
 .machine-clock { font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
 
-/* In the thread: what the agent kept, rewrote or forgot. */
-.memory-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); border: 1px solid color-mix(in srgb, var(--hue) 22%, transparent); border-left: 3px solid var(--hue); border-radius: var(--radius); background: color-mix(in srgb, var(--hue) 7%, transparent); padding: var(--sp-1) var(--sp-3); font-size: var(--text-xs); color: var(--text-dim); }
-.memory-line > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--hue); }
-.memory-line-label { font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; font-size: var(--text-2xs); color: var(--hue); }
-.memory-line-text { flex: 1; min-width: 12rem; color: var(--text); font-size: var(--text-sm); overflow-wrap: anywhere; }
+/* In the thread: what the agent kept, rewrote or forgot — a quiet line like
+   the others (2026-12-18, .thread-record): no ground, no frame, no capitals,
+   its glyph alone in its hue. */
+.memory-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--text-xs); color: var(--text-faint); }
+.memory-line > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--hue); }
+.memory-line-label { font-weight: 500; color: var(--text-dim); }
+.memory-line-text { flex: 1; min-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); cursor: pointer; }
+.memory-line-text.is-whole { white-space: normal; overflow-wrap: anywhere; }
 .memory-line-actions { display: flex; gap: var(--sp-3); margin-left: auto; }
-.memory-line-actions button.link-btn { height: auto; min-height: 0; padding: 0; font-size: var(--text-xs); }
+.memory-line-actions button.link-btn { height: auto; min-height: 0; padding: 0; font-size: var(--text-xs); font-weight: 500; color: var(--text-faint); text-decoration: none; }
+.memory-line-actions button.link-btn:hover { color: var(--accent); text-decoration: underline; }
 .memory-line.is-forget .memory-line-text,
 .memory-line.is-gone .memory-line-text { text-decoration: line-through; color: var(--text-faint); }
 .memory-line.is-gone { opacity: 0.7; }
@@ -15001,13 +14963,15 @@ button.composer-pill.work-folder-pill.is-set { color: var(--accent); border-colo
 .work-folder-menu-mode button.seg-switch-btn svg { width: 14px; height: 14px; }
 .work-folder-menu-note { margin: var(--sp-2) 0 0; max-width: 18rem; font-size: var(--text-2xs); color: var(--text-faint); }
 
+/* Quiet lines like the others of the thread (2026-12-18, .thread-record): no
+   ground, no frame, no capitals, the glyph alone in the accent. */
 .context-line,
-.work-folder-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-left: 3px solid var(--accent); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 6%, transparent); padding: var(--sp-1) var(--sp-3); font-size: var(--text-xs); color: var(--text-dim); }
+.work-folder-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--text-xs); color: var(--text-faint); }
 .context-line > svg,
-.work-folder-line > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--accent); }
+.work-folder-line > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--accent); }
 .context-line-label,
-.work-folder-line-label { font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; font-size: var(--text-2xs); color: var(--accent); }
-.work-folder-line b { color: var(--text); font-weight: 600; font-size: var(--text-sm); }
+.work-folder-line-label { font-weight: 500; color: var(--text-dim); }
+.work-folder-line b { color: var(--text-dim); font-weight: 500; }
 .work-folder-line-path { min-width: 0; overflow-wrap: anywhere; }
 .work-folder-line-mode { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; }
 .work-folder-line-mode svg { width: 12px; height: 12px; }
@@ -15059,7 +15023,7 @@ button.composer-pill.work-folder-pill.is-set { color: var(--accent); border-colo
 .work-file-offer-close svg { width: 0.75rem; height: 0.75rem; }
 /* The line of a compaction by the engine (appendContextLine): the same line,
    its sentence, and the tokens before and after in a pill. */
-.context-line-text { flex: 1; min-width: 12rem; color: var(--text); font-size: var(--text-sm); }
+.context-line-text { flex: 1; min-width: 12rem; color: var(--text-dim); }
 .context-line-figures { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); font-size: var(--text-2xs); font-weight: 600; white-space: nowrap; }
 /* With its summary (2026-11-18) the line is the head of a block that unfolds
    on it: "Summary" and a chevron at its end, the text under it. */
@@ -15068,6 +15032,8 @@ button.composer-pill.work-folder-pill.is-set { color: var(--accent); border-colo
 .goal-line-detail { flex-basis: 100%; color: var(--text-dim); font-size: var(--text-xs); white-space: pre-line; overflow-wrap: anywhere; }
 .goal-line--met { --accent: #16a34a; }
 .goal-line--paused { --accent: #d97706; }
+/* Met, or waiting for the user: the one line of the thread that keeps its tone. */
+:is(.goal-line--met, .goal-line--paused) .context-line-label { color: var(--accent); }
 
 /* The strip of the goal (2026-12-16, style A, chosen among
    five): the work file's strip, on two lines — the goal, where it stands —,
@@ -15138,10 +15104,9 @@ button.goal-strip-btn svg { width: 0.875rem; height: 0.875rem; }
 }
 summary.context-line { list-style: none; cursor: pointer; }
 summary.context-line::-webkit-details-marker { display: none; }
-.context-line-more { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--text-xs); font-weight: 600; color: var(--accent); white-space: nowrap; }
+.context-line-more { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--text-xs); font-weight: 600; color: var(--text-dim); white-space: nowrap; }
 .context-line-more::after { content: ""; width: 0.4rem; height: 0.4rem; margin-bottom: 2px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 0.15s ease; }
 .context-details[open] .context-line-more::after { margin-bottom: -3px; transform: rotate(-135deg); }
-.context-details[open] > summary.context-line { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* The commands of the send box (2026-11-18, web/slash-commands.js): the list
    that "/" opens above the box, as wide as it — a row per command: its glyph,
    its name, what it does. The row walked to wears the accent's ground. */
@@ -15159,7 +15124,7 @@ summary.context-line::-webkit-details-marker { display: none; }
   .slash-name { flex-basis: 7.5rem; }
   .slash-text { white-space: normal; }
 }
-.context-summary { border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top: 0; border-left: 3px solid var(--accent); border-radius: 0 0 var(--radius) var(--radius); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--text-sm); line-height: 1.55; color: var(--text); }
+.context-summary { margin-top: var(--sp-2); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-alt); padding: var(--sp-2) var(--sp-3) var(--sp-3); font-size: var(--text-sm); line-height: 1.55; color: var(--text); }
 
 .work-folder-backdrop { z-index: 50; }
 .modal.work-folder-picker { width: min(36rem, calc(100vw - 2 * var(--sp-4))); }
@@ -16415,6 +16380,67 @@ button.seg-switch-btn.active:hover { background: var(--seg-thumb); box-shadow: v
 .chat-strip .strip-split button.strip-btn svg.strip-chevron { width: 0.65rem; height: 0.65rem; color: var(--text-dim); }
 .chat-strip .strip-split button.strip-btn[aria-expanded="true"] svg.strip-chevron { transform: rotate(180deg); }
 
+/* The context gauge (2026-12-18, web/context-gauge.js): a button of the band
+   whose icon is a bar — how full the model's context is — and, beside it, the
+   share as a figure. The bar is a sunk track (the double buttons'), its fill
+   green below half, yellow to three quarters, orange to nine tenths, red
+   beyond; nothing known, an empty track. Its window lists what fills the
+   context, as the engine says it. */
+:root {
+  --gauge-ok: #16a34a;
+  --gauge-warm: #eab308;
+  --gauge-hot: #f97316;
+  --gauge-full: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --gauge-ok: #4ade80;
+    --gauge-warm: #facc15;
+    --gauge-hot: #fb923c;
+    --gauge-full: #f87171;
+  }
+}
+:root[data-theme="dark"] {
+  --gauge-ok: #4ade80;
+  --gauge-warm: #facc15;
+  --gauge-hot: #fb923c;
+  --gauge-full: #f87171;
+}
+.context-gauge {
+  --gauge: var(--text-faint);
+  display: block;
+  width: 1.75rem;
+  height: 0.5rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--tool-border);
+  border-radius: 999px;
+  background: var(--seg-track);
+}
+.context-gauge > span { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--gauge); transition: width 0.25s ease, background-color 0.25s ease; }
+.context-gauge[data-level="ok"] { --gauge: var(--gauge-ok); }
+.context-gauge[data-level="warm"] { --gauge: var(--gauge-warm); }
+.context-gauge[data-level="hot"] { --gauge: var(--gauge-hot); }
+.context-gauge[data-level="full"] { --gauge: var(--gauge-full); }
+.context-gauge--wide { width: auto; height: 0.625rem; margin: var(--sp-1) var(--sp-2) 0; }
+.chat-strip .strip-actions button.strip-btn.strip-context-btn { display: inline-flex; align-items: center; justify-content: center; width: auto; gap: 6px; padding: 0 0.55rem; white-space: nowrap; }
+.strip-context-percent { font-size: var(--text-xs); font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.strip-context-percent:empty { display: none; }
+/* Lit while its window is open, like its neighbours: the bar keeps its colour on a clear track. */
+.chat-strip .strip-actions button.strip-btn.strip-context-btn[aria-expanded="true"] .strip-context-percent { color: inherit; }
+.chat-pop.context-pop { min-width: 19rem; }
+.context-pop-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); padding-right: var(--sp-2); }
+.context-pop-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--text-faint); }
+.context-pop-figures { margin: 0; padding: var(--sp-1) var(--sp-2) var(--sp-2); font-size: var(--text-xs); font-weight: 500; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.context-rows { display: flex; flex-direction: column; padding: 0 var(--sp-2) var(--sp-1); }
+.context-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 3.25rem; align-items: baseline; gap: var(--sp-3); padding: 3px 0; font-size: var(--text-xs); color: var(--text); }
+.context-row + .context-row { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.context-row-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-row-tokens { font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.context-row-share { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.context-row:not([data-kind="used"]) .context-row-name,
+.context-row:not([data-kind="used"]) .context-row-tokens { color: var(--text-faint); }
+
 /* ---- The History page's toolbar: the same controls (2026-10-28) ----
    Under its page bar, the session to read, the search in it and its tools:
    the session a raised choice with its caret (two lines: its name, its date),
@@ -16546,6 +16572,9 @@ button.hist-toggle.active { border-color: transparent; background: var(--accent-
   .chat-strip .strip-actions .strip-split button.strip-btn.strip-split-main { width: auto; padding: 0 0.5rem; }
   .chat-strip .strip-split-label,
   .chat-strip .strip-split svg.strip-chevron { display: none; }
+  /* The context gauge keeps its bar alone. */
+  .chat-strip .strip-actions button.strip-btn.strip-context-btn { width: auto; padding: 0 0.45rem; }
+  .chat-strip .strip-context-percent { display: none; }
   /* The foot under the thumb: its action keeps its label, above the home bar. */
   .page-foot { min-height: calc(var(--page-foot-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); }
   .set-page > .page-foot { padding-inline: var(--sp-3); }

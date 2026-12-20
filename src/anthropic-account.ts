@@ -98,7 +98,7 @@ export async function testAccountConnection(
         allowedTools: [],
         maxTurns: 1,
         abortController: abort,
-        env: resolveApiKeyEnv(trial),
+        env: await resolveApiKeyEnv(trial),
         ...(model ? { model } : {}),
       },
     })) {

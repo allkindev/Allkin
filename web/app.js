@@ -1336,6 +1336,105 @@ const PROVIDERS = {
       <path d="M4 10.5v3M8 8v8M12 4.5v15M16 8v8M20 10.5v3"/>
     </svg>`,
   },
+  /* Its API speaks OpenAI's format, not the engine's: the server reaches it
+     through its translation gateway (2026-12-18). The address is fixed, and
+     no model is proposed: the catalogue changes too often to name one here. */
+  nvidia: {
+    label: "NVIDIA",
+    note: t("provider.nvidia.note"),
+    color: "#76b900",
+    mode: "compatible",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "nvapi-…",
+    hint: t("provider.nvidia.hint"),
+    // An eye, open.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.8 12c2.5-4 5.6-6 9.2-6s6.7 2 9.2 6c-2.5 4-5.6 6-9.2 6s-6.7-2-9.2-6z"/><circle cx="12" cy="12" r="2.8"/>
+    </svg>`,
+  },
+  /* OpenAI's format too, through the same gateway (2026-12-20). Its list of
+     models is read with the key; one that calls tools is proposed. */
+  groq: {
+    label: "Groq",
+    note: t("provider.groq.note"),
+    color: "#f55036",
+    mode: "compatible",
+    baseUrl: "https://api.groq.com/openai/v1",
+    model: "openai/gpt-oss-120b",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "gsk_…",
+    hint: t("provider.groq.hint"),
+    // A "g": its bowl and its tail.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="10" r="5.2"/><path d="M17.2 10v5.2a5.2 5.2 0 0 1-9.4 3"/>
+    </svg>`,
+  },
+  /* OpenAI, Gemini, Mistral and xAI speak OpenAI's format too, through the
+     same gateway (2026-12-20). No model is proposed: each list is read with
+     the key, and the names change too often to write one here. */
+  openai: {
+    label: "OpenAI",
+    note: t("provider.openai.note"),
+    color: "#10a37f",
+    mode: "compatible",
+    baseUrl: "https://api.openai.com/v1",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "sk-…",
+    hint: t("provider.openai.hint"),
+    // Six links around a centre: a knot.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z"/><path d="M12 3.5v6M19.4 7.75L14.2 10.7M19.4 16.25l-5.2-3M12 20.5v-6M4.6 16.25l5.2-3M4.6 7.75l5.2 3"/>
+    </svg>`,
+  },
+  gemini: {
+    label: "Gemini",
+    note: t("provider.gemini.note"),
+    color: "#4285f4",
+    mode: "compatible",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "",
+    hint: t("provider.gemini.hint"),
+    // A star of four points.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3c.6 4.6 3.4 7.4 9 9-5.6 1.6-8.4 4.4-9 9-.6-4.6-3.4-7.4-9-9 5.6-1.6 8.4-4.4 9-9z"/>
+    </svg>`,
+  },
+  mistral: {
+    label: "Mistral",
+    note: t("provider.mistral.note"),
+    color: "#fa520f",
+    mode: "compatible",
+    baseUrl: "https://api.mistral.ai/v1",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "",
+    hint: t("provider.mistral.hint"),
+    // An "M" of square blocks.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 19V5h4v4h3V5M13 5v4h3V5h4v14M4 13h16M11 9v4M13 9v4"/>
+    </svg>`,
+  },
+  xai: {
+    label: "xAI",
+    note: t("provider.xai.note"),
+    color: "#18181b",
+    mode: "compatible",
+    baseUrl: "https://api.grok.com/v1",
+    fields: ["token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: "xai-…",
+    hint: t("provider.xai.hint"),
+    // The letter of the name, its stroke run out.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 5l14 14M19 5l-5.6 5.6M10.6 13.4L5 19"/>
+    </svg>`,
+  },
   ollama: {
     label: "Ollama",
     note: t("provider.ollama.note"),
@@ -1400,6 +1499,24 @@ const PROVIDERS = {
     hint: t("provider.custom.hint"),
     logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g class="ph-light" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M40,86H74.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12H133.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12Zm64-24A18,18,0,1,1,86,80,18,18,0,0,1,104,62ZM216,170H197.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12h98.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12Zm-48,24a18,18,0,1,1,18-18A18,18,0,0,1,168,194Z"/></g><g class="ph-duo" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,80a24,24,0,1,1-24-24A24,24,0,0,1,128,80Zm40,72a24,24,0,1,0,24,24A24,24,0,0,0,168,152Z" opacity="0.2"/><path d="M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"/></g></svg>`,
   },
+  /* An address the user types, in OpenAI's format (2026-12-20): a server of
+     their own (vLLM, llama.cpp…) or a provider Allkin does not list. The
+     server reaches it through its translation gateway. */
+  "openai-format": {
+    label: t("provider.openaiFormat.label"),
+    note: t("provider.openaiFormat.note"),
+    color: "#475569",
+    mode: "compatible",
+    fields: ["baseUrl", "token", "model"],
+    tokenLabel: t("provider.field.apiKey"),
+    tokenPlaceholder: t("provider.custom.tokenPlaceholder"),
+    tokenOptional: true,
+    hint: t("provider.openaiFormat.hint"),
+    // Two braces: a format.
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8.5 4.5C6.5 4.5 6 5.5 6 7v2.5c0 1.2-.8 2.5-2.5 2.5C5.2 12 6 13.3 6 14.5V17c0 1.5.5 2.5 2.5 2.5M15.5 4.5c2 0 2.5 1 2.5 2.5v2.5c0 1.2.8 2.5 2.5 2.5-1.7 0-2.5 1.3-2.5 2.5V17c0 1.5-.5 2.5-2.5 2.5"/>
+    </svg>`,
+  },
 };
 
 const PROVIDER_FIELDS = {
@@ -1444,6 +1561,30 @@ const PROVIDER_HELP = {
     title: t("provider.help.minimax.title"),
     html: t("provider.help.minimax.html"),
   },
+  nvidia: {
+    title: t("provider.help.nvidia.title"),
+    html: t("provider.help.nvidia.html"),
+  },
+  groq: {
+    title: t("provider.help.groq.title"),
+    html: t("provider.help.groq.html"),
+  },
+  openai: {
+    title: t("provider.help.openai.title"),
+    html: t("provider.help.openai.html"),
+  },
+  gemini: {
+    title: t("provider.help.gemini.title"),
+    html: t("provider.help.gemini.html"),
+  },
+  mistral: {
+    title: t("provider.help.mistral.title"),
+    html: t("provider.help.mistral.html"),
+  },
+  xai: {
+    title: t("provider.help.xai.title"),
+    html: t("provider.help.xai.html"),
+  },
   ollama: {
     title: t("provider.help.ollama.title"),
     html: t("provider.help.ollama.html"),
@@ -1459,6 +1600,10 @@ const PROVIDER_HELP = {
   custom: {
     title: t("provider.help.custom.title"),
     html: t("provider.help.custom.html"),
+  },
+  "openai-format": {
+    title: t("provider.help.openaiFormat.title"),
+    html: t("provider.help.openaiFormat.html"),
   },
 };
 
@@ -6496,6 +6641,17 @@ function buildTabRow(descriptor, { closed }) {
       openTabContextMenu(descriptor, row, { x: e.clientX, y: e.clientY });
     });
     bindLongPress(row, (touch) => openTabContextMenu(descriptor, row, { x: touch.clientX, y: touch.clientY }));
+    // An agent's conversation unfolds its sessions in progress, as its row of
+    // the Agents list does, under the same head (2026-12-18). Not a tab
+    // pinned to one session: that row is a session, not the agent.
+    if (descriptor.kind === "chat" && !descriptor.path && agent) {
+      const sessionsBox = attachAgentSessions(row, agent, "chats", { head: true });
+      if (sessionsBox) {
+        const both = document.createDocumentFragment();
+        both.append(row, sessionsBox);
+        return both;
+      }
+    }
   }
   return row;
 }
@@ -9176,7 +9332,7 @@ function renderAgentList() {
     // The row's actions left it on 2026-11-10: they stand at the head of the
     // agent's sessions, once unfolded (agentSessionsHead).
     row.querySelector(".ag-actions").remove();
-    const sessionsBox = attachAgentSessions(row, agent, "agents");
+    const sessionsBox = attachAgentSessions(row, agent, "agents", { head: true });
     container.appendChild(node);
     if (sessionsBox) container.appendChild(sessionsBox);
     renderAgentBadge(agent.id);
@@ -9185,8 +9341,9 @@ function renderAgentList() {
 }
 
 /* ---- The sessions in progress, under an agent (2026-11-09) ----
-   The chevron at the end of an agent's row — in the Agents list and on the
-   agent rows of the Workspace list — unfolds its active sessions under it: a
+   The chevron at the end of an agent's row — in the Agents list and, in the
+   Workspace list, on its profile and on its conversation — unfolds its active
+   sessions under it: a
    click shows one, a right click (a long press on a phone) offers to open it
    in a tab of its own, to archive it or to delete it for good. Which agents
    are unfolded is kept per device and per list; the sessions are read when a
@@ -9211,17 +9368,19 @@ const AGENT_FOLD_ICON =
 /**
  * Gives an agent's row its chevron and returns the box of its sessions, to be
  * put right after the row (null for an agent switched off: it has no
- * conversation). `scope` names the list — "agents" or "tabs" —, each keeping
- * its own unfolded rows.
+ * conversation). `scope` names the kind of row — "agents" in the Agents list,
+ * "tabs" (a profile) and "chats" (a conversation) in the Workspace list —,
+ * each keeping its own unfolded rows. `head` puts New session, files, history
+ * and settings above the sessions: for a row that holds no action of its own.
  */
-function attachAgentSessions(row, agent, scope) {
+function attachAgentSessions(row, agent, scope, { head = false } = {}) {
   if (agent.disabled) return null;
   const key = `${scope}:${agent.id}`;
   const box = document.createElement("div");
   box.className = "ag-sessions";
   box.dataset.agentId = agent.id;
-  // The Agents list alone gets the head: New session, files, history, settings.
-  if (scope === "agents") box.dataset.head = "true";
+  // Not for a profile's row of the Workspace list, which keeps its pill.
+  if (head) box.dataset.head = "true";
   box.setAttribute("role", "group");
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -10311,6 +10470,8 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
     // Its goal (web/goal.js): the strip over the send box, drawn with the pill.
     state.goal = heardGoal(feed.goal);
     if (typeof renderWorkFolderPill === "function") renderWorkFolderPill();
+    // The gauge of the band is read again from the conversation's own turns.
+    if (typeof forgetContextFill === "function") forgetContextFill(sessionId);
 
     for (const event of events) {
       if (event.type === "user_message") appendMessage("user", event.text, event.timestamp, event.sessionId, event.files);
@@ -10322,23 +10483,18 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
       } else if (event.type === "command" && event.status === "validated") {
         // Validée à la main, par liste blanche ou par auto-approbation globale :
         // les trois cas finissent ici de la même façon — voir appendCommandRecord.
-        appendCommandRecord(
-          {
-            command: event.command,
-            explanation: event.explanation,
-            riskLevel: event.risk_level,
-            output: event.output,
-            exitCode: event.exitCode,
-            computer: event.computer,
-            browser: event.browser,
-          },
-          event.timestamp
-        );
+        appendCommandRecord(commandRecordOf(event), event.timestamp);
       } else if (event.type === "form") appendFormRecord(event);
-      else if (event.type === "turn_usage") appendTurnUsage(event);
-      else if (event.type === "agent_exchange") appendAgentExchange(event.exchange, event.timestamp);
+      else if (event.type === "turn_usage") {
+        appendTurnUsage(event);
+        // How full the context was after that turn: the gauge of the band (web/context-gauge.js).
+        if (typeof noteContextFill === "function") noteContextFill(sessionId, event.context);
+      } else if (event.type === "agent_exchange") appendAgentExchange(event.exchange, event.timestamp);
       else if (event.type === "compact_summary") appendCompactSummary(event);
-      else if (event.type === "context_compacted") appendContextLine(event.compact, event.timestamp);
+      else if (event.type === "context_compacted") {
+        appendContextLine(event.compact, event.timestamp);
+        if (typeof noteContextCompacted === "function") noteContextCompacted(sessionId, event.compact);
+      }
       else if (event.type === "goal") appendGoalLine(event.goal, event.timestamp);
       else if (event.type === "image") appendImageCard(agentId, event.image, event.timestamp);
       else if (event.type === "media") appendMediaCard(agentId, event.media, event.timestamp);
@@ -10348,6 +10504,7 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
       else if (event.type === "work_file" && typeof appendWorkFileLine === "function") appendWorkFileLine(event.workFile, event.timestamp);
     }
     void checkMemoryLines(agentId);
+    if (typeof renderContextGauge === "function") renderContextGauge();
 
     // Une proposition encore en attente de validation ne vit jamais dans
     // l'historique (voir la route /feed) : elle doit être redessinée à part,
@@ -12443,6 +12600,8 @@ function agentChoicePatch(field) {
       return { canAdminSystem: form.elements.systemAccess.value === "admin", canReadSystem: form.elements.systemAccess.value === "read" };
     case "allowedAgent":
       return CONFIG_LISTS.relations.patch(configLists.relations.ids);
+    case "approveCaller":
+      return CONFIG_LISTS.callers.patch(configLists.callers.ids);
     case "enabledService":
       return CONFIG_LISTS.services.patch(configLists.services.ids);
     case "skill":
@@ -12476,7 +12635,7 @@ async function saveAgentChoice(field) {
     // field: the copy in memory drops it too, or the old value would show again.
     if (index >= 0) {
       const cleared = {};
-      for (const key of ["model", "subagentModel", "allowedAgentIds", "enabledServiceIds", "skillIds"]) {
+      for (const key of ["model", "subagentModel", "allowedAgentIds", "autoApproveFrom", "enabledServiceIds", "skillIds"]) {
         if (patch[key] !== undefined) cleared[key] = agent[key] ?? (key === "model" || key === "subagentModel" ? "" : []);
       }
       state.agents[index] = { ...state.agents[index], ...agent, ...cleared };
@@ -12606,6 +12765,23 @@ const CONFIG_LISTS = {
       renderAvatar(span, item.source);
     },
   },
+  /* The agents whose hand-overs carry this agent's automatic approval
+     (2026-12-18, Rights › Command approval): the same rows as the relations. */
+  callers: {
+    list: "config-approve-callers-list",
+    add: "config-approve-callers-add",
+    field: "approveCaller",
+    patch: (ids) => ({ autoApproveFrom: ids }),
+    title: () => t("agent.commands.callers.add"),
+    search: () => t("agent.commands.callers.search"),
+    empty: () => t("agent.commands.callers.empty"),
+    allListed: () => t("agent.commands.callers.allListed"),
+    remove: (name) => t("agent.commands.callers.remove", { name }),
+    tile: (span, item) => {
+      span.classList.add("is-agent");
+      renderAvatar(span, item.source);
+    },
+  },
   services: {
     list: "config-services-list",
     add: "config-services-add",
@@ -12647,11 +12823,14 @@ const CONFIG_LIST_ICONS = {
   services: '<path d="M148.24,139.76a6,6,0,0,0-8.48,0L120,159.51,96.49,136l19.75-19.76a6,6,0,0,0-8.48-8.48L88,127.51,68.24,107.76a6,6,0,0,0-8.48,8.48L67.51,124,42.79,148.73a30,30,0,0,0,0,42.42l6.78,6.79L19.76,227.76a6,6,0,1,0,8.48,8.48l29.82-29.81,6.79,6.78a30,30,0,0,0,42.42,0L132,188.49l7.76,7.75a6,6,0,0,0,8.48-8.48L128.49,168l19.75-19.76A6,6,0,0,0,148.24,139.76Zm-49.45,65a18,18,0,0,1-25.46,0L51.27,182.67a18,18,0,0,1,0-25.46L76,132.49,123.51,180Zm137.45-185a6,6,0,0,0-8.48,0L197.94,49.57l-6.79-6.78a30,30,0,0,0-42.42,0L124,67.51l-7.76-7.75a6,6,0,0,0-8.48,8.48l80,80a6,6,0,0,0,8.48-8.48L188.49,132l24.72-24.73a30,30,0,0,0,0-42.42l-6.78-6.79,29.81-29.82A6,6,0,0,0,236.24,19.76Zm-31.51,79L180,123.51,132.49,76l24.72-24.73a18,18,0,0,1,25.46,0l22.06,22.06a18,18,0,0,1,0,25.46Z"/>',
   skills: '<path d="M250.82,90.71l-120-64a5.94,5.94,0,0,0-5.64,0l-120,64a6,6,0,0,0,0,10.58L34,116.67v49.62a14,14,0,0,0,3.55,9.32C50.42,189.94,79.29,214,128,214a127.21,127.21,0,0,0,50-9.73V240a6,6,0,0,0,12,0V198.35a113.18,113.18,0,0,0,28.45-22.75,13.91,13.91,0,0,0,3.55-9.31V116.67l28.82-15.38a6,6,0,0,0,0-10.58ZM128,202c-44,0-70-21.56-81.52-34.41a2,2,0,0,1-.48-1.3V123.07l79.18,42.22a6,6,0,0,0,5.64,0L178,140.13v51C165,197.35,148.45,202,128,202Zm82-35.71a2,2,0,0,1-.48,1.3A100.25,100.25,0,0,1,190,184.3V133.73l20-10.66Zm-22.15-45a6.27,6.27,0,0,0-1-.71l-56-29.86a6,6,0,0,0-5.64,10.58L175.25,128,128,153.2,20.75,96,128,38.8,235.25,96Z"/>',
 };
+// The agents that carry its approval: the same glyph as the relations.
+CONFIG_LIST_ICONS.callers = CONFIG_LIST_ICONS.relations;
 
 /** What each list offers (`items`: { id, name, note, source }) and what the
  *  agent has of it (`ids`, in the order of the items). */
 const configLists = {
   relations: { items: [], ids: [] },
+  callers: { items: [], ids: [] },
   services: { items: [], ids: [] },
   skills: { items: [], ids: [] },
 };
@@ -12660,7 +12839,13 @@ const configLists = {
 function configListIdsOf(kind, agent) {
   const items = configLists[kind].items;
   const held = new Set(
-    kind === "relations" ? (agent.allowedAgentIds ?? []) : kind === "services" ? (agent.enabledServiceIds ?? []) : (agent.skillIds ?? []),
+    kind === "relations"
+      ? (agent.allowedAgentIds ?? [])
+      : kind === "callers"
+        ? (agent.autoApproveFrom ?? [])
+        : kind === "services"
+          ? (agent.enabledServiceIds ?? [])
+          : (agent.skillIds ?? []),
   );
   return items.filter((i) => held.has(i.id)).map((i) => i.id);
 }
@@ -12672,6 +12857,10 @@ function renderConfigAllowedAgents(agent) {
   configLists.relations.ids = configListIdsOf("relations", agent);
   // Nobody else yet: nothing to list, and "Every agent" alone to set ahead.
   drawConfigList("relations");
+  // The same agents may carry its automatic approval when they hand it a task.
+  configLists.callers.items = configLists.relations.items;
+  configLists.callers.ids = configListIdsOf("callers", agent);
+  drawConfigList("callers");
 }
 
 async function renderConfigServices(agent, token) {
@@ -14580,10 +14769,10 @@ const missions = {
   list: null,
   /** Missions envoyées, la plus récente en tête. */
   history: [],
-  /** What the page shows: all, the sheets to send (toSend), the sent ones. */
-  filter: "all",
-  /** The bands showing all their sent missions, by agent ("" without one). */
-  expanded: new Set(),
+  /** All the missions sent shown, not the latest alone. */
+  sentExpanded: false,
+  /** Once rendered, the missions sent brought into view (the bubble's History). */
+  revealSent: false,
 };
 
 /**
@@ -14633,7 +14822,7 @@ function missionTabsOf(id) {
  *  of the tab bar's Missions bubble, web/bubbles.js). */
 function openMissionsView({ history = false } = {}) {
   if (!markdownEditor()) return;
-  if (history) missions.filter = "sent";
+  if (history) missions.revealSent = true;
   openTab(null, "missions");
 }
 
@@ -14718,16 +14907,11 @@ function upsertMissionSummary(mission) {
   );
 }
 
-/* ---- The page: one block per agent, stacked in three columns at most
-   (2026-11-05: style C, then F « Colonnes ») ----
-   Each agent the user wrote to has its band — its picture, its name, what it
-   holds, and "+ Mission" for a sheet already addressed to it —, the sheets
-   not sent first (drafts, and the permanent ones that stay), then the ones
-   sent, with where their conversation stands. A sheet without an agent goes
-   in a band of its own, at the top. The bar filters (all, to send, sent) and
-   searches; a sheet that an action will send wears a clock. */
+/* ---- The page: tiles, then the missions sent (2026-12-20) ----
+   The sheets not sent are tiles (drafts, and the permanent ones that stay),
+   the missions sent quiet lines under them, with where their conversation
+   stands. The bar searches; a sheet that an action will send wears a clock. */
 
-const MISSION_SENT_PER_BAND = 4;
 const MISSION_CLOCK_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm62-90a6,6,0,0,1-6,6H128a6,6,0,0,1-6-6V72a6,6,0,0,1,12,0v50h50A6,6,0,0,1,190,128Z"/></g></svg>';
 const MISSION_BOLT_ICON =
@@ -14736,15 +14920,6 @@ const MISSION_PERMANENT_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M246,128a54,54,0,0,1-92.18,38.18l-.25-.26L93.62,98.21a42,42,0,1,0,0,59.58l8.47-9.57a6,6,0,1,1,9,7.95l-8.6,9.71-.25.27a54,54,0,1,1,0-76.36l.25.26,59.95,67.71a42,42,0,1,0,0-59.58l-8.47,9.57a6,6,0,1,1-9-7.95l8.6-9.71.25-.27A54,54,0,0,1,246,128Z"/></g></svg>';
 const MISSION_DRAFT_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M225.91,74.79,181.22,30.1a14,14,0,0,0-19.8,0L38.1,153.41a13.94,13.94,0,0,0-4.1,9.9V208a14,14,0,0,0,14,14H92.69a13.94,13.94,0,0,0,9.9-4.1L225.91,94.59A14,14,0,0,0,225.91,74.79ZM94.1,209.41a2,2,0,0,1-1.41.59H48a2,2,0,0,1-2-2V163.31a2,2,0,0,1,.59-1.41L136,72.48,183.52,120ZM217.42,86.1,192,111.52,144.49,64,169.9,38.59a2,2,0,0,1,2.83,0l44.69,44.68A2,2,0,0,1,217.42,86.1Z"/></g></svg>';
-const MISSION_STATE_ICONS = {
-  working:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M230,128a102,102,0,0,1-204,0c0-40.18,23.35-76.86,59.5-93.45a6,6,0,0,1,5,10.9C58.61,60.09,38,92.49,38,128a90,90,0,0,0,180,0c0-35.51-20.61-67.91-52.5-82.55a6,6,0,0,1,5-10.9C206.65,51.14,230,87.82,230,128Z"/></g></svg>',
-  awaiting:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M138,128a10,10,0,1,1-10-10A10,10,0,0,1,138,128ZM84,118a10,10,0,1,0,10,10A10,10,0,0,0,84,118Zm88,0a10,10,0,1,0,10,10A10,10,0,0,0,172,118Zm58,10A102,102,0,0,1,79.31,217.65L44.44,229.27a14,14,0,0,1-17.71-17.71l11.62-34.87A102,102,0,1,1,230,128Zm-12,0A90,90,0,1,0,50.08,173.06a6,6,0,0,1,.5,4.91L38.12,215.35a2,2,0,0,0,2.53,2.53L78,205.42a6.2,6.2,0,0,1,1.9-.31,6.09,6.09,0,0,1,3,.81A90,90,0,0,0,218,128Z"/></g></svg>',
-  replied:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76ZM230,128A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128Z"/></g></svg>',
-  sent: '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M225.88,30.12a13.83,13.83,0,0,0-13.7-3.58l-.11,0L20.14,84.77A14,14,0,0,0,18,110.85l85.56,41.64L145.12,238a13.87,13.87,0,0,0,12.61,8c.4,0,.81,0,1.21-.05a13.9,13.9,0,0,0,12.29-10.09l58.2-191.93,0-.11A13.83,13.83,0,0,0,225.88,30.12Zm-8,10.4L159.73,232.43l0,.11a2,2,0,0,1-3.76.26l-40.68-83.58,49-49a6,6,0,1,0-8.49-8.49l-49,49L23.15,100a2,2,0,0,1,.31-3.74l.11,0L215.48,38.08a1.94,1.94,0,0,1,1.92.52A2,2,0,0,1,217.92,40.52Z"/></g></svg>',
-};
 
 /** Where a sent mission stands, from its conversation: at work, waiting for
  *  the user, answered — or just sent, when nothing is known of it. */
@@ -14791,64 +14966,128 @@ function missionMatches(text, query) {
   return !query || normalizeForSearch(text).includes(query);
 }
 
+/* ---- The page: tiles, then the missions sent (2026-12-20, style B
+   « Tuiles en ligne » of the mockups, the tiles keeping their ground and
+   losing their hairline). A sheet to send is a tile — the picture of its
+   agent, its title, the names of its agents; no preview of its text —, a
+   « Groupe » badge on the picture when it goes to several. What is rarely
+   needed (when it changed, its files, the actions that send it) is in the
+   tooltip and the menu (right click, long press). */
+
+const MISSION_USER_PLUS_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M254,136a6,6,0,0,1-6,6H230v18a6,6,0,0,1-12,0V142H200a6,6,0,0,1,0-12h18V112a6,6,0,0,1,12,0v18h18A6,6,0,0,1,254,136Zm-57.41,60.14a6,6,0,1,1-9.18,7.72C166.9,179.45,138.69,166,108,166s-58.89,13.45-79.41,37.86a6,6,0,0,1-9.18-7.72C35.14,177.41,55,164.48,77,158.25a66,66,0,1,1,62,0C161,164.48,180.86,177.41,196.59,196.14ZM108,154a54,54,0,1,0-54-54A54.06,54.06,0,0,0,108,154Z"/></g></svg>';
+
+/** The picture of a mission: its first agent's, with the « Groupe » badge
+ *  and how many when it goes to several; none, an empty place. */
+function missionPicture(agentIds, names, cls) {
+  const wrap = document.createElement("span");
+  wrap.className = `mission-pic ${cls}`;
+  const avatar = document.createElement("span");
+  avatar.className = "mission-pic-avatar";
+  const first = missionAgent(agentIds[0]);
+  if (first) renderTabRowAvatar(avatar, first);
+  else if (agentIds[0]) {
+    // An agent gone since: its initial.
+    avatar.classList.add("is-gone");
+    avatar.textContent = (names[0] || agentIds[0]).charAt(0).toUpperCase();
+  } else {
+    avatar.classList.add("is-none");
+    avatar.innerHTML = MISSION_USER_PLUS_ICON;
+  }
+  wrap.appendChild(avatar);
+  if (agentIds.length > 1) {
+    const badge = document.createElement("span");
+    badge.className = "mission-pic-group";
+    badge.innerHTML = MISSION_GROUP_ICON;
+    badge.append(String(agentIds.length));
+    badge.title = t("mission.group");
+    badge.setAttribute("aria-label", `${t("mission.group")} · ${agentIds.length}`);
+    wrap.appendChild(badge);
+  }
+  return wrap;
+}
+
+/** The menu of a tile or of a line: the right click and the long press. */
+function bindMissionMenu(target, items) {
+  target.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    openHubMenu(target, items(), { at: { x: e.clientX, y: e.clientY } });
+  });
+  bindLongPress(target, (touch) => openHubMenu(target, items(), { at: { x: touch.clientX, y: touch.clientY } }));
+}
+
+function bindMissionOpen(target, go) {
+  target.addEventListener("click", (e) => {
+    // The menu of a group opens on this click: it must not close it.
+    e.stopPropagation();
+    go();
+  });
+  target.addEventListener("keydown", (e) => {
+    if (e.target === target && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      go();
+    }
+  });
+}
+
 /** A sheet not sent: a draft, or a permanent mission ready to leave again. */
-function buildMissionCard(m) {
-  const card = document.createElement("div");
-  card.className = "mission-card";
-  card.classList.toggle("is-draft", !m.permanent);
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
-  const top = document.createElement("div");
-  top.className = "mission-card-top";
-  top.appendChild(
-    m.permanent
-      ? missionPill("permanent", MISSION_PERMANENT_ICON, t("mission.permanent"))
-      : missionPill("draft", MISSION_DRAFT_ICON, t("mission.draft")),
-  );
-  const when = document.createElement("span");
-  when.className = "mission-card-when";
-  when.textContent = formatRelativeTime(m.updatedAt);
-  when.title = t("mission.changedOn", { value: new Date(m.updatedAt).toLocaleString(I18n.locale) });
-  top.appendChild(when);
-  const title = document.createElement("div");
-  title.className = "mission-card-title";
+function buildMissionTile(m) {
+  const tile = document.createElement("div");
+  tile.className = "mission-tile";
+  tile.tabIndex = 0;
+  tile.setAttribute("role", "button");
+  const ids = missionAgentIds(m);
+  const agents = ids.map((id) => missionAgent(id) ?? { id, name: id });
+  const names = agents.map((a) => a.name);
+  const text = document.createElement("span");
+  text.className = "mission-tile-text";
+  const title = document.createElement("span");
+  title.className = "mission-tile-title";
   title.classList.toggle("is-untitled", !m.title?.trim());
   title.textContent = missionLabel(m);
-  const sub = document.createElement("div");
-  sub.className = "mission-card-sub";
-  sub.textContent = m.excerpt || t("mission.empty");
-  sub.classList.toggle("is-untitled", !m.excerpt);
-  card.append(top, title, sub);
-  // Its own line: the clock of the actions that will send it.
+  const who = document.createElement("span");
+  who.className = "mission-tile-names";
+  who.classList.toggle("is-none", !ids.length);
+  who.textContent = ids.length ? agentNamesList(agents) : t("mission.noRecipient");
+  text.append(title, who);
+  tile.append(missionPicture(ids, names, "mission-tile-pic"), text);
+  // At its end, what says how it leaves: the clock of its actions, permanent.
+  const marks = document.createElement("span");
+  marks.className = "mission-tile-marks";
   const badge = missionScheduleBadge(m);
-  if (badge) card.appendChild(badge);
-  const foot = [];
-  if (m.fileCount) foot.push(tn("mission.files", m.fileCount));
-  if (m.permanent && m.sentCount) foot.push(tn("mission.sentTimes", m.sentCount, { when: formatRelativeTime(m.lastSentAt) }));
-  if (foot.length) {
-    const line = document.createElement("div");
-    line.className = "mission-card-foot";
-    line.textContent = foot.join(" · ");
-    card.appendChild(line);
+  if (badge) {
+    const clock = document.createElement("span");
+    clock.className = "mission-tile-mark";
+    clock.innerHTML = badge.querySelector("svg").outerHTML;
+    clock.title = `${badge.querySelector("span").textContent}\n${badge.title}`;
+    marks.appendChild(clock);
   }
-  const more = missionMoreButton(() => [
+  if (m.permanent) {
+    const permanent = document.createElement("span");
+    permanent.className = "mission-tile-mark";
+    permanent.innerHTML = MISSION_PERMANENT_ICON;
+    permanent.title = m.sentCount ? `${t("mission.permanent")} · ${tn("mission.sentTimes", m.sentCount, { when: formatRelativeTime(m.lastSentAt) })}` : t("mission.permanent");
+    marks.appendChild(permanent);
+  }
+  if (marks.childElementCount) tile.appendChild(marks);
+  // The rest of what it is, in its tooltip.
+  tile.title = [
+    missionLabel(m),
+    ids.length ? agentNamesList(agents) : t("mission.noRecipient"),
+    t("mission.changedOn", { value: new Date(m.updatedAt).toLocaleString(I18n.locale) }),
+    m.fileCount ? tn("mission.files", m.fileCount) : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  bindMissionMenu(tile, () => [
     { label: t("common.edit"), icon: "edit", onClick: () => openMissionTab(m) },
     { label: t("mission.schedule"), icon: "history", onClick: () => void openActionForMission(m) },
     "sep",
     { label: t("mission.delete"), icon: "trash", danger: true, onClick: () => void deleteMissionWithConfirm(m) },
   ]);
-  card.appendChild(more);
   // A click shows the sheet in a window; its Edit button opens the editor.
-  card.addEventListener("click", (e) => {
-    if (!more.contains(e.target)) void openMissionPreview(m);
-  });
-  card.addEventListener("keydown", (e) => {
-    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      void openMissionPreview(m);
-    }
-  });
-  return card;
+  bindMissionOpen(tile, () => void openMissionPreview(m));
+  return tile;
 }
 
 /**
@@ -14964,198 +15203,79 @@ async function openMissionPreview(summary) {
   edit.focus();
 }
 
-/** A mission sent: where its conversation stands, the agent's last words. */
-function buildSentMissionCard(entry) {
-  const card = document.createElement("div");
-  card.className = "mission-card is-sent";
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
+/** A mission sent, one quiet line: its picture, its title, its agents, where
+ *  its conversation stands, when it left. A click opens the conversation. */
+function buildSentMissionLine(entry) {
+  const line = document.createElement("div");
+  line.className = "mission-sent";
+  line.tabIndex = 0;
+  line.setAttribute("role", "button");
   const status = sentMissionState(entry);
-  card.classList.add(`is-${status}`);
-  const top = document.createElement("div");
-  top.className = "mission-card-top";
-  top.appendChild(missionPill(status, MISSION_STATE_ICONS[status], t(`mission.state.${status}`)));
-  const when = document.createElement("span");
-  when.className = "mission-card-when";
-  when.textContent = new Date(entry.sentAt).toLocaleDateString(I18n.locale, { day: "numeric", month: "short" });
-  when.title = t("mission.sentOn", { value: new Date(entry.sentAt).toLocaleString(I18n.locale) });
-  top.appendChild(when);
-  const title = document.createElement("div");
-  title.className = "mission-card-title";
-  title.textContent =
-    entry.title?.trim() || entry.content.split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "") || t("common.untitled");
   const recipients = missionRecipients(entry);
   const group = recipients.length > 1;
-  if (group) {
-    // Sent to several: a line per agent, where its conversation stands.
-    const lines = document.createElement("div");
-    lines.className = "mission-card-recipients";
-    for (const r of recipients) {
-      const line = document.createElement("div");
-      line.className = "mission-card-recipient";
-      const agent = missionAgent(r.agentId);
-      const avatar = document.createElement("span");
-      avatar.className = "agent-picker-avatar";
-      if (agent) renderTabRowAvatar(avatar, agent);
-      const name = document.createElement("span");
-      name.className = "mission-card-recipient-name";
-      name.textContent = agent?.name ?? r.agentName ?? r.agentId;
-      const stateOf = sentMissionState(r);
-      const where = document.createElement("span");
-      where.className = `mission-card-recipient-state is-${stateOf}`;
-      where.innerHTML = MISSION_STATE_ICONS[stateOf];
-      where.title = r.conversation?.reply || t(`mission.state.${stateOf}`);
-      where.setAttribute("aria-label", t(`mission.state.${stateOf}`));
-      line.append(avatar, name, where);
-      lines.appendChild(line);
-    }
-    card.append(top, title, lines);
-  } else {
-    const sub = document.createElement("div");
-    sub.className = "mission-card-sub";
-    sub.textContent = entry.conversation?.reply || entry.content.replace(/\s+/g, " ").trim();
-    card.append(top, title, sub);
-  }
-  if (entry.files?.length) {
-    const line = document.createElement("div");
-    line.className = "mission-card-foot";
-    line.textContent = tn("mission.files", entry.files.length);
-    card.appendChild(line);
-  }
+  const agents = recipients.map((r) => missionAgent(r.agentId) ?? { id: r.agentId, name: r.agentName ?? r.agentId });
+  const label =
+    entry.title?.trim() || entry.content.split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "") || t("common.untitled");
+  const title = document.createElement("span");
+  title.className = "mission-sent-title";
+  title.textContent = label;
+  const who = document.createElement("span");
+  who.className = "mission-sent-names";
+  who.textContent = agentNamesList(agents);
+  const where = document.createElement("span");
+  where.className = `mission-sent-state is-${status}`;
+  where.textContent = t(`mission.state.${status}`);
+  const when = document.createElement("span");
+  when.className = "mission-sent-when";
+  when.textContent = formatRelativeTime(entry.sentAt);
+  line.append(
+    missionPicture(
+      recipients.map((r) => r.agentId),
+      agents.map((a) => a.name),
+      "mission-sent-pic",
+    ),
+    title,
+    who,
+    where,
+    when,
+  );
+  // Each agent's own state, and the last words, in the tooltip.
+  line.title = [
+    label,
+    ...(group
+      ? recipients.map((r, i) => `${agents[i].name} — ${t(`mission.state.${sentMissionState(r)}`)}`)
+      : [entry.conversation?.reply ? entry.conversation.reply.replace(/\s+/g, " ").slice(0, 200) : ""]),
+    t("mission.sentOn", { value: new Date(entry.sentAt).toLocaleString(I18n.locale) }),
+    entry.files?.length ? tn("mission.files", entry.files.length) : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
   const reachable = recipients.filter((r) => missionAgent(r.agentId));
   const openChatOf = (r) => openTab(r.agentId, "chat", r.sessionId ? { composeSessionId: r.sessionId } : {});
-  // One conversation each: a group's card asks which one.
+  // One conversation each: a group's line asks which one.
   const conversations = () =>
     reachable.map((r) => ({
       label: group ? t("mission.openConversationOf", { name: missionAgent(r.agentId).name }) : t("mission.openConversation"),
       icon: "chat",
       onClick: () => openChatOf(r),
     }));
-  const more = missionMoreButton(() => [
+  bindMissionMenu(line, () => [
     ...conversations(),
     { label: t("mission.resumeInNew"), icon: "copy", onClick: () => void resumeSentMission(entry) },
     "sep",
     { label: t("mission.removeFromHistory"), icon: "trash", danger: true, onClick: () => void deleteSentMission(entry) },
-  ].filter(Boolean));
-  card.appendChild(more);
-  card.title = reachable.length ? t("mission.openConversation") : t("mission.resumeInNew");
-  const go = () => {
-    if (reachable.length > 1) openHubMenu(card, conversations());
+  ]);
+  bindMissionOpen(line, () => {
+    if (reachable.length > 1) openHubMenu(line, conversations());
     else if (reachable.length === 1) openChatOf(reachable[0]);
     else void resumeSentMission(entry);
-  };
-  card.addEventListener("click", (e) => {
-    if (more.contains(e.target)) return;
-    // The menu of a group opens on this click: it must not close it.
-    e.stopPropagation();
-    go();
   });
-  card.addEventListener("keydown", (e) => {
-    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      go();
-    }
-  });
-  return card;
+  return line;
 }
 
-function missionMoreButton(items) {
-  const more = document.createElement("button");
-  more.type = "button";
-  more.className = "mission-card-more";
-  more.title = t("common.moreActions");
-  more.setAttribute("aria-label", t("common.moreActions"));
-  more.innerHTML = hubSvg("more");
-  more.addEventListener("click", (e) => {
-    e.stopPropagation();
-    openHubMenu(more, items());
-  });
-  return more;
-}
-
-/** The band of an agent (or of the sheets without one): its head, then its cards. */
-function buildMissionBand(agentId, sheets, sent) {
-  const band = document.createElement("section");
-  band.className = "mission-band";
-  const head = document.createElement("div");
-  head.className = "mission-band-head";
-  const agent = agentId ? missionAgent(agentId) : null;
-  const avatar = document.createElement("span");
-  avatar.className = "mission-band-avatar";
-  if (agent) renderTabRowAvatar(avatar, agent);
-  else avatar.innerHTML = MISSION_ICON;
-  const text = document.createElement("span");
-  text.className = "mission-band-text";
-  const name = document.createElement("span");
-  name.className = "mission-band-name";
-  name.textContent = agent?.name ?? (agentId ? sent[0]?.agentName || agentId : t("mission.noRecipient"));
-  const meta = document.createElement("span");
-  meta.className = "mission-band-meta";
-  const counts = [];
-  if (sheets.length) counts.push(tn("mission.count", sheets.length));
-  if (sent.length) counts.push(tn("mission.sentCount", sent.length));
-  meta.textContent = counts.join(" · ");
-  if (agent?.description) text.title = agent.description;
-  text.append(name, meta);
-  head.append(avatar, text);
-  if (agent || !agentId) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "secondary mission-band-add";
-    add.title = agent ? t("mission.newFor", { name: agent.name }) : t("mission.new");
-    add.setAttribute("aria-label", add.title);
-    add.innerHTML = hubSvg("plus");
-    add.addEventListener("click", () => void createMissionAndOpen(agent ? { agentId: agent.id } : {}));
-    head.appendChild(add);
-  }
-  band.appendChild(head);
-  appendMissionCards(band, agentId || "", sheets, sent);
-  return band;
-}
-
-/** The cards of a block or of a group, one under the other: the sheets, then
- *  under « Envoyées » the latest sent ones (all of them once `key` is unfolded). */
-function appendMissionCards(container, key, sheets, sent) {
-  const row = document.createElement("div");
-  row.className = "mission-band-cards";
-  for (const m of sheets) row.appendChild(buildMissionCard(m));
-  const expanded = missions.expanded.has(key);
-  const shown = expanded ? sent : sent.slice(0, MISSION_SENT_PER_BAND);
-  if (shown.length) {
-    const rule = document.createElement("div");
-    rule.className = "mission-band-rule";
-    rule.textContent = t("mission.filter.sent");
-    row.appendChild(rule);
-  }
-  for (const entry of shown) row.appendChild(buildSentMissionCard(entry));
-  container.appendChild(row);
-  if (sent.length > MISSION_SENT_PER_BAND) {
-    const toggle = document.createElement("button");
-    toggle.type = "button";
-    toggle.className = "link-btn mission-band-more";
-    toggle.textContent = expanded ? t("mission.showLess") : t("mission.showMore", { value: sent.length - MISSION_SENT_PER_BAND });
-    toggle.addEventListener("click", () => {
-      if (expanded) missions.expanded.delete(key);
-      else missions.expanded.add(key);
-      renderMissionsList();
-    });
-    row.appendChild(toggle);
-  }
-}
-
-const MISSION_GROUPS_FOLDED_KEY = "allkin.missions.groupsFolded";
+const MISSION_SENT_SHOWN = 8;
 const MISSION_GROUP_ICON =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M164.38,181.1a52,52,0,1,0-72.76,0,75.89,75.89,0,0,0-30,28.89,6,6,0,0,0,10.39,6,64,64,0,0,1,110.08,0,6,6,0,1,0,10.39-6A75.89,75.89,0,0,0,164.38,181.1ZM88,144a40,40,0,1,1,40,40A40,40,0,0,1,88,144Zm164.4,9.2a6,6,0,0,1-8.4-1.2A63.6,63.6,0,0,0,192,126a6,6,0,0,1,0-12,26,26,0,1,0-25.18-32.5,6,6,0,0,1-11.62-3,38,38,0,1,1,59.91,39.63A75.8,75.8,0,0,1,253.6,144.8,6,6,0,0,1,252.4,153.2ZM64,126a63.6,63.6,0,0,0-52,26,6,6,0,1,1-9.6-7.2,75.8,75.8,0,0,1,38.49-27.31A38,38,0,1,1,100.8,78.5a6,6,0,0,1-11.62,3A26,26,0,1,0,64,114a6,6,0,0,1,0,12Z"/></g></svg>';
-const MISSION_CHEVRON_ICON =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>';
-
-function missionGroupsFolded() {
-  try {
-    return localStorage.getItem(MISSION_GROUPS_FOLDED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
 
 /** The pictures of a group's agents, one over the other. */
 function missionAgentStack(agents) {
@@ -15178,110 +15298,25 @@ function missionAgentStack(agents) {
   return stack;
 }
 
-/**
- * The band of the missions sent to several agents at once (2026-11-05): it
- * folds, and holds a group per set of agents — its pictures, its names,
- * "+ Mission" for that set —, each with its sheets and its missions sent.
- */
-function buildMissionGroupsBand(groups) {
-  const band = document.createElement("section");
-  band.className = "mission-band mission-groups";
-  const folded = missionGroupsFolded();
-  band.classList.toggle("is-folded", folded);
-  const head = document.createElement("button");
-  head.type = "button";
-  head.className = "mission-band-head mission-groups-head";
-  head.setAttribute("aria-expanded", String(!folded));
-  const avatar = document.createElement("span");
-  avatar.className = "mission-band-avatar";
-  avatar.innerHTML = MISSION_GROUP_ICON;
-  const text = document.createElement("span");
-  text.className = "mission-band-text";
-  const name = document.createElement("span");
-  name.className = "mission-band-name";
-  name.textContent = t("mission.groups");
-  const meta = document.createElement("span");
-  meta.className = "mission-band-meta";
-  const sheets = groups.reduce((n, g) => n + g.sheets.length, 0);
-  const sent = groups.reduce((n, g) => n + g.sent.length, 0);
-  meta.textContent = [tn("mission.groupCount", groups.length), sheets ? tn("mission.count", sheets) : "", sent ? tn("mission.sentCount", sent) : ""]
-    .filter(Boolean)
-    .join(" · ");
-  text.append(name, meta);
-  const chevron = document.createElement("span");
-  chevron.className = "mission-groups-chevron";
-  chevron.innerHTML = MISSION_CHEVRON_ICON;
-  head.append(avatar, text, chevron);
-  head.addEventListener("click", () => {
-    try {
-      localStorage.setItem(MISSION_GROUPS_FOLDED_KEY, folded ? "0" : "1");
-    } catch {
-      // storage unavailable: it unfolds again on the next render
-    }
-    renderMissionsList();
-  });
-  band.appendChild(head);
-  if (folded) return band;
-  for (const group of groups) {
-    const lot = document.createElement("div");
-    lot.className = "mission-group";
-    const lotHead = document.createElement("div");
-    lotHead.className = "mission-group-head";
-    const names = document.createElement("span");
-    names.className = "mission-group-names";
-    names.textContent = agentNamesList(group.agents.map((one) => missionAgent(one.agentId) ?? one));
-    lotHead.append(missionAgentStack(group.agents), names);
-    const ids = group.agents.map((one) => one.agentId).filter((id) => missionAgent(id));
-    if (ids.length > 1) {
-      const add = document.createElement("button");
-      add.type = "button";
-      add.className = "secondary mission-band-add";
-      add.title = t("mission.newFor", { name: names.textContent });
-      add.setAttribute("aria-label", add.title);
-      add.innerHTML = hubSvg("plus");
-      add.addEventListener("click", () => void createMissionAndOpen({ agentIds: ids }));
-      lotHead.appendChild(add);
-    }
-    lot.appendChild(lotHead);
-    appendMissionCards(lot, `group:${group.key}`, group.sheets, group.sent);
-    band.appendChild(lot);
-  }
-  return band;
-}
-
-function renderMissionsFilter() {
-  const filters = el("missions-filter");
-  if (!filters) return;
-  for (const button of filters.querySelectorAll("button[data-filter]")) {
-    const on = button.dataset.filter === missions.filter;
-    button.classList.toggle("active", on);
-    button.setAttribute("aria-pressed", String(on));
-  }
-}
-
 function renderMissionsList() {
   const root = el("missions-list");
   if (!root) return;
-  renderMissionsFilter();
   root.replaceChildren();
   if (!missions.list) return;
   const query = normalizeForSearch(el("missions-search")?.value.trim() ?? "");
   const agentName = (id) => missionAgent(id)?.name ?? "";
-  const sheets =
-    missions.filter === "sent"
-      ? []
-      : missions.list.filter((m) => missionMatches(`${m.title} ${m.excerpt} ${missionAgentIds(m).map(agentName).join(" ")}`, query));
-  const sent =
-    missions.filter === "toSend"
-      ? []
-      : missions.history.filter((e) =>
-          missionMatches(
-            `${e.title} ${e.content} ${missionRecipients(e)
-              .map((r) => `${r.agentName ?? ""} ${r.conversation?.reply ?? ""}`)
-              .join(" ")}`,
-            query,
-          ),
-        );
+  // The sheets, the latest changed first.
+  const sheets = missions.list
+    .filter((m) => missionMatches(`${m.title} ${m.excerpt} ${missionAgentIds(m).map(agentName).join(" ")}`, query))
+    .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  const sent = missions.history.filter((e) =>
+    missionMatches(
+      `${e.title} ${e.content} ${missionRecipients(e)
+        .map((r) => `${r.agentName ?? ""} ${r.conversation?.reply ?? ""}`)
+        .join(" ")}`,
+      query,
+    ),
+  );
 
   el("missions-count").innerHTML = [
     `<b>${missions.list.length}</b> ${escapeHtml(tn("mission.countWord", missions.list.length))}`,
@@ -15301,54 +15336,52 @@ function renderMissionsList() {
     root.appendChild(empty);
     return;
   }
-
-  /* By agent: the sheets without one first, then the agents by their latest
-     move — a sheet changed, a mission sent. */
-  const bands = new Map();
-  const bandOf = (id) => {
-    if (!bands.has(id)) bands.set(id, { sheets: [], sent: [], latest: "" });
-    return bands.get(id);
-  };
-  /* Several agents at once: a group per set of agents, in the Groups band. */
-  const groups = new Map();
-  const groupOf = (agents) => {
-    const key = agents.map((one) => one.agentId).sort().join(",");
-    if (!groups.has(key)) groups.set(key, { key, agents, sheets: [], sent: [], latest: "" });
-    return groups.get(key);
-  };
-  for (const m of sheets) {
-    const ids = missionAgentIds(m);
-    const band = ids.length > 1 ? groupOf(ids.map((agentId) => ({ agentId }))) : bandOf(ids[0] || "");
-    band.sheets.push(m);
-    if ((m.updatedAt || "") > band.latest) band.latest = m.updatedAt || "";
-  }
-  for (const entry of sent) {
-    const recipients = missionRecipients(entry);
-    const band = recipients.length > 1 ? groupOf(recipients) : bandOf(entry.agentId || "");
-    band.sent.push(entry);
-    if ((entry.sentAt || "") > band.latest) band.latest = entry.sentAt || "";
-  }
-  const order = [...bands.entries()].sort(([a, x], [b, y]) => (a === "" ? -1 : b === "" ? 1 : y.latest.localeCompare(x.latest)));
-  const groupList = [...groups.values()].sort((x, y) => y.latest.localeCompare(x.latest));
-  if (order.length === 0 && groupList.length === 0) {
+  if (sheets.length === 0 && sent.length === 0) {
     const none = document.createElement("p");
     none.className = "missions-none";
     none.textContent = t("mission.noneFound");
     root.appendChild(none);
     return;
   }
-  // The sheets without an agent, then the groups, then each agent.
-  if (order[0]?.[0] === "") root.appendChild(buildMissionBand("", order[0][1].sheets, order[0][1].sent));
-  if (groupList.length) root.appendChild(buildMissionGroupsBand(groupList));
-  for (const [agentId, band] of order) if (agentId !== "") root.appendChild(buildMissionBand(agentId, band.sheets, band.sent));
+
+  if (sheets.length) {
+    const grid = document.createElement("div");
+    grid.className = "mission-tiles";
+    for (const m of sheets) grid.appendChild(buildMissionTile(m));
+    root.appendChild(grid);
+  }
+  if (sent.length) {
+    const section = document.createElement("section");
+    section.className = "missions-sent";
+    section.id = "missions-sent";
+    const head = document.createElement("h2");
+    head.className = "missions-sent-head";
+    head.textContent = t("mission.filter.sent");
+    const lines = document.createElement("div");
+    lines.className = "missions-sent-lines list-zone";
+    const shown = missions.sentExpanded || query ? sent : sent.slice(0, MISSION_SENT_SHOWN);
+    for (const entry of shown) lines.appendChild(buildSentMissionLine(entry));
+    section.append(head, lines);
+    if (!query && sent.length > MISSION_SENT_SHOWN) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "link-btn missions-sent-more";
+      toggle.textContent = missions.sentExpanded ? t("mission.showLess") : t("mission.showMore", { value: sent.length - MISSION_SENT_SHOWN });
+      toggle.addEventListener("click", () => {
+        missions.sentExpanded = !missions.sentExpanded;
+        renderMissionsList();
+      });
+      section.appendChild(toggle);
+    }
+    root.appendChild(section);
+  }
+  // The History of the tab bar's Missions bubble: the missions sent, in view.
+  if (missions.revealSent) {
+    missions.revealSent = false;
+    el("missions-sent")?.scrollIntoView({ block: "start" });
+  }
 }
 
-for (const button of el("missions-filter").querySelectorAll("button[data-filter]")) {
-  button.addEventListener("click", () => {
-    missions.filter = button.dataset.filter;
-    renderMissionsList();
-  });
-}
 el("missions-search").addEventListener("input", () => renderMissionsList());
 
 /** Une mission envoyée repart dans une nouvelle fiche : même titre, même
@@ -15668,6 +15701,27 @@ el("mission-file-input").addEventListener("change", async (event) => {
     view.classList.remove("is-dropping");
     await addMissionFiles(e.dataTransfer.files);
   });
+  // Pasting on the sheet (2026-12-20): files on the clipboard — a screenshot
+  // copied with Ctrl+C / ⌘C, a file copied from the desktop — join the
+  // mission's files, as a drop does. Caught before the markdown editor, which
+  // has no place of its own for files here. A field that also gets a text
+  // (the title, a copy out of a document holding words and a picture) keeps
+  // its own paste.
+  view.addEventListener(
+    "paste",
+    (e) => {
+      if (!missionDoc?.data) return;
+      const files = clipboardFiles(e.clipboardData);
+      if (files.length === 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const inField = target?.closest("input, textarea, [contenteditable='true'], [contenteditable='']");
+      if (inField && (e.clipboardData.getData("text/plain") ?? "").trim()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      void addMissionFiles(files);
+    },
+    true,
+  );
 }
 
 function newMissionDoc(id, data) {
@@ -15713,6 +15767,7 @@ function paintMission() {
   el("mission-new-conv").checked = Boolean(m.newConversation);
   el("mission-permanent").checked = Boolean(m.permanent);
   renderMissionSchedule();
+  paintMissionFaces();
   if (!markdownEditor()) return;
   if (!doc.editor) {
     doc.editor = markdownEditor().create({
@@ -15786,7 +15841,9 @@ function flushMissionSave(doc = missionDoc) {
 }
 
 function missionFields(m) {
-  return { title: m.title, content: m.content, agentIds: missionAgentIds(m), newConversation: Boolean(m.newConversation), permanent: Boolean(m.permanent) };
+  const fields = { title: m.title, agentIds: missionAgentIds(m), newConversation: Boolean(m.newConversation), permanent: Boolean(m.permanent) };
+  // Written by a form: the form is sent, the server writes the text from it.
+  return m.form ? { ...fields, form: m.form } : { ...fields, content: m.content };
 }
 
 async function saveMission(doc) {
@@ -15809,6 +15866,10 @@ async function saveMission(doc) {
       doc.data.revision = saved.revision;
       doc.data.updatedAt = saved.updatedAt;
       doc.data.files = saved.files;
+      if (doc.data.form) {
+        doc.data.content = saved.content;
+        if (missionDoc === doc && doc.face === "text") renderMissionFormText();
+      }
       // Une frappe pendant l'aller-retour : il reste à enregistrer.
       if (JSON.stringify(missionFields(doc.data)) === sent) doc.dirty = false;
       upsertMissionSummary(saved);
@@ -15816,8 +15877,11 @@ async function saveMission(doc) {
       if (err.status === 404) {
         doc.gone = true;
         doc.dirty = false;
-      } else {
+      } else if (!(err.field && missionDoc === doc && showMissionFormError(err.field, err.message))) {
         showToast(t("common.saveFailed", { message: err.message }), "ko");
+      } else {
+        // Refused under its field: written again once it is corrected.
+        doc.dirty = false;
       }
     } finally {
       doc.saving = false;
@@ -15896,6 +15960,285 @@ function applyMissionRemote() {
   doc.dirty = false;
   el("mission-remote").classList.add("hidden");
   paintMission();
+}
+
+/* ---- A mission written by a form (2026-12-20) ----
+   Style A « Fiche à formulaire » of the mockups: the sheet of a mission whose
+   text a form writes (mission-forms.ts) has two faces — the form, and the
+   text it writes, which is what the agent receives. The form is the
+   mission's (`form`: its kind and its values), saved like the rest of the
+   sheet; the server writes the text from it at every save, in the user's
+   language, and again when it leaves. The words of the form (checks, modes)
+   come from the server with its schema (GET /api/mission-forms). */
+
+const MISSION_FORM_ICONS = {
+  form: "M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z",
+  "security-audit": "M208,42H48A14,14,0,0,0,34,56v56c0,51.94,25.12,83.4,46.2,100.64,22.73,18.6,45.27,24.89,46.22,25.15a6,6,0,0,0,3.16,0c.95-.26,23.49-6.55,46.22-25.15C196.88,195.4,222,163.94,222,112V56A14,14,0,0,0,208,42Zm2,70c0,37.76-13.94,68.39-41.44,91.06A131.17,131.17,0,0,1,128,225.72a130.94,130.94,0,0,1-40.56-22.66C59.94,180.39,46,149.76,46,112V56a2,2,0,0,1,2-2H208a2,2,0,0,1,2,2ZM172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76Z",
+  ssh: "M126,128a6,6,0,0,1-2.25,4.69l-40,32a6,6,0,0,1-7.5-9.38L110.4,128,76.25,100.69a6,6,0,1,1,7.5-9.38l40,32A6,6,0,0,1,126,128Zm50,26H136a6,6,0,0,0,0,12h40a6,6,0,0,0,0-12Zm54-98V200a14,14,0,0,1-14,14H40a14,14,0,0,1-14-14V56A14,14,0,0,1,40,42H216A14,14,0,0,1,230,56Zm-12,0a2,2,0,0,0-2-2H40a2,2,0,0,0-2,2V200a2,2,0,0,0,2,2H216a2,2,0,0,0,2-2Z",
+  here: "M208,42H48A22,22,0,0,0,26,64V176a22,22,0,0,0,22,22h74v20H96a6,6,0,0,0,0,12h64a6,6,0,0,0,0-12H134V198h74a22,22,0,0,0,22-22V64A22,22,0,0,0,208,42ZM48,54H208a10,10,0,0,1,10,10v82H38V64A10,10,0,0,1,48,54ZM208,186H48a10,10,0,0,1-10-10V158H218v18A10,10,0,0,1,208,186Z",
+  caret: "M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z",
+};
+const missionFormIcon = (name, cls = "icon") =>
+  `<svg class="${cls}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${MISSION_FORM_ICONS[name] ?? ""}"/></g></svg>`;
+
+/** The forms there are, and the SSH services a form may name: read once a
+ *  page, again when a sheet with a form is painted (a service added since). */
+let missionFormSchemas = null;
+async function loadMissionForms() {
+  try {
+    missionFormSchemas = await api("/api/mission-forms");
+  } catch (err) {
+    showToast(t("mission.forms.unavailable", { message: err.message }), "ko");
+  }
+  return missionFormSchemas;
+}
+const missionFormSchema = (kind) => missionFormSchemas?.forms.find((f) => f.kind === kind) ?? null;
+
+// The Models button of the Missions page: a new sheet, written by a form.
+el("mission-models-btn").addEventListener("click", async () => {
+  const button = el("mission-models-btn");
+  const schemas = missionFormSchemas ?? (await loadMissionForms());
+  if (!schemas) return;
+  openHubMenu(
+    button,
+    schemas.forms.map((form) => ({
+      label: form.name,
+      description: form.description,
+      iconHtml: missionFormIcon(form.kind),
+      onClick: () => void createMissionAndOpen({ title: form.title, form: { kind: form.kind } }),
+    })),
+    { label: t("mission.models") },
+  );
+});
+
+/** A segmented control of the form: `options` [{ id, label, icon? }]. */
+function missionFormSeg(field, options, chosen, onPick) {
+  const seg = document.createElement("div");
+  seg.className = "seg-switch mission-form-seg";
+  seg.setAttribute("role", "group");
+  seg.id = `mission-form-${field}`;
+  for (const option of options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `seg-switch-btn${option.id === chosen ? " active" : ""}`;
+    b.setAttribute("aria-pressed", String(option.id === chosen));
+    b.disabled = Boolean(option.disabled);
+    if (option.title) b.title = option.title;
+    b.innerHTML = `${option.icon ? missionFormIcon(option.icon) : ""}<span></span>`;
+    b.querySelector("span").textContent = option.label;
+    b.addEventListener("click", () => {
+      if (option.id === chosen) return;
+      onPick(option.id);
+    });
+    seg.appendChild(b);
+  }
+  return seg;
+}
+
+/** A value of the form changed: saved like any change of the sheet. */
+function setMissionFormValue(key, value) {
+  const doc = missionDoc;
+  if (!doc?.data?.form) return;
+  doc.data.form = { ...doc.data.form, values: { ...doc.data.form.values, [key]: value } };
+  markMissionDirty();
+}
+
+function missionFormGroup(title, rows) {
+  const group = document.createElement("div");
+  group.className = "set-group";
+  const h = document.createElement("h2");
+  h.className = "set-group-title";
+  h.textContent = title;
+  const card = document.createElement("div");
+  card.className = "set-card";
+  card.dataset.editZone = "reduced";
+  card.append(...rows);
+  group.append(h, card);
+  return group;
+}
+
+/** The form face: what to audit, how, which checks, where the report goes. */
+function renderMissionForm() {
+  const host = el("mission-form");
+  const m = missionDoc?.data;
+  const schema = m?.form ? missionFormSchema(m.form.kind) : null;
+  if (!schema) {
+    host.replaceChildren();
+    return;
+  }
+  const v = m.form.values;
+  const ssh = missionFormSchemas.sshServices ?? [];
+  const groups = [];
+
+  // The machine: this one, or one reached through an SSH service.
+  const target = document.createElement("div");
+  target.className = "mission-form-inline";
+  target.appendChild(
+    missionFormSeg(
+      "target",
+      [
+        { id: "here", label: t("mission.form.here"), icon: "here" },
+        { id: "ssh", label: t("mission.form.ssh"), icon: "ssh", disabled: ssh.length === 0 && v.target !== "ssh", title: ssh.length ? "" : t("mission.form.noSsh") },
+      ],
+      v.target,
+      (id) => {
+        setMissionFormValue("target", id);
+        if (id === "ssh" && !v.serviceId && ssh[0]) setMissionFormValue("serviceId", ssh[0].id);
+        renderMissionForm();
+      },
+    ),
+  );
+  if (v.target === "ssh") {
+    const chosen = ssh.find((s) => s.id === v.serviceId);
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "secondary mission-form-choice";
+    pick.id = "mission-form-service";
+    pick.setAttribute("aria-haspopup", "menu");
+    pick.innerHTML = `${missionFormIcon("ssh")}<span></span>${missionFormIcon("caret", "icon mission-form-caret")}`;
+    pick.querySelector("span").textContent = chosen?.label ?? t("mission.form.pickSsh");
+    pick.addEventListener("click", () => {
+      const items = ssh.length
+        ? ssh.map((s) => ({
+            label: s.label,
+            active: s.id === v.serviceId,
+            onClick: () => {
+              setMissionFormValue("serviceId", s.id);
+              renderMissionForm();
+            },
+          }))
+        : [{ note: { title: t("mission.form.noSsh"), text: t("mission.form.noSshText") } }];
+      openHubMenu(pick, items, { choice: true });
+    });
+    target.appendChild(pick);
+  }
+  const modeSeg = missionFormSeg("mode", schema.modes.map((mode) => ({ id: mode.id, label: mode.name, title: mode.note })), v.mode, (id) => {
+    setMissionFormValue("mode", id);
+    renderMissionForm();
+  });
+  const mode = schema.modes.find((one) => one.id === v.mode);
+  groups.push(
+    missionFormGroup(t("mission.form.machineGroup"), [
+      pluginOptionRow({ title: t("mission.form.machine"), note: t("mission.form.machine.note"), control: target }),
+      pluginOptionRow({ title: t("mission.form.mode"), note: [mode?.note, t("mission.form.mode.note")], control: modeSeg }),
+    ]),
+  );
+
+  // The checks, a group per family.
+  for (const family of schema.families) {
+    groups.push(
+      missionFormGroup(
+        family.name,
+        family.checks.map((check) => {
+          const id = `mission-form-check-${check.id}`;
+          const control = document.createElement("span");
+          control.className = "switch-control";
+          control.innerHTML = `<input type="checkbox" id="${id}"><span class="switch" aria-hidden="true"></span>`;
+          const box = control.querySelector("input");
+          box.checked = v.checks.includes(check.id);
+          box.addEventListener("change", () => {
+            const order = schema.families.flatMap((f) => f.checks.map((c) => c.id));
+            const next = new Set(missionDoc.data.form.values.checks);
+            if (box.checked) next.add(check.id);
+            else next.delete(check.id);
+            setFieldError(el("mission-form-checks-note"), "");
+            setMissionFormValue("checks", order.filter((c) => next.has(c)));
+          });
+          return pluginOptionRow({ title: check.name, note: check.note, control, forId: id });
+        }),
+      ),
+    );
+  }
+  // Where a refusal about the checks as a whole goes.
+  const checksNote = document.createElement("span");
+  checksNote.id = "mission-form-checks-note";
+  checksNote.className = "mission-form-checks-note";
+  groups.at(-1).appendChild(checksNote);
+
+  // The domains of the web checks, the folder of the report.
+  const field = (key, placeholder) => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.id = `mission-form-${key}`;
+    input.className = "mission-form-input";
+    input.value = v[key] ?? "";
+    input.placeholder = placeholder;
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.addEventListener("input", () => setMissionFormValue(key, input.value));
+    return input;
+  };
+  groups.push(
+    missionFormGroup(t("mission.form.reportGroup"), [
+      pluginOptionRow({ title: t("mission.form.domains"), note: t("mission.form.domains.note"), control: field("domains", "example.com, www.example.com"), forId: "mission-form-domains" }),
+      pluginOptionRow({ title: t("mission.form.reportDir"), note: t("mission.form.reportDir.note"), control: field("reportDir", "audits"), forId: "mission-form-reportDir" }),
+    ]),
+  );
+  host.replaceChildren(...groups);
+}
+
+/** The text face: what the agent will receive, as the server wrote it. */
+function renderMissionFormText() {
+  const m = missionDoc?.data;
+  const host = el("mission-form-text");
+  const text = m ? (m.title.trim() ? `# ${m.title.trim()}\n\n${m.content}` : m.content) : "";
+  host.innerHTML = window.renderMarkdown ? window.renderMarkdown(text) : "";
+  if (!window.renderMarkdown) host.textContent = text;
+}
+
+/** Which face of a sheet with a form is shown, and the sheet's own editor
+ *  hidden while it has one. */
+function paintMissionFaces() {
+  const doc = missionDoc;
+  const hasForm = Boolean(doc?.data?.form);
+  const face = doc?.face ?? "form";
+  el("mission-faces").classList.toggle("hidden", !hasForm);
+  el("mission-sheet").classList.toggle("hidden", hasForm);
+  el("mission-form").classList.toggle("hidden", !hasForm || face !== "form");
+  el("mission-form-text").classList.toggle("hidden", !hasForm || face !== "text");
+  for (const b of el("mission-faces").querySelectorAll(".seg-switch-btn")) {
+    b.classList.toggle("active", b.dataset.face === face);
+    b.setAttribute("aria-pressed", String(b.dataset.face === face));
+  }
+  if (!hasForm) return;
+  if (face === "text") renderMissionFormText();
+  else if (missionFormSchemas) renderMissionForm();
+  // A sheet painted before the schema came: painted again once it is there.
+  if (!missionFormSchemas || doc.formFresh !== true) {
+    doc.formFresh = true;
+    void loadMissionForms().then(() => {
+      if (missionDoc === doc && (doc.face ?? "form") === "form") renderMissionForm();
+    });
+  }
+}
+for (const b of el("mission-faces").querySelectorAll(".seg-switch-btn")) {
+  b.addEventListener("click", () => {
+    if (!missionDoc?.data?.form) return;
+    missionDoc.face = b.dataset.face;
+    paintMissionFaces();
+  });
+}
+
+function clearMissionFormErrors() {
+  for (const control of el("mission-form").querySelectorAll(".is-invalid, #mission-form-checks-note")) setFieldError(control, "");
+}
+
+/** A refusal of the server about a control of the form: under it, the form
+ *  shown. `field` is the server's name of the control. */
+function showMissionFormError(field, message) {
+  const doc = missionDoc;
+  if (!doc?.data?.form) return false;
+  const id = { target: doc.data.form.values.target === "ssh" ? "mission-form-service" : "mission-form-target", mode: "mission-form-mode", checks: "mission-form-checks-note", domains: "mission-form-domains", reportDir: "mission-form-reportDir" }[field];
+  if (!id) return false;
+  if ((doc.face ?? "form") !== "form") {
+    doc.face = "form";
+    paintMissionFaces();
+  }
+  const control = el(id) ?? el("mission-form-target");
+  if (!control) return false;
+  setFieldError(control, message);
+  control.scrollIntoView({ block: "center", behavior: "smooth" });
+  return true;
 }
 
 /* ---- Fichiers joints ---- */
@@ -16047,6 +16390,8 @@ async function sendMission() {
   const doc = missionDoc;
   if (!doc?.data) return;
   const m = doc.data;
+  // A refusal of an earlier try is judged again.
+  if (m.form) clearMissionFormErrors();
   const agents = missionAgentIds(m).map(missionAgent);
   if (agents.length === 0 || agents.some((one) => !one)) {
     showToast(t("mission.pickAgent"), "ko");
@@ -16104,7 +16449,8 @@ async function sendMission() {
     else openTab(agent.id, "chat", { composeSessionId: sessionId });
     forgetMission(doc.id);
   } catch (err) {
-    showToast(t("common.sendFailed", { message: err.message }), "ko");
+    // A form whose machine is out of an agent's reach: said under its control.
+    if (!(err.field && showMissionFormError(err.field, err.message))) showToast(t("common.sendFailed", { message: err.message }), "ko");
   } finally {
     button.disabled = false;
   }
@@ -20037,6 +20383,7 @@ const historyState = {
   wanted: null, // the session to open on, once (openHistoryAt)
   wantedQuery: "", // and the words to find in it
   entries: [], // user_message/assistant_message de la session choisie
+  timeline: [], // the same, with the records of the thread in their place
   query: "",
   showAll: false, // false: the flagged messages only
 };
@@ -20228,6 +20575,7 @@ async function selectHistorySession(id, { keepQuery = false } = {}) {
 
   if (id === DELEGATIONS_OPTION_VALUE) {
     historyState.entries = [];
+    historyState.timeline = [];
     historySearchHits.marks = [];
     renderHistorySearchNav();
     renderDelegations();
@@ -20241,6 +20589,8 @@ async function selectHistorySession(id, { keepQuery = false } = {}) {
   try {
     const { events } = await api(`/api/agents/${historyState.agentId}/sessions/${id}/history`);
     historyState.entries = events.filter((e) => e.type === "user_message" || e.type === "assistant_message");
+    // And its records, in their place among the messages (historyTimeline).
+    historyState.timeline = historyTimeline(events);
     renderHistoryEntries();
   } catch (err) {
     container.innerHTML = "";
@@ -20411,6 +20761,84 @@ function historyAvatar(role) {
   return span;
 }
 
+/* ---- The records of the whole conversation ----
+   What the thread gathers under one quiet line — commands that ran, exchanges
+   between agents, calls to a service, forms answered — is listed here one by
+   one, in its place among the messages (2026-12-18): what it was and when on
+   a line, what was run or called under it, the rest unfolded. The agent's
+   own settings decide what is shown, as in the thread. */
+
+/** The events of a session the History page draws when it shows everything. */
+function historyTimeline(events) {
+  const agent = state.agents.find((a) => a.id === historyState.agentId);
+  return events.filter(
+    (e) =>
+      e.type === "user_message" ||
+      e.type === "assistant_message" ||
+      e.type === "form" ||
+      (agent?.showAgentExchanges && ((e.type === "command" && e.status === "validated") || (e.type === "agent_exchange" && e.exchange))) ||
+      (agent?.showServiceCalls && e.type === "service_call" && e.service),
+  );
+}
+
+/** What a record of the history says on its line, and holds under it. */
+function historyRecordParts(event) {
+  if (event.type === "command") {
+    const record = commandRecordOf(event);
+    return { label: commandRecordTitle(record), end: commandRiskPill(record.riskLevel), line: record.command, fill: (body) => fillCommandDetail(body, record) };
+  }
+  if (event.type === "agent_exchange") {
+    const exchange = event.exchange;
+    return { label: exchangeRoute(exchange), note: exchangeNote(exchange), failed: !exchange.ok, fill: (body) => fillExchange(body, exchange) };
+  }
+  if (event.type === "service_call") {
+    const record = event.service;
+    const status = document.createElement("span");
+    status.className = "thread-item-status";
+    status.textContent = serviceCallStatus(record);
+    return { label: record.serviceLabel || record.serviceId, end: status, line: `${record.method} ${record.path}`, failed: !record.ok, fill: (body) => fillServiceCall(body, record) };
+  }
+  return { label: formRecordTitle(event), fill: (body) => fillFormRecord(body, event) };
+}
+
+function historyRecordEntry(event) {
+  const parts = historyRecordParts(event);
+  const entry = document.createElement("details");
+  entry.className = `history-record${parts.failed ? " failed" : ""}`;
+  const head = document.createElement("summary");
+  head.className = "history-record-head";
+  const meta = document.createElement("span");
+  meta.className = "history-record-meta";
+  const label = document.createElement("span");
+  label.className = "history-record-label";
+  label.textContent = parts.label;
+  meta.appendChild(label);
+  if (parts.note) {
+    const note = document.createElement("span");
+    note.className = "history-record-note";
+    note.textContent = parts.note;
+    meta.appendChild(note);
+  }
+  const time = document.createElement("time");
+  time.className = "hist-entry-time";
+  time.dateTime = event.timestamp;
+  time.textContent = new Date(event.timestamp).toLocaleString(I18n.locale, { dateStyle: "medium", timeStyle: "short" });
+  meta.appendChild(time);
+  if (parts.end) meta.appendChild(parts.end);
+  head.appendChild(meta);
+  if (parts.line) {
+    const line = document.createElement("code");
+    line.className = "history-record-line";
+    line.textContent = parts.line;
+    head.appendChild(line);
+  }
+  const body = document.createElement("div");
+  body.className = "history-record-body";
+  parts.fill(body);
+  entry.append(head, body);
+  return entry;
+}
+
 function renderHistoryEntries() {
   const container = el("history-sessions");
   container.innerHTML = "";
@@ -20460,7 +20888,13 @@ function renderHistoryEntries() {
   block.appendChild(head);
 
   let shown = 0;
-  for (const event of historyState.entries) {
+  // The whole conversation holds its records too; the flagged messages and a search do not.
+  const whole = !query && historyState.showAll;
+  for (const event of whole ? (historyState.timeline ?? historyState.entries) : historyState.entries) {
+    if (event.type !== "user_message" && event.type !== "assistant_message") {
+      block.appendChild(historyRecordEntry(event));
+      continue;
+    }
     if (query) {
       if (!matchesHistoryQuery(event.text, query)) continue;
     } else if (!historyState.showAll && !isFlagged(event)) continue;
@@ -20987,37 +21421,145 @@ function renderMessageAvatar(target, role) {
   target.appendChild(img);
 }
 
-/**
- * Conversation entre deux agents, dans le fil de celle qui l'a déclenchée.
- *
- * Délibérément différent d'un message : ce n'est ni l'utilisateur ni l'agent
- * auquel il parle qui s'exprime ici. Le bloc est encadré, en retrait, replié
- * par défaut sur son en-tête « A → B » — l'échange doit être consultable sans
- * couper la lecture de la conversation principale.
- */
-function appendAgentExchange(exchange, timestamp) {
-  if (!exchange) return null;
-  const container = el("chat-messages");
+/* ---- The quiet lines of a thread ----
+   What happens backstage — a command that ran without a card, an exchange
+   between two agents, a call to a service, a form answered, a memory kept —
+   is one plain line of the thread (2026-12-18), and the records of a kind
+   that follow each other are ONE line with their count. The line unfolds on
+   its records, a row each; the History page lists every one of them
+   (historyRecordEntry). */
 
-  const wrap = document.createElement("details");
-  wrap.className = `msg agent-exchange${exchange.ok ? "" : " failed"}`;
+function threadTime(timestamp) {
+  return new Date(timestamp || Date.now()).toLocaleTimeString(I18n.locale, { hour: "2-digit", minute: "2-digit" });
+}
 
+/** The last thing drawn in a thread, past what is not part of it or not
+ *  shown there — a record hidden by the agent's settings does not stand
+ *  between two lines, but for the records of its own family. */
+function lastThreadElement(container, family = "") {
+  const live = document.getElementById("chat-messages");
+  const on = (name) => container.classList.contains(name) || live.classList.contains(name);
+  const own = family.split(" ").pop();
+  const hidden = (node) =>
+    node.id === "thinking-indicator" ||
+    (!node.classList.contains(own) &&
+      ((!on("show-exchanges") && node.matches(".command-record, .agent-exchange")) || (!on("show-service-calls") && node.matches(".service-record"))));
+  let last = container.lastElementChild;
+  while (last && hidden(last)) last = last.previousElementSibling;
+  return last;
+}
+
+/** The row of a record under its line: `head` on the row, its time at the
+ *  end, and what `fill` writes unfolded. */
+function buildThreadItem(head, timestamp, fill) {
+  const item = document.createElement("details");
+  item.className = "thread-item";
   const summary = document.createElement("summary");
-  summary.className = "exchange-head";
-  const route = document.createElement("span");
-  route.className = "exchange-route";
-  route.textContent = `${exchange.originAgentName} → ${exchange.targetAgentName}`;
-  const note = document.createElement("span");
-  note.className = "exchange-note";
-  note.textContent = exchange.ok ? t("chat.exchange.note") : t("chat.exchange.failed");
+  summary.className = "thread-item-head";
   const time = document.createElement("time");
   time.className = "msg-time";
-  time.textContent = new Date(timestamp || Date.now()).toLocaleTimeString(I18n.locale, { hour: "2-digit", minute: "2-digit" });
-  summary.append(route, note, time);
-
+  time.textContent = threadTime(timestamp);
+  summary.append(...head, time);
   const body = document.createElement("div");
-  body.className = "exchange-body";
+  body.className = "thread-item-body";
+  fill?.(body);
+  item.append(summary, body);
+  return item;
+}
 
+/**
+ * Adds a record to the thread: on the line just above when that line is of
+ * the same kind, on a line of its own otherwise.
+ *   family  the classes that say when the line is shown (style.css);
+ *   kind    what goes under one line;
+ *   title   the words of the line, from how many records it holds;
+ *   note    said after them while the record is alone;
+ *   item    the record's row (buildThreadItem), or a line of its own (plain);
+ *   bare    alone, the row shows what it holds without its head — the line says it;
+ *   plain   alone, the record is its own line: the head comes with the second.
+ */
+function appendThreadRecord({ family, kind, title, note = "", item, timestamp, bare = false, plain = false, failed = false }) {
+  const container = el("chat-messages");
+  const last = lastThreadElement(container, family);
+  let wrap = last?.classList.contains("thread-record") && last.dataset.kind === kind ? last : null;
+  if (!wrap) {
+    wrap = document.createElement("details");
+    wrap.className = `thread-record ${family}`;
+    wrap.dataset.kind = kind;
+    wrap.dataset.count = "0";
+    if (bare) wrap.dataset.bare = "";
+    if (plain) wrap.dataset.plain = "";
+    const head = document.createElement("summary");
+    head.className = "thread-record-head";
+    for (const name of ["thread-record-title", "thread-record-count", "thread-record-note"]) {
+      const part = document.createElement("span");
+      part.className = name;
+      head.appendChild(part);
+    }
+    const time = document.createElement("time");
+    time.className = "msg-time";
+    head.appendChild(time);
+    const list = document.createElement("div");
+    list.className = "thread-record-list";
+    wrap.append(head, list);
+    container.appendChild(wrap);
+  }
+
+  const count = Number(wrap.dataset.count) + 1;
+  wrap.dataset.count = String(count);
+  const list = wrap.querySelector(".thread-record-list");
+  const first = list.firstElementChild;
+  if (count === 1) {
+    // Alone under its line, a record shows what it holds at once.
+    if (item.tagName === "DETAILS") item.open = true;
+    if (plain) wrap.open = true;
+  } else if (count === 2) {
+    // Several are rows: the line gathers them, folded.
+    if (plain) wrap.open = false;
+    else if (!wrap.open && first.tagName === "DETAILS") first.open = false;
+  }
+  list.appendChild(item);
+
+  // A failure is the one thing a quiet line says aloud: beside its words while
+  // the record is alone, as how many failed once it holds several.
+  const failures = Number(wrap.dataset.failures ?? 0) + (failed ? 1 : 0);
+  if (failures) wrap.dataset.failures = String(failures);
+  wrap.classList.toggle("failed", failures > 0);
+  wrap.querySelector(".thread-record-title").textContent = title(count);
+  wrap.querySelector(".thread-record-note").textContent = count === 1 ? note : failures ? tn("chat.record.failures", failures) : "";
+  const counter = wrap.querySelector(".thread-record-count");
+  counter.textContent = String(count);
+  counter.hidden = count < 2;
+  wrap.querySelector(".thread-record-head > .msg-time").textContent = threadTime(timestamp);
+
+  container.scrollTop = container.scrollHeight;
+  return wrap;
+}
+
+/** A text of a row, cut to the row while folded: `code` for what was run or called. */
+function threadItemText(text, { code = false, className = "" } = {}) {
+  const node = document.createElement(code ? "code" : "span");
+  node.className = `${code ? "thread-item-line" : "thread-item-title"} ${className}`.trim();
+  node.textContent = text ?? "";
+  return node;
+}
+
+/* ---- An exchange between two agents ----
+   Neither the user nor the agent of the conversation speaks here: the whole
+   exchange (request and answer) is kept, shown by the agent's "show all"
+   setting — inserted in every case, so that the setting also reveals what
+   already happened. */
+
+function exchangeRoute(exchange) {
+  return `${exchange.originAgentName} → ${exchange.targetAgentName}`;
+}
+
+function exchangeNote(exchange) {
+  return exchange.ok ? t("chat.exchange.note") : t("chat.exchange.failed");
+}
+
+/** The request and the answer of an exchange, under its line. */
+function fillExchange(body, exchange) {
   const request = document.createElement("div");
   request.className = "exchange-part exchange-request";
   request.innerHTML = `<span class="exchange-label">${escapeHtml(t("chat.exchange.request", { name: exchange.originAgentName }))}</span>`;
@@ -21031,71 +21573,89 @@ function appendAgentExchange(exchange, timestamp) {
   response.innerHTML = `<span class="exchange-label">${escapeHtml(t("chat.exchange.response", { name: exchange.targetAgentName }))}</span>`;
   const responseText = document.createElement("div");
   responseText.className = "exchange-text";
-  // Même règle que pour un message d'agent : renderMarkdown échappe tout le
-  // HTML avant de reconstruire les balises connues (voir markdown.js).
+  // Like an agent's message: renderMarkdown escapes every tag before it
+  // builds the ones it knows (markdown.js).
   if (exchange.ok && window.renderMarkdown) responseText.innerHTML = window.renderMarkdown(exchange.response);
   else responseText.textContent = exchange.response;
   response.appendChild(responseText);
-
   body.append(request, response);
-  wrap.append(summary, body);
-  container.appendChild(wrap);
-  container.scrollTop = container.scrollHeight;
-  return wrap;
 }
 
-/**
- * Commande exécutée sans jamais poser la question à l'humain — liste blanche
- * ou bascule Auto-approuver (voir command_executed côté serveur, et le
- * traitement de status "validated" dans loadChatContent pour son rejeu).
- *
- * Même famille visuelle que appendAgentExchange (bloc en retrait, replié par
- * défaut, gouverné par le même réglage « Afficher tous ») : dans les deux cas
- * c'est du fonctionnement en coulisses, pas la conversation elle-même — mais
- * ça doit rester consultable, précisément parce que personne n'a eu à cliquer
- * pour l'autoriser.
- */
-function appendCommandRecord(record, timestamp) {
-  if (!record) return null;
-  const container = el("chat-messages");
+function appendAgentExchange(exchange, timestamp) {
+  if (!exchange) return null;
+  const item = buildThreadItem(
+    [threadItemText(exchangeRoute(exchange)), threadItemText(exchangeNote(exchange), { className: "thread-item-note" })],
+    timestamp,
+    (body) => fillExchange(body, exchange),
+  );
+  if (!exchange.ok) item.classList.add("failed");
+  return appendThreadRecord({
+    family: "msg agent-exchange",
+    kind: "exchange",
+    title: (count) => (count > 1 ? t("chat.exchange.many") : exchangeRoute(exchange)),
+    note: exchangeNote(exchange),
+    item,
+    timestamp,
+    bare: true,
+    failed: !exchange.ok,
+  });
+}
 
-  const wrap = document.createElement("details");
-  wrap.className = "msg command-record";
+/* ---- Commands that ran without a card ----
+   A command that ran with no question asked — a pre-approved pattern, the
+   automatic approval — or once its card was accepted (command_executed live,
+   a "command" event with the status "validated" at a replay). Shown by the
+   same setting as the exchanges; it must stay readable, precisely because
+   nobody had to click for it. */
+const COMMAND_RISK_RANK = { faible: 0, low: 0, moyen: 1, medium: 1, "élevé": 2, high: 2 };
 
-  const summary = document.createElement("summary");
-  summary.className = "exchange-head";
-  const title = document.createElement("span");
-  title.className = "command-record-title";
-  // On one of the user's computers (2026-10-28): the record says where.
-  // In the agent's browser (2026-11-04), or in the Chrome of one of the user's PCs (2026-11-06).
-  title.textContent = record.computer
-    ? t("chat.command.onComputer", { computer: record.computer.name || record.computer.id })
-    : record.browser?.computer
-      ? t("chat.command.inBrowser.computer", { computer: record.browser.computer.name || record.browser.computer.id, page: record.browser.title || record.browser.url || "" })
-      : record.browser
-        ? t("chat.command.inBrowser", { page: record.browser.title || record.browser.url || "" })
-        : t("chat.command.autoApproved");
+/** A "command" event of the history, as the record the thread draws. */
+function commandRecordOf(event) {
+  return {
+    command: event.command,
+    explanation: event.explanation,
+    riskLevel: event.risk_level,
+    output: event.output,
+    exitCode: event.exitCode,
+    computer: event.computer,
+    browser: event.browser,
+  };
+}
+
+/** Where a command ran: the ones that follow each other in one place are one line. */
+function commandRecordKind(record) {
+  if (record.computer) return `computer:${record.computer.id}`;
+  if (record.browser?.computer) return `browser:${record.browser.computer.id}`;
+  if (record.browser) return "browser";
+  return "machine";
+}
+
+/** The line's words: where it ran — one of the user's computers (2026-10-28),
+ *  the agent's browser (2026-11-04) or the Chrome of a PC (2026-11-06). */
+function commandRecordTitle(record, count = 1) {
+  if (record.computer) return t("chat.command.onComputer", { computer: record.computer.name || record.computer.id });
+  if (record.browser?.computer) {
+    return t("chat.command.inBrowser.computer", { computer: record.browser.computer.name || record.browser.computer.id, page: record.browser.title || record.browser.url || "" });
+  }
+  if (record.browser) return t("chat.command.inBrowser", { page: record.browser.title || record.browser.url || "" });
+  return t(count > 1 ? "chat.command.autoApproved.many" : "chat.command.autoApproved");
+}
+
+function commandRiskPill(level) {
   const risk = document.createElement("span");
-  risk.className = `risk ${record.riskLevel}`;
-  risk.textContent = riskLabel(record.riskLevel);
-  const time = document.createElement("time");
-  time.className = "msg-time";
-  time.textContent = new Date(timestamp || Date.now()).toLocaleTimeString(I18n.locale, { hour: "2-digit", minute: "2-digit" });
-  summary.append(title, risk, time);
+  risk.className = `risk ${level}`;
+  risk.textContent = riskLabel(level);
+  return risk;
+}
 
-  const body = document.createElement("div");
-  body.className = "exchange-body";
-
-  const commandLine = document.createElement("div");
-  commandLine.className = "command";
-  commandLine.textContent = record.command;
-  body.appendChild(commandLine);
-
-  const explanation = document.createElement("div");
-  explanation.className = "exchange-text";
-  explanation.textContent = record.explanation;
-  body.appendChild(explanation);
-
+/** What a command did, under its line: why, what it printed, how it ended. */
+function fillCommandDetail(body, record) {
+  if (record.explanation) {
+    const explanation = document.createElement("div");
+    explanation.className = "exchange-text";
+    explanation.textContent = record.explanation;
+    body.appendChild(explanation);
+  }
   if (record.output) {
     const output = document.createElement("pre");
     output.className = "command-record-output";
@@ -21103,17 +21663,33 @@ function appendCommandRecord(record, timestamp) {
     renderAnsi(output, record.output);
     body.appendChild(output);
   }
-
   if (record.exitCode !== null && record.exitCode !== undefined) {
     const exit = document.createElement("div");
     exit.className = "command-record-exit";
     exit.textContent = t("chat.command.exitCode", { exitCode: record.exitCode });
     body.appendChild(exit);
   }
+}
 
-  wrap.append(summary, body);
-  container.appendChild(wrap);
-  container.scrollTop = container.scrollHeight;
+function appendCommandRecord(record, timestamp) {
+  if (!record) return null;
+  const risk = commandRiskPill(record.riskLevel);
+  risk.classList.add("thread-item-end");
+  const item = buildThreadItem([threadItemText(record.command, { code: true }), risk], timestamp, (body) => fillCommandDetail(body, record));
+  const wrap = appendThreadRecord({
+    family: "msg command-record",
+    kind: commandRecordKind(record),
+    title: (count) => commandRecordTitle(record, count),
+    item,
+    timestamp,
+  });
+  // The risk worth the eye: the highest of the line, and only above "low".
+  const rank = COMMAND_RISK_RANK[record.riskLevel] ?? 0;
+  if (rank > Number(wrap.dataset.risk ?? 0)) {
+    wrap.dataset.risk = String(rank);
+    wrap.querySelector(".thread-record-head > .risk")?.remove();
+    wrap.querySelector(".thread-record-count").after(commandRiskPill(record.riskLevel));
+  }
   return wrap;
 }
 
@@ -21149,49 +21725,49 @@ function appendTurnUsage(usage) {
   // appartient au tour de l'agent, pas à une conversation entre deux tiers
   // (et elle serait invisible, repliée dans le bloc).
   const container = el("chat-messages");
-  const messages = container.querySelectorAll(".msg:not(.agent-exchange)");
+  const messages = container.querySelectorAll(".msg:not(.thread-record)");
   const lastMessage = messages[messages.length - 1];
   if (lastMessage) lastMessage.appendChild(line);
   else container.appendChild(line);
   container.scrollTop = container.scrollHeight;
 }
 
-/**
- * Un appel sortant vers un service externe, dans le fil.
- *
- * Volontairement discret : une ligne, pas une carte. Ce n'est pas une action
- * qu'on valide (contrairement à une commande) mais une trace qu'on relit —
- * elle doit pouvoir être parcourue d'un œil sans hacher la conversation. Un
- * échec, lui, se signale : c'est le seul cas où l'on veut s'arrêter dessus.
- */
+/* ---- A call to an external service ----
+   A trace one reads again, not an action one approves: a quiet line like the
+   others, shown by the agent's own setting (show-service-calls), the calls to
+   one service that follow each other under one line. A failure says so. */
+
+function serviceCallStatus(record) {
+  return record.status === null || record.status === undefined ? t("chat.serviceCall.failed") : String(record.status);
+}
+
+/** Why a call failed, under its line. */
+function fillServiceCall(body, record) {
+  if (record.ok || !record.error) return;
+  const error = document.createElement("div");
+  error.className = "service-call-error";
+  error.textContent = record.error;
+  body.appendChild(error);
+}
+
 function appendServiceCall(record, timestamp) {
-  if (!record) return;
-  const container = el("chat-messages");
-  const ligne = document.createElement("div");
-  ligne.className = `service-call${record.ok ? "" : " failed"}`;
-  ligne.title = new Date(timestamp).toLocaleString(I18n.locale);
-
-  const label = document.createElement("span");
-  label.className = "service-call-label";
-  label.textContent = record.serviceLabel || record.serviceId;
-
-  const appel = document.createElement("span");
-  appel.className = "service-call-path";
-  appel.textContent = `${record.method} ${record.path}`;
-
-  const etat = document.createElement("span");
-  etat.className = "service-call-status";
-  etat.textContent = record.status === null ? t("chat.serviceCall.failed") : String(record.status);
-
-  ligne.append(label, appel, etat);
-  if (!record.ok && record.error) {
-    const erreur = document.createElement("span");
-    erreur.className = "service-call-error";
-    erreur.textContent = record.error;
-    ligne.appendChild(erreur);
-  }
-  container.appendChild(ligne);
-  container.scrollTop = container.scrollHeight;
+  if (!record) return null;
+  const label = record.serviceLabel || record.serviceId;
+  const call = `${record.method} ${record.path}`;
+  const status = document.createElement("span");
+  status.className = "thread-item-status thread-item-end";
+  status.textContent = serviceCallStatus(record);
+  const item = buildThreadItem([threadItemText(call, { code: true }), status], timestamp, (body) => fillServiceCall(body, record));
+  if (!record.ok) item.classList.add("failed");
+  return appendThreadRecord({
+    family: "service-record",
+    kind: `service:${record.serviceId}`,
+    title: (count) => (count > 1 ? t("chat.serviceCall.many", { service: label }) : label),
+    note: `${call} · ${serviceCallStatus(record)}`,
+    item,
+    timestamp,
+    failed: !record.ok,
+  });
 }
 
 /**
@@ -22030,64 +22606,52 @@ function readFormField(field, input) {
   return input.value.trim();
 }
 
-/**
- * Formulaire déjà répondu, tel qu'il revient de l'historique : replié, pour
- * que le fil reste lisible, mais consultable — c'est la trace de ce que
- * l'utilisateur a effectivement transmis à l'agent.
- */
-function appendFormRecord(event) {
-  const container = el("chat-messages");
-  const spec = event.form || {};
-  const fields = Array.isArray(spec.fields) ? spec.fields : [];
+/* ---- A form already answered ----
+   What the user handed the agent: kept folded so that the thread stays
+   readable, and always shown — the user typed these values themself. */
+
+function formRecordTitle(event, count = 1) {
   const cancelled = event.status === "cancelled";
+  if (count > 1) return t(cancelled ? "chat.form.record.cancelled.many" : "chat.form.record.filled.many");
+  const title = event.form?.title || t("common.untitledLower");
+  return t(cancelled ? "chat.form.record.cancelled" : "chat.form.record.filled", { title });
+}
 
-  const wrap = document.createElement("details");
-  wrap.className = "msg form-record";
-
-  const summary = document.createElement("summary");
-  summary.className = "exchange-head";
-  const title = document.createElement("span");
-  title.className = "form-record-title";
-  title.textContent = cancelled
-    ? t("chat.form.record.cancelled", { title: spec.title || t("common.untitledLower") })
-    : t("chat.form.record.filled", { title: spec.title || t("common.untitledLower") });
-  const time = document.createElement("time");
-  time.className = "msg-time";
-  time.textContent = new Date(event.timestamp || Date.now()).toLocaleTimeString(I18n.locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  summary.append(title, time);
-
-  const body = document.createElement("div");
-  body.className = "exchange-body";
-
-  if (cancelled) {
+/** The values of a form, under its line — or that nothing was sent. */
+function fillFormRecord(body, event) {
+  if (event.status === "cancelled") {
     const note = document.createElement("div");
     note.className = "form-note";
     note.textContent = t("chat.form.nothingSent");
     body.appendChild(note);
-  } else {
-    const list = document.createElement("dl");
-    list.className = "form-record-values";
-    // Parcouru dans l'ordre des champs du formulaire, pas dans celui de
-    // l'objet de réponses : c'est l'ordre dans lequel l'utilisateur l'a lu.
-    for (const field of fields) {
-      const value = (event.values || {})[field.name];
-      const term = document.createElement("dt");
-      term.textContent = field.label || field.name;
-      const def = document.createElement("dd");
-      def.textContent =
-        typeof value === "boolean" ? (value ? t("common.yes") : t("common.no")) : value === "" || value === undefined ? "—" : String(value);
-      list.append(term, def);
-    }
-    body.appendChild(list);
+    return;
   }
+  const fields = Array.isArray(event.form?.fields) ? event.form.fields : [];
+  const list = document.createElement("dl");
+  list.className = "form-record-values";
+  // In the order of the form's fields, not of the answers: the order the user read them in.
+  for (const field of fields) {
+    const value = (event.values || {})[field.name];
+    const term = document.createElement("dt");
+    term.textContent = field.label || field.name;
+    const def = document.createElement("dd");
+    def.textContent =
+      typeof value === "boolean" ? (value ? t("common.yes") : t("common.no")) : value === "" || value === undefined ? "—" : String(value);
+    list.append(term, def);
+  }
+  body.appendChild(list);
+}
 
-  wrap.append(summary, body);
-  container.appendChild(wrap);
-  container.scrollTop = container.scrollHeight;
-  return wrap;
+function appendFormRecord(event) {
+  const item = buildThreadItem([threadItemText(event.form?.title || t("common.untitledLower"))], event.timestamp, (body) => fillFormRecord(body, event));
+  return appendThreadRecord({
+    family: "msg form-record",
+    kind: event.status === "cancelled" ? "form:cancelled" : "form:filled",
+    title: (count) => formRecordTitle(event, count),
+    item,
+    timestamp: event.timestamp,
+    bare: true,
+  });
 }
 
 function escapeHtml(s) {
@@ -22162,6 +22726,8 @@ function connectWebSocket(agentId, sessionId) {
       // Ephemeral and tied to the composed session: the activity of another
       // session of the agent (cron, terminal) must not speak in its place.
       if (own) {
+        // An empty label only ends a phase: it never starts a turn.
+        if (!state.turnInFlight && !msg.label) return;
         // A turn this page did not see start (sent from elsewhere).
         if (!state.turnInFlight) setThinking(true);
         setActivity(msg.label, msg.transient === true);
@@ -22217,6 +22783,7 @@ function connectWebSocket(agentId, sessionId) {
       inSessionThread(msg.sessionId, () => appendMemoryLine(msg.memory, msg.timestamp));
     } else if (msg.type === "context_compacted") {
       inSessionThread(msg.sessionId, () => appendContextLine(msg.compact, msg.timestamp));
+      if (typeof noteContextCompacted === "function") noteContextCompacted(msg.sessionId, msg.compact);
     } else if (msg.type === "goal") {
       receiveGoalMessage(msg, own);
     } else if (msg.type === "command_executed") {
@@ -22237,6 +22804,8 @@ function connectWebSocket(agentId, sessionId) {
       // Posée après setThinking, qui retire l'indicateur : sinon la ligne de
       // coût se retrouverait au-dessus de lui.
       if (msg.usage) inSessionThread(msg.sessionId, () => appendTurnUsage({ ...msg.usage, timestamp: msg.usage.ts }));
+      // The gauge of the band: how full the context is now that the turn ended.
+      if (msg.usage?.context && typeof noteContextFill === "function") noteContextFill(msg.sessionId, msg.usage.context);
       // Messages sent during the turn: the agent starts on the next one, the
       // indicator comes back with a fresh clock.
       if (own && msg.queued > 0) setThinking(true, { since: Date.now(), steps: [], queued: msg.queued - 1 });
@@ -22828,7 +23397,11 @@ let catalogueCourant = { models: [], provider: "anthropic", source: "fallback" }
 function capacitesModele(catalogue, identifiant) {
   const tiers = catalogue.freeform === true;
   const info = catalogue.models.find((m) => m.value === identifiant || m.resolvedModel === identifiant) ?? null;
-  const niveaux = !tiers && info?.supportsEffort && info.effortLevels?.length ? info.effortLevels : [];
+  /* A provider of another format has its Effort passed on by the translation
+     gateway (catalogue.effortLevels), for every model but those its list says
+     do not reason. */
+  const traduits = tiers && catalogue.effortLevels?.length && info?.supportsEffort !== false ? catalogue.effortLevels : [];
+  const niveaux = !tiers && info?.supportsEffort && info.effortLevels?.length ? info.effortLevels : traduits;
   return {
     tiers,
     info,
@@ -22952,7 +23525,7 @@ async function renderComposerReasoning() {
     if (catalogue.error) {
       notes.push(t("model.catalogue.unreadable", { provider: fournisseur?.label ?? t("model.thisProvider"), error: catalogue.error }));
     }
-    notes.push(t("model.note.thirdParty"));
+    notes.push(niveaux.length > 0 ? t("model.note.translatedEffort") : t("model.note.thirdParty"));
   } else if (niveaux.length === 0 && reflexions.length === 0) {
     notes.push(t("model.note.noReasoning"));
   }
@@ -31853,7 +32426,6 @@ el("settings-user-memory-btn").addEventListener("click", () => void openMemoryWi
  *  a line under its answer, with the way to the memory and to forget it. */
 function appendMemoryLine(record, timestamp, agentId = state.currentAgentId) {
   if (!record?.id) return;
-  const container = el("chat-messages");
   const scope = record.scope === "user" ? USER_MEMORY_SCOPE : agentId;
   const line = document.createElement("div");
   line.className = `memory-line is-${record.op}`;
@@ -31867,6 +32439,9 @@ function appendMemoryLine(record, timestamp, agentId = state.currentAgentId) {
   const text = document.createElement("span");
   text.className = "memory-line-text";
   text.textContent = record.text;
+  // One line in the thread: a long memory is cut to it, whole in its tooltip and on a click.
+  text.title = record.text ?? "";
+  text.addEventListener("click", () => text.classList.toggle("is-whole"));
   const actions = document.createElement("span");
   actions.className = "memory-line-actions";
   const see = document.createElement("button");
@@ -31885,8 +32460,8 @@ function appendMemoryLine(record, timestamp, agentId = state.currentAgentId) {
   }
   line.insertAdjacentHTML("afterbegin", memoryIcon());
   line.append(label, text, actions);
-  container.appendChild(line);
-  container.scrollTop = container.scrollHeight;
+  // Alone, the line as it is; several in a row, one line with their count.
+  appendThreadRecord({ family: "memory-record", kind: "memory", title: () => t("chat.memory.many"), item: line, timestamp, plain: true });
 }
 
 /** The lines of memories forgotten since: struck through, without "Forget". */

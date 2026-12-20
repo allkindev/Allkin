@@ -13,6 +13,7 @@ import server from "./en/server.js";
 import templates from "./en/templates.js";
 import cli from "./en/cli.js";
 import workFile from "./en/workFile.js";
+import missionForm from "./en/missionForm.js";
 
 const en = {
   ...auth,
@@ -23,6 +24,7 @@ const en = {
   ...templates,
   ...cli,
   ...workFile,
+  ...missionForm,
 } as const;
 
 export type MessageKey = keyof typeof en;

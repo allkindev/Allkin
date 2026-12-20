@@ -62,6 +62,8 @@ export function contentPart(rel: string): ContentPart | null {
     // A goal under way is this machine's: given back by a restore, it would
     // start the agent by itself.
     if (third === GOALS_FILE) return null;
+    // The search index of a library (library/search.ts): built again from its files.
+    if (third === "library-index.sqlite" || third === "library-index.sqlite-wal" || third === "library-index.sqlite-shm") return null;
     if (third === "data") {
       // The screenshots of the user's computers: kept a few days on the
       // machine, never in an archive (2026-10-28).

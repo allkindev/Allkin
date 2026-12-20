@@ -56,7 +56,7 @@ export function registerBrowserRoutes(app: Express, deps: BrowserRoutesDeps): { 
 
   /** Starts the download of the browser (Playwright's full Chromium); the progress comes on the activity socket. */
   app.post("/api/browser/install", (_req: Request, res: Response) => {
-    void installBrowser();
+    installBrowser().catch((error: unknown) => console.error("[browser] install failed:", error));
     res.json({ ok: true });
   });
 

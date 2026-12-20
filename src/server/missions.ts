@@ -23,6 +23,7 @@ import { deleteCronJobs, listCronJobs, parseMissionCommand } from "../crontab-st
 import { deleteEventTriggers, listEventTriggers } from "../event-triggers-store.js";
 import { t } from "../i18n.js";
 import { logEvent, type JournalActor } from "../journal.js";
+import { checkMissionForm, formText, MissionFormSendError } from "../mission-forms.js";
 import {
   appendMissionHistory,
   deleteMission,
@@ -51,7 +52,9 @@ export class MissionSendError extends Error {
   constructor(
     message: string,
     readonly status = 400,
-    readonly code?: string
+    readonly code?: string,
+    /** The control of a form it goes under, for a mission written by one. */
+    readonly field?: string
   ) {
     super(message);
   }
@@ -83,8 +86,18 @@ export function prepareMission(mission: Mission): PreparedMission {
     if (agent.disabled) throw new MissionSendError(new AgentDisabledError(agent.id).message, 409, "agent-disabled");
     agents.push(agent);
   }
+  // Written by a form: the machine is in every agent's reach, and the text is
+  // made again now — a service renamed, the language changed since.
+  if (mission.form) {
+    try {
+      checkMissionForm(mission.form, agents);
+    } catch (error) {
+      if (error instanceof MissionFormSendError) throw new MissionSendError(error.message, 400, error.code, error.field);
+      throw error;
+    }
+  }
   const title = mission.title.trim();
-  const body = mission.content.trim();
+  const body = (mission.form ? formText(mission.form) : mission.content).trim();
   if (!body && mission.files.length === 0) throw new MissionSendError(t("http.missions.empty"), 400, "empty");
   const text = title ? (body ? `# ${title}\n\n${body}` : `# ${title}`) : body;
   return { agents, text, title, body };
@@ -141,6 +154,7 @@ export function afterMissionSent(
         session: sessionId,
         permanent: mission.permanent,
         files: mission.files.length,
+        ...(mission.form ? { form: mission.form.kind } : {}),
         ...(group ? { agents: legs.length } : {}),
         ...(via.actionId ? { action: via.actionId } : {}),
       },

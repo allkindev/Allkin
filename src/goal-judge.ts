@@ -157,7 +157,7 @@ export async function judgeGoal(agentId: string, sessionId: string, input: Judge
         // A call of the server's own: no conversation of it is kept.
         persistSession: false,
         abortController: abort,
-        env: resolveApiKeyEnv(config),
+        env: await resolveApiKeyEnv(config),
         ...(model ? { model } : {}),
       },
     })) {

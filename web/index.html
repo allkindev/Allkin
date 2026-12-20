@@ -1023,6 +1023,24 @@
                       </div>
                       <div class="set-card set-card--list set-card--icons approved-list" id="config-approved-list"></div>
                     </div>
+                    <!-- Requests from other agents (2026-12-18): the agents whose
+                         hand-overs carry this agent's automatic approval — every
+                         command, or the patterns above —, when they ask from a
+                         conversation where the user is; the server decides
+                         (Supervisor.carriesApproval). Empty by default; filled
+                         by renderConfigAllowedAgents() (CONFIG_LISTS.callers). -->
+                    <div class="set-group" id="config-approve-callers-group">
+                      <div class="config-group-head">
+                        <h2 class="set-group-title" data-i18n="agent.commands.callers.title"></h2>
+                        <button type="button" class="secondary config-group-add" id="config-approve-callers-add" data-i18n-title="agent.commands.callers.add" data-i18n-aria-label="agent.commands.callers.add" aria-haspopup="dialog">
+                          <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+                        </button>
+                      </div>
+                      <div class="set-card set-card--explain">
+                        <p class="set-explain" data-i18n-html="agent.commands.callers.explainHtml"></p>
+                      </div>
+                      <div class="set-card set-card--list" id="config-approve-callers-list"></div>
+                    </div>
                   </div>
 
                   <div class="set-group">
@@ -3037,6 +3055,16 @@
       </div>
 
       <div class="strip-actions">
+        <!-- The context gauge (2026-12-18, web/context-gauge.js): its icon is
+             a bar, how full the model's context is — green, yellow, orange,
+             red —; a click shows what fills it, as the engine says it. -->
+        <div class="chat-menu-anchor strip-context">
+          <button type="button" class="strip-btn strip-context-btn" id="strip-context-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="strip-context-pop">
+            <span class="context-gauge" id="strip-context-bar" data-level="none" aria-hidden="true"><span></span></span>
+            <span class="strip-context-percent" id="strip-context-percent" aria-hidden="true"></span>
+          </button>
+          <div class="chat-pop context-pop hidden" id="strip-context-pop" role="dialog" data-i18n-aria-label="chat.context.label"></div>
+        </div>
         <!-- One control, two functions (2026-10-16): Sessions opens the list
              of the agent's sessions — the active ones, to move between them
              or open one in its own window (2026-11-02), the archived ones to
@@ -4028,21 +4056,19 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
           <input type="search" id="missions-search" data-i18n-placeholder="mission.search" data-i18n-aria-label="mission.search" autocomplete="off" />
         </label>
-        <div class="seg-switch missions-filter" id="missions-filter" role="group" data-i18n-aria-label="common.show">
-          <button type="button" class="seg-switch-btn active" data-filter="all" aria-pressed="true" data-i18n="mission.filter.all"></button>
-          <button type="button" class="seg-switch-btn" data-filter="toSend" aria-pressed="false" data-i18n="mission.filter.toSend"></button>
-          <button type="button" class="seg-switch-btn" data-filter="sent" aria-pressed="false" data-i18n="mission.filter.sent"></button>
-        </div>
       </div>
       <div class="cron-page missions-page">
-        
-        <p class="missions-lead" data-i18n="mission.intro"></p>
         <div class="missions-list" id="missions-list"></div>
       </div>
       <!-- The page's foot (style B, 2026-10-28): the counters, the way to write a mission. -->
       <div class="page-foot">
         <p class="page-foot-meta" id="missions-count"></p>
         <div class="page-foot-actions">
+          <!-- A mission written by a form (2026-12-20): the forms there are. -->
+          <button type="button" class="secondary" id="mission-models-btn" aria-haspopup="menu">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z"/></g></svg>
+            <span class="page-bar-label" data-i18n="mission.models"></span>
+          </button>
           <button type="button" class="page-foot-primary" id="new-mission-btn">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
             <span class="page-bar-label" data-i18n="mission.new"></span>
@@ -4100,6 +4126,15 @@
           <span data-i18n="mission.conflict"></span>
           <button type="button" class="link-btn" id="mission-remote-load" data-i18n="mission.conflict.load"></button>
         </p>
+        <!-- A mission written by a form (2026-12-20, style A « Fiche à
+             formulaire »): its two faces, the form and the text it writes,
+             which is what the agent receives. -->
+        <div class="seg-switch mission-faces hidden" id="mission-faces" role="group" data-i18n-aria-label="mission.faces">
+          <button type="button" class="seg-switch-btn active" data-face="form" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z"/></g></svg><span data-i18n="mission.face.form"></span></button>
+          <button type="button" class="seg-switch-btn" data-face="text" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,83.76l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V88A6,6,0,0,0,212.24,83.76ZM158,46.48,193.52,82H158ZM200,218H56a2,2,0,0,1-2-2V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50V216A2,2,0,0,1,200,218Zm-34-82a6,6,0,0,1-6,6H96a6,6,0,0,1,0-12h64A6,6,0,0,1,166,136Zm0,32a6,6,0,0,1-6,6H96a6,6,0,0,1,0-12h64A6,6,0,0,1,166,168Z"/></g></svg><span data-i18n="mission.face.text"></span></button>
+        </div>
+        <div class="mission-form set-page hidden" id="mission-form"></div>
+        <div class="mission-form-text md-body hidden" id="mission-form-text"></div>
         <div class="mission-sheet" id="mission-sheet">
           <div class="md-toolbar mission-toolbar" id="mission-toolbar"></div>
           <div class="mission-editor md-body" id="mission-editor"></div>
@@ -4912,6 +4947,7 @@
 <script src="/forum.js"></script>
 <script src="/work-folder.js"></script>
 <script src="/goal.js"></script>
+<script src="/context-gauge.js"></script>
 <script src="/work-file.js"></script>
 <script src="/folder-watch.js"></script>
 <script src="/slash-commands.js"></script>

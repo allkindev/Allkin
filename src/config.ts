@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { readDistributionConfig } from "./distribution.js";
 // i18n.ts imports this module too: t() is only ever called inside functions.
 import { t } from "./i18n.js";
+import { openGateway } from "./translation-gateway/server.js";
+import { MANUAL_UPSTREAM, manualUpstream, upstreamOf, UPSTREAMS, type Upstream } from "./translation-gateway/upstreams.js";
 
 export const ALLKIN_DIR = join(homedir(), ".allkin");
 export const CONFIG_PATH = join(ALLKIN_DIR, "config.json");
@@ -84,14 +86,45 @@ export type EngineMode = "anthropic" | "compatible";
  * champs à remplir. `custom` est le fournisseur « manuel » : une adresse et un
  * jeton, sans raccourci.
  */
-export type ProviderId = "anthropic" | "anthropic-account" | "openrouter" | "deepseek" | "zai" | "moonshot" | "minimax" | "ollama" | "lmstudio" | "litellm" | "custom";
-export const PROVIDER_IDS: ProviderId[] = ["anthropic", "anthropic-account", "openrouter", "deepseek", "zai", "moonshot", "minimax", "ollama", "lmstudio", "litellm", "custom"];
+export type ProviderId = "anthropic" | "anthropic-account" | "openrouter" | "deepseek" | "zai" | "moonshot" | "minimax" | "nvidia" | "groq" | "openai" | "gemini" | "mistral" | "xai" | "ollama" | "lmstudio" | "litellm" | "custom" | "openai-format";
+export const PROVIDER_IDS: ProviderId[] = ["anthropic", "anthropic-account", "openrouter", "deepseek", "zai", "moonshot", "minimax", "nvidia", "groq", "openai", "gemini", "mistral", "xai", "ollama", "lmstudio", "litellm", "custom", "openai-format"];
+
+/**
+ * The providers whose API is not in the Messages format the CLI speaks, but
+ * in OpenAI's (`/chat/completions`) — 2026-12-18. The CLI reaches them
+ * through the translation gateway of its own process (translation-gateway/):
+ * each is named here with the provider it is behind that gateway. A provider
+ * that speaks the Messages format itself is never put here.
+ */
+export const TRANSLATED_PROVIDERS: Partial<Record<ProviderId, string>> = {
+  nvidia: "nvidia",
+  groq: "groq",
+  openai: "openai",
+  gemini: "gemini",
+  mistral: "mistral",
+  xai: "xai",
+  // Its address is the one the user typed (2026-12-20).
+  "openai-format": MANUAL_UPSTREAM,
+};
+
+/**
+ * The provider behind the gateway for an account of `provider` — at
+ * `baseUrl`, the address its user typed, for the manual one. Undefined for a
+ * provider that speaks the Messages format, or a manual address that is not
+ * one.
+ */
+export function translatedUpstream(provider: ProviderId | undefined, baseUrl: string | undefined): Upstream | undefined {
+  const id = provider ? TRANSLATED_PROVIDERS[provider] : undefined;
+  if (id === MANUAL_UPSTREAM) return manualUpstream(baseUrl ?? "");
+  return upstreamOf(id);
+}
 
 /**
  * The providers whose address is theirs to fix, not the user's to type: the
- * root of their Anthropic-compatible API (the CLI adds `/v1/messages`). Their
- * key is required. Another address of the same provider (a region of its own)
- * goes through `custom`.
+ * root of their Anthropic-compatible API (the CLI adds `/v1/messages`) — or,
+ * for a translated provider, the root of its own API, which the gateway
+ * calls. Their key is required. Another address of the same provider (a
+ * region of its own) goes through `custom`.
  */
 export const PROVIDER_BASE_URLS: Partial<Record<ProviderId, string>> = {
   openrouter: "https://openrouter.ai/api",
@@ -99,6 +132,12 @@ export const PROVIDER_BASE_URLS: Partial<Record<ProviderId, string>> = {
   zai: "https://api.z.ai/api/anthropic",
   moonshot: "https://api.moonshot.ai/anthropic",
   minimax: "https://api.minimax.io/anthropic",
+  nvidia: UPSTREAMS.nvidia!.baseUrl,
+  groq: UPSTREAMS.groq!.baseUrl,
+  openai: UPSTREAMS.openai!.baseUrl,
+  gemini: UPSTREAMS.gemini!.baseUrl,
+  mistral: UPSTREAMS.mistral!.baseUrl,
+  xai: UPSTREAMS.xai!.baseUrl,
 };
 
 /**
@@ -108,7 +147,7 @@ export const PROVIDER_BASE_URLS: Partial<Record<ProviderId, string>> = {
  * summaries, sub-agents): there, every one of those names is pointed at the
  * account's model — see resolveApiKeyEnv.
  */
-const SINGLE_FAMILY_PROVIDERS: ProviderId[] = ["deepseek", "zai", "moonshot", "minimax", "lmstudio", "litellm"];
+const SINGLE_FAMILY_PROVIDERS: ProviderId[] = ["deepseek", "zai", "moonshot", "minimax", "nvidia", "groq", "openai", "gemini", "mistral", "xai", "lmstudio", "litellm", "openai-format"];
 
 /**
  * Réglages mémorisés d'UN fournisseur. Chacun garde les siens : passer
@@ -401,6 +440,25 @@ export function writeConfig(config: AllkinConfig): void {
  * court-circuiterait silencieusement la facturation.
  */
 /** Vrai quand l'instance tourne sur un moteur tiers utilisable (adresse posée). */
+/**
+ * Whether the engine's own Claude names (its side requests, a sub-agent's
+ * default) are pointed at one model of the provider (resolveApiKeyEnv): they
+ * are fixed when the engine starts, so a session that changes its model must
+ * start its engine again for them to follow.
+ */
+export function namesClaudeModels(config: AllkinConfig): boolean {
+  return usesCompatibleEngine(config) && Boolean(config.engine!.provider && SINGLE_FAMILY_PROVIDERS.includes(config.engine!.provider));
+}
+
+/**
+ * Whether the engine's WebSearch can work: it asks the API to run its own
+ * search tool, which a provider of another format has no equivalent of — the
+ * translation gateway refuses it. Such an agent keeps WebFetch alone.
+ */
+export function searchesTheWeb(config: AllkinConfig): boolean {
+  return !(usesCompatibleEngine(config) && config.engine!.provider && TRANSLATED_PROVIDERS[config.engine!.provider]);
+}
+
 export function usesCompatibleEngine(config: AllkinConfig): boolean {
   return config.engine?.mode === "compatible" && Boolean(config.engine.baseUrl?.trim());
 }
@@ -419,7 +477,14 @@ export function activeProvider(config: AllkinConfig): ProviderId {
   return "custom";
 }
 
-export function resolveApiKeyEnv(config: AllkinConfig): Record<string, string | undefined> {
+/**
+ * Asynchronous since 2026-12-18: a translated provider is reached through the
+ * gateway of this process, which is started here the first time one is used.
+ * `gatewayDoor` names a door of its own there for one engine, whose waits a
+ * conversation can then watch (watchGateway); it changes nothing for a
+ * provider that is not translated.
+ */
+export async function resolveApiKeyEnv(config: AllkinConfig, gatewayDoor?: string): Promise<Record<string, string | undefined>> {
   /* Moteur tiers : le CLI parle à cette adresse-là, avec ce jeton-là. La clé
      Anthropic est retirée de l'environnement — sans quoi le CLI retomberait
      sur l'API d'Anthropic sans le dire, et l'utilisateur croirait payer chez
@@ -428,21 +493,46 @@ export function resolveApiKeyEnv(config: AllkinConfig): Record<string, string | 
     const env: Record<string, string | undefined> = { ...process.env };
     delete env.ANTHROPIC_API_KEY;
     delete env.CLAUDE_CODE_OAUTH_TOKEN;
-    env.ANTHROPIC_BASE_URL = config.engine!.baseUrl!.trim().replace(/\/+$/, "");
-    /* Always a token, even for an engine that wants none (a local Ollama):
-       without one the CLI falls back on the Claude account signed in on the
-       machine (~/.claude/.credentials.json) and fails on its OAuth session
-       instead of reaching the engine. The engine ignores a token it does not
-       check. */
-    env.ANTHROPIC_AUTH_TOKEN = config.engine!.token || "allkin-no-token";
+    const translated = config.engine!.provider && TRANSLATED_PROVIDERS[config.engine!.provider] ? translatedUpstream(config.engine!.provider, config.engine!.baseUrl) : undefined;
+    if (config.engine!.provider && TRANSLATED_PROVIDERS[config.engine!.provider] && !translated) {
+      // A manual address that is not one: refused, never sent to the engine as it is.
+      throw new Error(`The address of this AI account is not an http(s) address: ${config.engine!.baseUrl ?? ""}`);
+    }
+    if (translated) {
+      /* A provider of another format: the CLI talks to the translation
+         gateway, with a ticket in place of the key — which stays in this
+         process and is the gateway's to present. */
+      const door = await openGateway(translated, config.engine!.token ?? "", gatewayDoor);
+      env.ANTHROPIC_BASE_URL = door.url;
+      env.ANTHROPIC_AUTH_TOKEN = door.token;
+    } else {
+      env.ANTHROPIC_BASE_URL = config.engine!.baseUrl!.trim().replace(/\/+$/, "");
+      /* Always a token, even for an engine that wants none (a local Ollama):
+         without one the CLI falls back on the Claude account signed in on the
+         machine (~/.claude/.credentials.json) and fails on its OAuth session
+         instead of reaching the engine. The engine ignores a token it does not
+         check. */
+      env.ANTHROPIC_AUTH_TOKEN = config.engine!.token || "allkin-no-token";
+    }
     /* A provider of one family knows no Claude name: the CLI's own requests
        (the small fast model, a sub-agent's default) would be refused, or
-       mapped by the provider to a model nobody chose. */
+       mapped by the provider to a model nobody chose. They go to the model
+       `config` names — an agent's session passes its own: the account's model
+       may be one the agent left for good reason, one that does not answer. */
     const model = config.model?.trim();
-    if (model && config.engine!.provider && SINGLE_FAMILY_PROVIDERS.includes(config.engine!.provider)) {
+    if (model && namesClaudeModels(config)) {
       for (const name of ["ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL", "CLAUDE_CODE_SUBAGENT_MODEL"]) {
         env[name] = model;
       }
+    }
+    /* The engine knows the windows of Claude's models alone, and counts any
+       other against 200,000 tokens — its gauge and its compaction with it.
+       Its own setting for that is given the window the provider states for
+       the model, when it states one. */
+    if (!env.CLAUDE_CODE_MAX_CONTEXT_TOKENS) {
+      const { contextWindowOf } = await import("./models-catalog.js");
+      const window = await contextWindowOf(config, model);
+      if (window) env.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(window);
     }
     return env;
   }

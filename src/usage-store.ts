@@ -24,6 +24,7 @@
  * parent server only reads.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { ContextFill } from "./context-usage.js";
 import { join } from "node:path";
 import { agentDir } from "./agents-store.js";
 import { ALLKIN_DIR } from "./config.js";
@@ -75,6 +76,9 @@ export interface TurnUsageRecord {
    *  first time (width × height / 750, the provider's rule of thumb; the
    *  later turns read them from the cache). Absent: none. */
   screens?: ScreenUsage;
+  /** How full the model's context was once the turn ended, as the engine
+   *  said it (context-usage.ts; since 2026-12-18). Absent: not read. */
+  context?: ContextFill;
 }
 
 export interface ScreenUsage {

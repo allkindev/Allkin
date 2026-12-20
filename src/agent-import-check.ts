@@ -134,7 +134,7 @@ const KNOWN_META_FIELDS = new Set([
   "canAdminSystem", "canReadSystem", "canManageAgents", "canSchedule", "canGenerateImages", "capabilities",
   "servicesReadOnly", "canBrowseWeb", "canUseSubagents", "subagentsPerMessage", "subagentModel", "canUseComputers", "canUseComputerScreen", "canUseBrowser", "canActInBrowser",
   "canRemember", "memoryReview", "canTalkToAgents", "allowedAgentIds", "canTalkToAllAgents", "showAgentExchanges", "showServiceCalls",
-  "autoApproveAll", "effort", "thinking", "enabledServiceIds", "autoApproveCommands", "skillIds",
+  "autoApproveAll", "autoApproveFrom", "effort", "thinking", "enabledServiceIds", "autoApproveCommands", "skillIds",
   "webhookToken", "builtin", "plugin", "dataDir", "job", "categoryId", "awaited",
   // Rights of older versions, still found in old archives.
   "canSelfPrompt",

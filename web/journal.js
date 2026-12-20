@@ -148,7 +148,8 @@ function migrateRenamedAgentInJournal(from, to) {
    its sentence names (`params`: the agent of the line…), and what follows the
    sentence after a dash (`detail`), as a list of pieces — a text, or
    { code } for a command, a path, a signal. A type without an entry says its
-   sentence alone. */
+   sentence alone, which may name the target of the line
+   (journalDefaultParams). */
 
 /** The agent a line is about, by the name it has now (or had then). */
 const journalTargetName = (e) => (e.target ? journalTargetLabel(e.target) : "");
@@ -348,6 +349,11 @@ const JOURNAL_TYPES = {
       ...(Array.isArray(e.data?.added) ? e.data.added.map((pattern) => ({ code: `+ ${pattern}` })) : []),
       ...(Array.isArray(e.data?.removed) ? e.data.removed.map((pattern) => ({ code: `− ${pattern}` })) : []),
     ],
+  },
+  "agent.autoapprove.callers": {
+    params: (e) => ({ name: journalTargetName(e) }),
+    tone: "warn",
+    detail: (e) => journalListChange(e.data?.added, e.data?.removed, (id) => (state.agents ?? []).find((agent) => agent.id === id)?.name ?? id),
   },
   "agent.engine.changed": {
     params: (e) => ({ name: journalTargetName(e) }),
@@ -903,6 +909,18 @@ function journalDay(day) {
   return new Date(`${day}T12:00:00`).toLocaleDateString(I18n.locale, { day: "numeric", month: "long", year: "numeric" });
 }
 
+/** What the sentence of a type without parameters of its own may name: the
+ *  target of the line — an agent, a service, a mission, an action — and the
+ *  computer the line holds. Without it "{name}" stayed as written in the
+ *  sentences of the browser, the missions, the machines over SSH
+ *  (2026-12-18). */
+function journalDefaultParams(entry) {
+  return {
+    name: journalTargetName(entry),
+    ...(typeof entry.data?.computer === "string" ? { computer: entry.data.computer } : {}),
+  };
+}
+
 /** The sentence of a line, in the language in force; null for a type this
  *  page does not know. */
 function journalSentence(entry) {
@@ -912,7 +930,7 @@ function journalSentence(entry) {
     const variant = spec.variant(entry);
     if (I18n.has(`${key}.${variant}`) || I18n.has(`${key}.${variant}.other`)) key = `${key}.${variant}`;
   }
-  const params = spec?.params ? spec.params(entry) : undefined;
+  const params = spec?.params ? spec.params(entry) : journalDefaultParams(entry);
   if (spec?.count) {
     const count = spec.count(entry);
     if (I18n.has(`${key}.one`) || I18n.has(`${key}.other`)) return tn(key, count, params);
@@ -949,7 +967,7 @@ const JOURNAL_VALUES = {
   approval: ["asked", "list", "ahead"],
   kind: ["files", "command", "service", "agents", "memory", "schedule", "subtasks", "computer", "other"],
   computerReason: ["offline", "disconnected", "cancelled", "timeout", "forbidden", "confirm-refused", "locked", "not-found", "too-large", "unsupported", "user-active", "secure-desktop", "no-display", "stale-ref", "failed"],
-  provider: ["anthropic", "anthropic-account", "openrouter", "deepseek", "zai", "moonshot", "minimax", "ollama", "lmstudio", "litellm", "custom"],
+  provider: ["anthropic", "anthropic-account", "openrouter", "deepseek", "zai", "moonshot", "minimax", "nvidia", "groq", "openai", "gemini", "mistral", "xai", "ollama", "lmstudio", "litellm", "custom", "openai-format"],
   server: ["tailscale", "headscale", "allkin"],
   status: ["running", "signin", "waiting"],
   job: ["running", "done", "failed"],

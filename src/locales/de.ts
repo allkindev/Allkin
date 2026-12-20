@@ -7,6 +7,7 @@ import server from "./de/server.js";
 import templates from "./de/templates.js";
 import cli from "./de/cli.js";
 import workFile from "./de/workFile.js";
+import missionForm from "./de/missionForm.js";
 
 const de: Record<MessageKey, string> = {
   ...auth,
@@ -17,5 +18,6 @@ const de: Record<MessageKey, string> = {
   ...templates,
   ...cli,
   ...workFile,
+  ...missionForm,
 };
 export default de;

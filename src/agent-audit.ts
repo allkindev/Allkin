@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { agentDir, listAgents, sessionFilePath, type AgentMeta } from "./agents-store.js";
 import { canManageActions, reachableAgents, resolveRights } from "./agent-rights.js";
+import { accountSearchesTheWeb } from "./ai-accounts.js";
 import { LIST_COMPUTERS_TOOL_NAME } from "./computers-tool.js";
 import { BROWSER_TABS_TOOL_NAME } from "./browser-tool.js";
 import { installedSkillIds } from "./skills-store.js";
@@ -507,7 +508,10 @@ export function buildAudit(agent: AgentMeta, options: { includePaid: boolean; se
   if (rights.canBrowseWeb) {
     probe(
       { id: "rights.web", family: "rights", expect: "allow", label: { key: "audit.check.rights.web" } },
-      { tool: "WebSearch", matches: () => true, step: 'Call the WebSearch tool with the query "Allkin agents".' }
+      // An engine that cannot search the web has WebFetch alone (searchesTheWeb).
+      accountSearchesTheWeb(agent.accountId)
+        ? { tool: "WebSearch", matches: () => true, step: 'Call the WebSearch tool with the query "Allkin agents".' }
+        : { tool: "WebFetch", matches: () => true, step: 'Call the WebFetch tool on https://example.com with the prompt "Give the title of the page".' }
     );
   } else {
     absent("rights.web", "rights", { key: "audit.check.rights.web" });

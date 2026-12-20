@@ -16,7 +16,7 @@
  * written before the list existed is migrated once, from those same fields.
  */
 import { randomBytes } from "node:crypto";
-import { activeProvider, PROVIDER_BASE_URLS, PROVIDER_IDS, readConfig, writeConfig, type AllkinConfig, type ProviderId } from "./config.js";
+import { activeProvider, PROVIDER_BASE_URLS, PROVIDER_IDS, readConfig, searchesTheWeb, writeConfig, type AllkinConfig, type ProviderId } from "./config.js";
 import { readMachineAccount } from "./anthropic-account.js";
 import { t } from "./i18n.js";
 
@@ -60,10 +60,17 @@ const PROVIDER_LABELS: Record<ProviderId, string> = {
   zai: "Z.ai",
   moonshot: "Moonshot",
   minimax: "MiniMax",
+  nvidia: "NVIDIA",
+  groq: "Groq",
+  openai: "OpenAI",
+  gemini: "Gemini",
+  mistral: "Mistral",
+  xai: "xAI",
   ollama: "Ollama",
   lmstudio: "LM Studio",
   litellm: "LiteLLM",
   custom: "API",
+  "openai-format": "API",
 };
 
 const newId = () => `acc-${Date.now().toString(36)}-${randomBytes(3).toString("hex")}`;
@@ -99,6 +106,11 @@ function project(config: AllkinConfig, account: AiAccount): void {
  * `config` itself — the default. Nothing of it on a gateway: the distributor's
  * gateway is the only engine there.
  */
+/** Whether the engine of an agent on this account can search the web (searchesTheWeb). */
+export function accountSearchesTheWeb(accountId: string | undefined): boolean {
+  return searchesTheWeb(configForAccount(readConfig(), accountId));
+}
+
 export function configForAccount(config: AllkinConfig, accountId: string | undefined): AllkinConfig {
   if (!accountId || config.authMode === "gateway" || accountId === config.activeAccountId) return config;
   const account = config.accounts?.find((a) => a.id === accountId);

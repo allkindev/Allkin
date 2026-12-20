@@ -148,8 +148,8 @@ export async function providerError(res: Response, label: string): Promise<Error
   const text = await res.text().catch(() => "");
   let detail = text.slice(0, 300);
   try {
-    const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string; detail?: string };
-    const message = typeof json.error === "string" ? json.error : (json.error?.message ?? json.message ?? json.detail);
+    const json = JSON.parse(text) as { error?: { message?: string } | string; message?: string; error_message?: string; detail?: string };
+    const message = typeof json.error === "string" ? json.error : (json.error?.message ?? json.message ?? json.error_message ?? json.detail);
     if (typeof message === "string" && message) detail = message;
   } catch {
     // Not JSON: the raw text, shortened.

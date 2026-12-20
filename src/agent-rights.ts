@@ -157,6 +157,20 @@ export function canUseOffice(meta: AgentMeta | undefined): boolean {
   return installedSkillIds(meta?.skillIds).includes(OFFICE_SKILL_ID);
 }
 
+/** The competence that gives an agent a library of what it is sent (2026-12-20,
+ *  library-tool.ts): its id in the repositories, `skills/file-memory`. */
+export const LIBRARY_SKILL_ID = "file-memory";
+
+/**
+ * Whether an agent has a library (library-tool.ts): the competence "File
+ * memory", given by a human. The one key of the library's tools, never a
+ * wider right: they read only what the agent's file tools reach and write
+ * only under `Library/` in its own folder.
+ */
+export function canUseLibrary(meta: AgentMeta | undefined): boolean {
+  return installedSkillIds(meta?.skillIds).includes(LIBRARY_SKILL_ID);
+}
+
 /** The competences that give an agent a workshop (agent-workshop.ts). */
 export const WORKSHOP_SKILL_IDS: readonly string[] = ["create-integration", "create-service"];
 
@@ -297,7 +311,8 @@ function escalationBlock(rights: AgentRights, reachable: AgentMeta[]): string {
  * et non comme un trait de caractère : un agent ne doit pas pouvoir se
  * convaincre qu'un ton plus audacieux l'autorise à passer outre.
  */
-export function rightsBlock(meta: AgentMeta, others: AgentMeta[]): string {
+/** `webSearch`: false when the agent's engine cannot search the web (searchesTheWeb). */
+export function rightsBlock(meta: AgentMeta, others: AgentMeta[], options: { webSearch?: boolean } = {}): string {
   const rights = resolveRights(meta);
 
   const chunks = [
@@ -323,7 +338,12 @@ export function rightsBlock(meta: AgentMeta, others: AgentMeta[]): string {
         : ""),
   ];
 
-  chunks.push(rule("rights.web-heading") + "\n" + rule(rights.canBrowseWeb ? "rights.web-yes" : "rights.web-no"));
+  chunks.push(
+    rule("rights.web-heading") +
+      "\n" +
+      // Added on 2026-12-20: a user's copy of the rules may predate it.
+      (rights.canBrowseWeb ? (options.webSearch === false ? shippedRule("rights.web-read-only") : rule("rights.web-yes")) : rule("rights.web-no"))
+  );
 
   // PDFs (pdf-tool.ts, 2026-12-16): the tool every agent has, and its address
   // when it reaches the web. Shipped rules: a user's copy may predate them.
@@ -359,6 +379,9 @@ export function rightsBlock(meta: AgentMeta, others: AgentMeta[]): string {
   // the Office tools (agent-worker.ts) — without the competence the prompt
   // names no tool the agent lacks. Shipped rule: a user's copy may predate it.
   if (canUseOffice(meta)) chunks.push(shippedRule("rights.office"));
+  // The library of what the agent is sent (2026-12-20): same condition as the
+  // mounting of its tools (agent-worker.ts). Shipped rule: a user's copy may predate it.
+  if (canUseLibrary(meta)) chunks.push(shippedRule("rights.library"));
   // The memory (2026-10-18): how to use it, or where the setting is. Shipped
   // rules: a user's copy of the rules may predate them. Nothing for a tool's
   // agent, whose role is its tool's.

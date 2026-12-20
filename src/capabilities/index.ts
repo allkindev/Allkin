@@ -15,6 +15,7 @@ import { elevenlabsTts } from "./elevenlabs.js";
 import { mistralDocument } from "./mistral.js";
 import { openaiImages, openaiTranscribe, openaiTts } from "./openai.js";
 import { replicateVideo } from "./replicate.js";
+import { sonioxTranscribe, sonioxTts } from "./soniox.js";
 import { CAPABILITY_IDS, type CapabilityId, type ProvidersByCapability } from "./types.js";
 
 export * from "./types.js";
@@ -23,8 +24,8 @@ export * from "./types.js";
 const PROVIDERS: { [C in CapabilityId]: Record<string, ProvidersByCapability[C]> } = {
   "image.generate": { "cloudflare-ai": cloudflareImages, openai: openaiImages },
   "video.generate": { replicate: replicateVideo },
-  "speech.tts": { openai: openaiTts, elevenlabs: elevenlabsTts, deepgram: deepgramTts, "cloudflare-ai": cloudflareTts },
-  "speech.transcribe": { openai: openaiTranscribe, deepgram: deepgramTranscribe, "cloudflare-ai": cloudflareTranscribe },
+  "speech.tts": { openai: openaiTts, elevenlabs: elevenlabsTts, deepgram: deepgramTts, "cloudflare-ai": cloudflareTts, soniox: sonioxTts },
+  "speech.transcribe": { openai: openaiTranscribe, deepgram: deepgramTranscribe, "cloudflare-ai": cloudflareTranscribe, soniox: sonioxTranscribe },
   "document.read": { mistral: mistralDocument },
 };
 

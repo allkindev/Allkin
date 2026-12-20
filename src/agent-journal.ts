@@ -77,6 +77,11 @@ export function journalAgentChanges(before: AgentMeta, after: AgentMeta): void {
   const patterns = listChange(before.autoApproveCommands, after.autoApproveCommands);
   if (patterns) logEvent("agent.patterns.changed", { target, data: patterns });
 
+  /* The agents whose requests carry its automatic approval (2026-12-18): one
+     added lets commands run without a card, as turning the approval on does. */
+  const callers = listChange(before.autoApproveFrom, after.autoApproveFrom);
+  if (callers) logEvent("agent.autoapprove.callers", { target, level: callers.added.length ? "warning" : "info", data: callers });
+
   if (Boolean(before.disabled) !== Boolean(after.disabled)) {
     logEvent(after.disabled ? "agent.disabled" : "agent.enabled", { target });
   }

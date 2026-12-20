@@ -27,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { ALLKIN_DIR, ensureAllkinDir } from "./config.js";
 import { t } from "./i18n.js";
+import { formText, normalizeForm, type MissionForm } from "./mission-forms.js";
 
 export const MISSIONS_DIR = join(ALLKIN_DIR, "missions");
 export const MISSIONS_HISTORY_PATH = join(ALLKIN_DIR, "missions-history.jsonl");
@@ -62,6 +63,9 @@ export interface Mission {
    *  goes to the history. */
   permanent: boolean;
   files: MissionFile[];
+  /** A mission written by a form (mission-forms.ts, 2026-12-20): its kind
+   *  and its values; `content` is then made from it at every write. */
+  form?: MissionForm;
   /** A permanent mission: when it last left, how many times, and the
    *  conversation it last opened. */
   lastSentAt?: string;
@@ -85,6 +89,8 @@ export interface MissionSummary {
   agentId: string;
   fileCount: number;
   permanent: boolean;
+  /** The kind of its form, for a mission written by one. */
+  form?: MissionForm["kind"];
   lastSentAt?: string;
   sentCount?: number;
   lastSessionId?: string;
@@ -179,6 +185,7 @@ function normalize(raw: Partial<Mission>, id: string): Mission {
     agentId: agentIds[0] ?? "",
     newConversation: raw.newConversation === true,
     permanent: raw.permanent === true,
+    ...withForm(raw.form),
     // Un manifeste peut survivre au fichier qu'il décrit (dossier effacé à la
     // main) : on ne garde que ce qui est réellement là.
     files: files.filter(
@@ -192,6 +199,17 @@ function normalize(raw: Partial<Mission>, id: string): Mission {
     ...(typeof raw.lastSessionId === "string" ? { lastSessionId: raw.lastSessionId } : {}),
     ...(lastSessions ? { lastSessions } : {}),
   };
+}
+
+/** The form of a mission, kept whole, or nothing. */
+function withForm(raw: unknown): { form?: MissionForm } {
+  const form = normalizeForm(raw);
+  return form ? { form } : {};
+}
+
+/** A mission written by a form: its text is the form's, whatever was sent. */
+function formContent(mission: Mission): Mission {
+  return mission.form ? { ...mission, content: formText(mission.form) } : mission;
 }
 
 export function readMission(id: string): Mission | null {
@@ -232,6 +250,7 @@ export function summarize(mission: Mission): MissionSummary {
     agentId: mission.agentId,
     fileCount: mission.files.length,
     permanent: mission.permanent,
+    ...(mission.form ? { form: mission.form.kind } : {}),
     ...(mission.lastSentAt ? { lastSentAt: mission.lastSentAt } : {}),
     ...(mission.sentCount ? { sentCount: mission.sentCount } : {}),
     ...(mission.lastSessionId ? { lastSessionId: mission.lastSessionId } : {}),
@@ -261,6 +280,9 @@ export interface MissionPatch {
   agentId?: string;
   newConversation?: boolean;
   permanent?: boolean;
+  /** The form of the mission, checked (mission-forms.ts, normalizeForm
+   *  strict); `null` makes it a mission of free text again. */
+  form?: MissionForm | null;
 }
 
 /** The agents a patch sets, if it sets them. */
@@ -287,7 +309,7 @@ export function createMission(patch: MissionPatch = {}): Mission {
   ensureAllkinDir();
   const now = new Date().toISOString();
   const agentIds = patchAgents(patch) ?? [];
-  const mission: Mission = {
+  const mission: Mission = formContent({
     id: randomUUID(),
     title: (patch.title ?? "").trim(),
     content: patch.content ?? "",
@@ -295,11 +317,12 @@ export function createMission(patch: MissionPatch = {}): Mission {
     agentId: agentIds[0] ?? "",
     newConversation: patch.newConversation === true,
     permanent: patch.permanent === true,
+    ...(patch.form ? { form: patch.form } : {}),
     files: [],
     createdAt: now,
     updatedAt: now,
     revision: 1,
-  };
+  });
   writeMissionFile(mission);
   return mission;
 }
@@ -309,16 +332,19 @@ export function updateMission(id: string, patch: MissionPatch): Mission {
   const current = readMission(id);
   if (!current) throw new MissionError(t("stores.missions.gone"), 404);
   const agentIds = patchAgents(patch);
-  const next: Mission = {
+  const merged: Mission = {
     ...current,
     ...(patch.title !== undefined ? { title: patch.title } : {}),
     ...(patch.content !== undefined ? { content: patch.content } : {}),
     ...(agentIds !== undefined ? { agentIds, agentId: agentIds[0] ?? "" } : {}),
     ...(patch.newConversation !== undefined ? { newConversation: patch.newConversation } : {}),
     ...(patch.permanent !== undefined ? { permanent: patch.permanent } : {}),
+    ...(patch.form ? { form: patch.form } : {}),
     updatedAt: new Date().toISOString(),
     revision: current.revision + 1,
   };
+  if (patch.form === null) delete merged.form;
+  const next = formContent(merged);
   writeMissionFile(next);
   return next;
 }

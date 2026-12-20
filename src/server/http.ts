@@ -56,6 +56,7 @@ import {
   type AgentMeta,
   type CreateAgentInput,
 } from "../agents-store.js";
+import type { ContextRefusal } from "../context-usage.js";
 import { listModels, resetModelCatalog } from "../models-catalog.js";
 import { clampSubagents, resolveRights } from "../agent-rights.js";
 import {
@@ -309,6 +310,7 @@ import {
   type Mission,
   type MissionPatch,
 } from "../missions-store.js";
+import { formSchemas, MissionFormError, normalizeForm } from "../mission-forms.js";
 import { agentExportSummary, archiveCheckInput, importAgentArchive, openAgentArchive, streamAgentExport, type AgentImportOverrides } from "./agent-export.js";
 import { checkAgentArchive } from "../agent-import-check.js";
 import { registerAgentImportRoutes } from "./agent-import.js";
@@ -2362,6 +2364,8 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       // Not a tool, but read by the worker when it starts: set from the agent
       // page, it must reach a worker that is already running.
       "autoApproveAll",
+      // The same for the delegations that carry it (2026-12-18).
+      "autoApproveFrom",
     ] as const;
     const avant = getAgent(req.params.agentId as string);
     const accountId: string | null | undefined =
@@ -2428,6 +2432,11 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
             : undefined,
           autoApproveCommands: Array.isArray(req.body?.autoApproveCommands)
             ? req.body.autoApproveCommands.filter((p: unknown) => typeof p === "string")
+            : undefined,
+          // The agents whose requests carry its automatic approval: existing
+          // agents only, never a tool's agent (it works for its tool alone).
+          autoApproveFrom: Array.isArray(req.body?.autoApproveFrom)
+            ? req.body.autoApproveFrom.filter((id: unknown): id is string => typeof id === "string" && Boolean(getAgent(id)) && !getAgent(id)?.plugin)
             : undefined,
           // Installed ids only: one that could not be brought here is not kept.
           skillIds: askedSkills ? installedSkillIds(askedSkills) : undefined,
@@ -5414,6 +5423,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
         models: record.models,
         ...(record.subagents ? { subagents: record.subagents } : {}),
         ...(record.screens ? { screens: record.screens } : {}),
+        ...(record.context ? { context: record.context } : {}),
       });
     }
     events.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
@@ -5855,6 +5865,37 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     }
   );
 
+  /* What fills the model's context in a conversation (2026-12-18,
+     context-usage.ts): the window of the band's gauge. Read from the engine,
+     which calls no model for it; counted by category when the provider has
+     a token-count API, estimated otherwise. Reading only: no line in the
+     journal. `report` null with its `reason` (a code) when nothing came. */
+  app.get(
+    "/api/agents/:agentId/sessions/:sessionId/context",
+    requireValidIds("agentId", "sessionId"),
+    async (req: Request, res: Response) => {
+      const agentId = req.params.agentId as string;
+      const sessionId = req.params.sessionId as string;
+      const target = listSessions(agentId).find((s) => s.id === sessionId);
+      if (!target) {
+        res.status(404).json({ error: t("http.agents.sessions.unknown") });
+        return;
+      }
+      const none = (reason: ContextRefusal) => res.json({ report: null, reason });
+      // An archived conversation has no engine to ask, and is not woken for it.
+      if (target.status !== "active") return void none("unavailable");
+      if (supervisor.isPaused()) return void none("paused");
+      if (getAgent(agentId)?.disabled) return void none("disabled");
+      try {
+        const report = await supervisor.contextUsage(agentId, sessionId);
+        if (report) res.json({ report });
+        else none("unavailable");
+      } catch {
+        none("unavailable");
+      }
+    }
+  );
+
   /* ---- Memory (2026-10-18, agent-memory.ts) ----
      An agent's memory, and what every agent knows about the user (scope
      "user", /api/user-memory): read, written and corrected by the user in
@@ -6020,6 +6061,8 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
           // The shares the line under an answer shows: sub-tasks, screenshots.
           ...(record.subagents ? { subagents: record.subagents } : {}),
           ...(record.screens ? { screens: record.screens } : {}),
+          // How full the context was after the turn: the band's gauge.
+          ...(record.context ? { context: record.context } : {}),
         })),
       ].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
 
@@ -7139,7 +7182,10 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
   migrateNotepad();
 
   const missionError = (res: Response, error: unknown) => {
-    if (error instanceof MissionError) res.status(error.status).json({ error: error.message });
+    if (error instanceof MissionError) {
+      const field = (error as MissionError & { field?: string }).field;
+      res.status(error.status).json({ error: error.message, ...(field ? { field } : {}) });
+    }
     else res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
   };
   const missionPatch = (body: unknown): MissionPatch => {
@@ -7156,11 +7202,27 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     }
     if (typeof b.newConversation === "boolean") patch.newConversation = b.newConversation;
     if (typeof b.permanent === "boolean") patch.permanent = b.permanent;
+    // A form (mission-forms.ts): checked whole, refused under its field.
+    if (b.form === null) patch.form = null;
+    else if (b.form !== undefined) {
+      try {
+        patch.form = normalizeForm(b.form, { strict: true });
+      } catch (error) {
+        if (error instanceof MissionFormError) throw Object.assign(new MissionError(error.message), { field: error.field });
+        throw error;
+      }
+    }
     return patch;
   };
   setMissionBroadcast({ activity: broadcastActivity, agent: broadcastToAgent });
   const broadcastMission = (mission: Mission, req?: Request) =>
     broadcastActivity({ type: "mission_updated", mission, summary: summarize(mission), origin: req ? originOf(req) : undefined });
+
+  /* The forms a mission may be written with (mission-forms.ts): their words,
+     their choices, and the SSH services a form may name. */
+  app.get("/api/mission-forms", (_req: Request, res: Response) => {
+    res.json(formSchemas());
+  });
 
   /* Each mission with the actions that send it (its card shows a clock). */
   app.get("/api/missions", (_req: Request, res: Response) => {
@@ -7342,7 +7404,11 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       prepared = prepareMission(mission);
     } catch (error) {
       if (error instanceof MissionSendError) {
-        res.status(error.status).json({ error: error.message, ...(error.code === "agent-disabled" ? { code: error.code } : {}) });
+        res.status(error.status).json({
+          error: error.message,
+          ...(error.code === "agent-disabled" || error.code?.startsWith("form-") ? { code: error.code } : {}),
+          ...(error.field ? { field: error.field } : {}),
+        });
       } else missionError(res, error);
       return;
     }

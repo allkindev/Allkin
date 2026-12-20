@@ -137,6 +137,13 @@ export interface AgentMeta {
    * a été conçu pour être oublié le moins possible.
    */
   autoApproveAll?: boolean;
+  /** The agents whose requests carry this agent's automatic approval
+   *  (2026-12-18): a delegation from one of them, asked from a conversation
+   *  where the user is (never an action, a task or another delegation), runs
+   *  with `autoApproveAll` and `autoApproveCommands` as the agent's own
+   *  conversations do. Absent = none: a delegation waits for the user on
+   *  every command. Only a human sets it; never copied, exported nor imported. */
+  autoApproveFrom?: string[];
   /** Profondeur de raisonnement du SDK — voir AgentSession. Deux champs plats
    *  plutôt qu'un objet : ils se règlent séparément et se lisent tels quels. */
   effort?: string;
@@ -794,6 +801,8 @@ export interface AgentRightsPatch {
    *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
   showServiceCalls?: boolean;
   autoApproveAll?: boolean;
+  /** See AgentMeta.autoApproveFrom. */
+  autoApproveFrom?: string[];
   /** Profondeur de raisonnement du SDK — voir AgentSession. Deux champs plats
    *  plutôt qu'un objet : ils se règlent séparément et se lisent tels quels. */
   effort?: string;
@@ -870,6 +879,7 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
           servicesReadOnly: current.servicesReadOnly,
           enabledServiceIds: current.enabledServiceIds,
           autoApproveCommands: current.autoApproveCommands,
+          autoApproveFrom: current.autoApproveFrom,
           skillIds: current.skillIds,
           ...reasoning,
         }
@@ -903,6 +913,13 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
         servicesReadOnly: patch.servicesReadOnly ?? current.servicesReadOnly,
         enabledServiceIds: patch.enabledServiceIds ?? current.enabledServiceIds,
         autoApproveCommands: patch.autoApproveCommands ?? current.autoApproveCommands,
+        // An empty list is written as nothing: no agent carries the approval.
+        autoApproveFrom:
+          patch.autoApproveFrom !== undefined
+            ? patch.autoApproveFrom.filter((id) => id !== agentId).length
+              ? [...new Set(patch.autoApproveFrom.filter((id) => id !== agentId))]
+              : undefined
+            : current.autoApproveFrom,
         skillIds: patch.skillIds ?? current.skillIds,
       }
     : {
@@ -927,6 +944,7 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
         servicesReadOnly: current.servicesReadOnly,
         enabledServiceIds: current.enabledServiceIds,
         autoApproveCommands: current.autoApproveCommands,
+        autoApproveFrom: current.autoApproveFrom,
         skillIds: current.skillIds,
       };
 
@@ -1032,6 +1050,13 @@ export function removeAgent(agentId: string, options: { byPlugin?: boolean; reti
   // Its workshop's repository (agent-workshop.ts) leaves the list with it.
   removeAgentRepo(agentId);
   rmSync(agentDir(agentId), { recursive: true, force: true });
+  /* The agents whose approval its requests carried forget it: an agent
+     created later under the same name (the same folder) must not find it. */
+  for (const other of listAgents()) {
+    if (other.autoApproveFrom?.includes(agentId)) {
+      updateAgent(other.id, { autoApproveFrom: other.autoApproveFrom.filter((id) => id !== agentId) }, { allowRightsChange: true });
+    }
+  }
 }
 
 /** Un vrai UUID, pas juste un id opaque : c'est ce que exige `sessionId`/

@@ -159,6 +159,8 @@ export default {
   // ---- Session of an agent (runtime/agent-session.ts) ----
   "server.agentSession.closed": "Session closed.",
   "server.agentSession.error": "[error] {message}",
+  "server.agentSession.providerSilent": "{provider} took the request, but “{model}” did not start answering within {seconds} seconds: the model is probably overloaded, or waiting in the provider's queue. Send your message again later, or choose another model for this agent.",
+  "server.agentSession.providerOverQuota": "{provider} refuses the request: on your plan, “{model}” takes fewer tokens per minute than one request of an agent carries (its rules, its tools and the conversation). Asking again will not help. Raise your plan's limits at {provider}, or choose a model whose limits are higher.",
   "server.agentSession.activity.runCommand": "Runs: {command}",
   "server.agentSession.activity.callService": "Calls {service} — {method} {path}",
   "server.agentSession.activity.callUnknownService": "Calls a service — {method} {path}",
@@ -191,6 +193,7 @@ export default {
   "server.agentSession.activity.preparingChars.one": "Preparing an action… {count} character",
   "server.agentSession.activity.preparingChars.other": "Preparing an action… {count} characters",
   "server.agentSession.activity.retry": "The model is busy, new attempt {attempt}/{max}…",
+  "server.agentSession.activity.providerWait": "Waiting for {provider}: nothing received for {seconds} s…",
   "server.agentSession.activity.compacting": "The context is full: summarising the beginning of the conversation…",
   "server.agentSession.activity.compactingAsked": "Summarising the conversation…",
   "server.supervisor.paused": "All agents are stopped (emergency stop). Resume them from the Allkin menu first.",

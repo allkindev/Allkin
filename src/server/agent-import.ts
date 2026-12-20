@@ -595,7 +595,7 @@ async function reviewArchive(opened: AgentArchiveContent, report: ImportCheckRep
         allowedTools: [],
         maxTurns: 1,
         abortController: abort,
-        env: resolveApiKeyEnv(config),
+        env: await resolveApiKeyEnv(config),
         ...(config.model?.trim() ? { model: config.model.trim() } : {}),
       },
     })) {

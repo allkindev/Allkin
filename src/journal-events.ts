@@ -80,6 +80,8 @@ export const JOURNAL_EVENTS = {
   // `on`: a warning when it is turned on — every command then runs unasked.
   "agent.autoapprove.changed": { cat: "agents", level: "info" },
   "agent.patterns.changed": { cat: "agents", level: "info" },
+  // The agents whose requests carry its automatic approval (2026-12-18): a warning when one is added.
+  "agent.autoapprove.callers": { cat: "agents", level: "info" },
   "agent.engine.changed": { cat: "agents", level: "info" },
   "agent.role.edited": { cat: "agents", level: "info" },
   // The README its export carries as a model's (agent-export.ts, 2026-11-21).

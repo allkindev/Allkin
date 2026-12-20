@@ -1,5 +1,6 @@
 import { preferences } from "../preferences.js";
 import { fork, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { EventEmitter } from "node:events";
 import { appendDelegationRecord, createSession, getAgent, removeSession, sessionFilePath, updateAgent, type AgentMeta } from "../agents-store.js";
@@ -9,6 +10,7 @@ import { DELEGATE_GOAL_MS, DELEGATE_TIMEOUT_MS } from "../delegate-tool.js";
 import { DEFAULT_AGENT_IDLE_TIMEOUT_MINUTES, readConfig } from "../config.js";
 import { appendHistoryEvent, readHistory, type AgentExchangeRecord } from "../history.js";
 import type { EngineCommand } from "../engine-commands.js";
+import type { ContextReport } from "../context-usage.js";
 import type { FormValues } from "../form-tool.js";
 import { messageFiles, type Attachment } from "../attachments.js";
 import { t } from "../i18n.js";
@@ -106,6 +108,9 @@ interface DelegateEntry {
   requestedAt: string;
   /** How deep in a chain this session is, given again with every turn. */
   depth?: number;
+  /** The asking agent, when this delegation carries the target's automatic
+   *  approval (carriesApproval): given again with every turn. */
+  approvalFrom?: string;
   /** "Until it is done": the answer waits for the end of the goal
    *  (server/goals.ts), not of the first turn; what each turn said. */
   untilDone?: { turns: string[] };
@@ -385,11 +390,30 @@ export class AgentSupervisor extends EventEmitter {
 
   /** What a message to this session must say again: a worker restarted has
    *  forgotten that nobody is there, or how deep in a chain it works. */
-  private terms(sessionId: string): { unattended?: true; delegateDepth?: number } {
+  private terms(sessionId: string): { unattended?: true; delegateDepth?: number; approvalFrom?: string } {
     const task = this.taskSessions.get(sessionId);
     if (task) return task.unattended ? { unattended: true } : {};
-    const depth = this.delegateSessions.get(sessionId)?.depth;
-    return depth ? { delegateDepth: depth } : {};
+    const delegation = this.delegateSessions.get(sessionId);
+    return {
+      ...(delegation?.depth ? { delegateDepth: delegation.depth } : {}),
+      ...(delegation?.approvalFrom ? { approvalFrom: delegation.approvalFrom } : {}),
+    };
+  }
+
+  /**
+   * Whether a delegation carries the automatic approval of the agent it goes
+   * to (2026-12-18): the target names the asking agent in `autoApproveFrom`,
+   * and the request comes from a conversation where the user is — never from
+   * an action, a task run by program or another delegation, where nobody
+   * stands behind the request. Read here, from what the server holds, never
+   * from what the asking worker says of itself.
+   */
+  private carriesApproval(originAgentId: string, originSessionId: string, target: AgentMeta): boolean {
+    if (!target.autoApproveFrom?.includes(originAgentId)) return false;
+    const origin = getAgent(originAgentId);
+    if (!origin || origin.plugin || origin.disabled) return false;
+    if (this.taskSessions.has(originSessionId) || this.delegateSessions.has(originSessionId)) return false;
+    return true;
   }
 
   /** The worker a supervised session now runs in. */
@@ -586,7 +610,8 @@ export class AgentSupervisor extends EventEmitter {
     const work = this.work.get(sessionId);
     if (!work) return;
     if (work.steps.at(-1)?.transient) work.steps.pop();
-    work.steps.push({ at: Date.now(), label, ...(transient ? { transient: true } : {}) });
+    // An empty label only ends the phase in flight.
+    if (label) work.steps.push({ at: Date.now(), label, ...(transient ? { transient: true } : {}) });
     if (work.steps.length > MAX_WORK_STEPS) work.steps.splice(0, work.steps.length - MAX_WORK_STEPS);
   }
 
@@ -1043,6 +1068,33 @@ export class AgentSupervisor extends EventEmitter {
     this.emit("user_message", { agentId, sessionId });
   }
 
+  /** Who waits for a context_reply of a worker, by request. */
+  private readonly contextWaiters = new Map<string, (report: ContextReport | null) => void>();
+
+  /**
+   * What fills the model's context in a conversation, asked of its engine
+   * (2026-12-18, context-usage.ts): no model call, nothing sent to the agent,
+   * so neither a turn nor work — the worker is woken when it sleeps, and the
+   * conversation taken up again in it. null: the engine gave nothing, or the
+   * worker did not answer in time.
+   */
+  contextUsage(agentId: string, sessionId: string): Promise<ContextReport | null> {
+    if (this.paused) throw new AgentsPausedError();
+    if (getAgent(agentId)?.disabled) throw new AgentDisabledError(agentId);
+    this.ensureAwake(agentId);
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      const done = (report: ContextReport | null) => {
+        clearTimeout(timer);
+        this.contextWaiters.delete(requestId);
+        resolve(report);
+      };
+      const timer = setTimeout(() => done(null), 45_000);
+      this.contextWaiters.set(requestId, done);
+      this.send(agentId, { type: "context_request", sessionId, requestId });
+    });
+  }
+
   /**
    * A command of the engine the server decided to send to a conversation
    * (2026-11-18, engine-commands.ts): the Compact button, or a /compact or a
@@ -1296,6 +1348,10 @@ export class AgentSupervisor extends EventEmitter {
       void requestBrowser(agentId, kind, args).then((reply) => this.send(agentId, { type: "browser_reply", requestId, ...reply }));
       return;
     }
+    if (message.type === "context_reply") {
+      this.contextWaiters.get(message.requestId)?.(message.report ?? null);
+      return;
+    }
     /* The agent sets the goal of its conversation: the loop holds it. */
     if (message.type === "goal_start") {
       const { requestId, sessionId, goal, proof } = message;
@@ -1486,6 +1542,7 @@ export class AgentSupervisor extends EventEmitter {
       request: request.message,
       requestedAt: new Date().toISOString(),
       ...(delegateDepth ? { depth: delegateDepth } : {}),
+      ...(this.carriesApproval(originAgentId, request.sessionId, target) ? { approvalFrom: originAgentId } : {}),
     };
     const guidance = request.untilDone ? (this.startRunGoal?.(targetAgentId, sessionId, request.message, { kind: "delegation" }) ?? null) : null;
     if (guidance !== null) entry.untilDone = { turns: [] };

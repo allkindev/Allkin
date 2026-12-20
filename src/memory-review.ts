@@ -148,7 +148,7 @@ export async function reviewConversation(agentId: string, sessionId: string): Pr
           allowedTools: [],
           maxTurns: 1,
           abortController: abort,
-          env: resolveApiKeyEnv(config),
+          env: await resolveApiKeyEnv(config),
           ...(model ? { model } : {}),
         },
       })) {

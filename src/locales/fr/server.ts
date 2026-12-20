@@ -160,6 +160,8 @@ const fr: Record<keyof typeof en, string> = {
   // ---- Session of an agent (runtime/agent-session.ts) ----
   "server.agentSession.closed": "Session fermée.",
   "server.agentSession.error": "[erreur] {message}",
+  "server.agentSession.providerSilent": "{provider} a bien reçu la demande, mais « {model} » n'a pas commencé à répondre en {seconds} secondes : le modèle est sans doute surchargé, ou en file d'attente chez le fournisseur. Renvoyez votre message plus tard, ou choisissez un autre modèle pour cet agent.",
+  "server.agentSession.providerOverQuota": "{provider} refuse la demande : avec votre offre, « {model} » accepte moins de tokens par minute qu'une seule requête d'un agent n'en porte (ses règles, ses outils et la conversation). Réessayer n'y changera rien. Relevez les limites de votre offre chez {provider}, ou choisissez un modèle aux limites plus hautes.",
   "server.agentSession.activity.runCommand": "Exécute : {command}",
   "server.agentSession.activity.callService": "Appelle {service} — {method} {path}",
   "server.agentSession.activity.callUnknownService": "Appelle un service — {method} {path}",
@@ -192,6 +194,7 @@ const fr: Record<keyof typeof en, string> = {
   "server.agentSession.activity.preparingChars.one": "Prépare une action… {count} caractère",
   "server.agentSession.activity.preparingChars.other": "Prépare une action… {count} caractères",
   "server.agentSession.activity.retry": "Le modèle est occupé, nouvel essai {attempt}/{max}…",
+  "server.agentSession.activity.providerWait": "En attente de {provider} : rien reçu depuis {seconds} s…",
   "server.agentSession.activity.compacting": "Le contexte est plein : résumé du début de la conversation…",
   "server.agentSession.activity.compactingAsked": "Résumé de la conversation en cours…",
   "server.supervisor.paused": "Tous les agents sont à l'arrêt (arrêt d'urgence). Relancez-les d'abord depuis le menu Allkin.",

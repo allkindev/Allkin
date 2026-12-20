@@ -1,5 +1,6 @@
 import type { Attachment } from "../attachments.js";
 import type { EngineCommand } from "../engine-commands.js";
+import type { ContextReport } from "../context-usage.js";
 import type { FormSpec, FormValues } from "../form-tool.js";
 import type { AgentExchangeRecord, ContextCompactRecord, GoalRecord, ImageRecord, MediaRecord, MemoryRecord, MessageFile } from "../history.js";
 import type { RelayedEvent } from "../journal.js";
@@ -24,6 +25,11 @@ export type ParentToWorkerMessage =
       delegateDepth?: number;
       /** Nobody is in front of the screen (a task run by program): no automatic approval. */
       unattended?: boolean;
+      /** A delegation whose automatic approval is carried (2026-12-18): the
+       *  agent that asked, from a conversation where the user is, named in
+       *  this agent's `autoApproveFrom`. Decided by the supervisor; the
+       *  worker reads the agent's list again before applying it. */
+      approvalFrom?: string;
       /** An audit (server/agent-audit.ts), or a goal under way
        *  (server/goals.ts): every tool call and its result go up as
        *  tool_call / tool_result messages, for the server to judge. */
@@ -46,6 +52,9 @@ export type ParentToWorkerMessage =
      engine-commands.ts): the Compact button, a /compact or a /context typed
      in the send box. `fresh`: the session's log was empty before it. */
   | { type: "engine_command"; sessionId: string; command: EngineCommand; args?: string; fresh?: boolean }
+  /* What fills the model's context, asked by the gauge of the conversation's
+     band (context-usage.ts): answered by a context_reply. */
+  | { type: "context_request"; sessionId: string; requestId: string }
   | { type: "delegate_response"; requestId: string; text: string }
   | { type: "delegate_error"; requestId: string; message: string }
   /* The answer of the user's computer to a computer_call (server/computers.ts):
@@ -140,6 +149,8 @@ export type WorkerToParentMessage =
   // The engine summarised the beginning of the conversation to free its
   // context: its line in the thread at once (it is in the history too).
   | { type: "context_compacted"; sessionId: string; timestamp: string; compact: ContextCompactRecord }
+  /* The answer to a context_request: the engine's report, or none. */
+  | { type: "context_reply"; requestId: string; report?: ContextReport }
   /* A session with `observeTools` (an audit, server/agent-audit.ts; a goal
      under way, server/goals.ts):
      what was called, with which arguments, and what came back — digests, not

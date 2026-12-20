@@ -711,6 +711,7 @@ export const RIGHTS_NEVER_IMPORTED = [
   "enabledServiceIds",
   "allowedAgentIds",
   "canTalkToAllAgents",
+  "autoApproveFrom",
 ] as const;
 
 /** The name a skill of the archive is shown under: its own here, else the one

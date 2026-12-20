@@ -69,6 +69,7 @@ const ACTION_EVENTS = {
   "agent.services.changed": ["agents", "plugs", 0],
   "agent.autoapprove.changed": ["agents", "lightning", 0],
   "agent.patterns.changed": ["agents", "list-checks", 0],
+  "agent.autoapprove.callers": ["agents", "shield-warning", 0],
   "agent.engine.changed": ["agents", "engine", 0],
   "agent.role.edited": ["agents", "scroll", 0],
   "agent.created": ["agents", "user-circle-plus", 1],

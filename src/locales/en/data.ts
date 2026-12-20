@@ -125,6 +125,7 @@ export default {
   "data.speech.refused": "{label} refused the key ({detail})",
   "data.speech.unreachable": "{label} cannot be reached ({detail})",
   "data.speech.provider": "{label} answered with an error ({detail})",
+  "data.speech.speaker": "Speaker {n}",
   "data.imageGen.cloudflare.model.flux": "FLUX.1 schnell — best rendering, square",
   "data.imageGen.cloudflare.model.sdxl": "SDXL Lightning — very fast, all formats",
   "data.imageGen.cloudflare.model.dreamshaper": "DreamShaper 8 — illustration, fast",

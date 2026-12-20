@@ -160,6 +160,8 @@ const de: Record<keyof typeof en, string> = {
   // ---- Session of an agent (runtime/agent-session.ts) ----
   "server.agentSession.closed": "Sitzung geschlossen.",
   "server.agentSession.error": "[Fehler] {message}",
+  "server.agentSession.providerSilent": "{provider} hat die Anfrage erhalten, aber „{model}“ hat innerhalb von {seconds} Sekunden nicht zu antworten begonnen: Das Modell ist vermutlich überlastet oder steht beim Anbieter in der Warteschlange. Sende deine Nachricht später erneut oder wähle ein anderes Modell für diesen Agenten.",
+  "server.agentSession.providerOverQuota": "{provider} lehnt die Anfrage ab: Mit deinem Tarif nimmt „{model}“ weniger Tokens pro Minute an, als eine einzige Anfrage eines Agenten enthält (seine Regeln, seine Werkzeuge und das Gespräch). Ein neuer Versuch ändert nichts. Erhöhe die Limits deines Tarifs bei {provider} oder wähle ein Modell mit höheren Limits.",
   "server.agentSession.activity.runCommand": "Führt aus: {command}",
   "server.agentSession.activity.callService": "Ruft {service} auf – {method} {path}",
   "server.agentSession.activity.callUnknownService": "Ruft einen Dienst auf – {method} {path}",
@@ -192,6 +194,7 @@ const de: Record<keyof typeof en, string> = {
   "server.agentSession.activity.preparingChars.one": "Bereitet eine Aktion vor… {count} Zeichen",
   "server.agentSession.activity.preparingChars.other": "Bereitet eine Aktion vor… {count} Zeichen",
   "server.agentSession.activity.retry": "Das Modell ist ausgelastet, neuer Versuch {attempt}/{max}…",
+  "server.agentSession.activity.providerWait": "Warten auf {provider}: seit {seconds} s nichts empfangen…",
   "server.agentSession.activity.compacting": "Der Kontext ist voll: Der Anfang der Unterhaltung wird zusammengefasst…",
   "server.agentSession.activity.compactingAsked": "Die Unterhaltung wird zusammengefasst…",
   "server.supervisor.paused": "Alle Agenten sind gestoppt (Notstopp). Setze sie zuerst über das Allkin-Menü fort.",

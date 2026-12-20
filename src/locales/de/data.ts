@@ -126,6 +126,7 @@ const de: Record<keyof typeof en, string> = {
   "data.speech.refused": "{label} hat den Schlüssel abgelehnt ({detail})",
   "data.speech.unreachable": "{label} ist nicht erreichbar ({detail})",
   "data.speech.provider": "{label} hat mit einem Fehler geantwortet ({detail})",
+  "data.speech.speaker": "Sprecher {n}",
   "data.imageGen.cloudflare.model.flux": "FLUX.1 schnell – beste Qualität, quadratisch",
   "data.imageGen.cloudflare.model.sdxl": "SDXL Lightning – sehr schnell, alle Formate",
   "data.imageGen.cloudflare.model.dreamshaper": "DreamShaper 8 – Illustration, schnell",

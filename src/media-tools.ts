@@ -181,7 +181,7 @@ export function createMediaMcpServer(
         {
           text: z.string().min(1).max(5000).describe("The text to say, in the language it is written in. Punctuation guides the pauses."),
           voice: z.string().max(80).optional().describe("A voice of the service (its id), when the user asked for one; the default voice otherwise."),
-          language: z.string().max(10).optional().describe("BCP-47 code of the text's language (fr, en, es, de), for the services that need it."),
+          language: z.string().max(10).optional().describe("BCP-47 code of the language the text is written in (fr, en, es, de…). Always give it: some services say the text with the wrong accent without it."),
           name: z.string().max(60).optional().describe("Short name for the file; taken from the text otherwise."),
         },
         async (args) => {

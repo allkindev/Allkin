@@ -48,12 +48,13 @@ import { createImageGenMcpServer, GENERATE_IMAGE_TOOL_NAME } from "./image-gen-t
 import { createMediaMcpServer, MEDIA_SERVER_NAME, MEDIA_TOOL_NAMES } from "./media-tools.js";
 import { createPdfFetchedHook, createPdfMcpServer, PDF_SERVER_NAME, READ_PDF_TOOL_NAME, type PdfToolOptions } from "./pdf-tool.js";
 import { createOfficeMcpServer, OFFICE_SERVER_NAME, OFFICE_TOOL_NAMES } from "./office-tool.js";
+import { createLibraryMcpServer, LIBRARY_SERVER_NAME, LIBRARY_TOOL_NAMES } from "./library-tool.js";
 import { createGoalMcpServer, GOAL_SERVER_NAME, START_GOAL_TOOL_NAME, type StartGoal } from "./goal-tool.js";
 import { getWorkFolder, workFolderBlocks, workFolderSearchBlocked } from "./work-folder.js";
 import type { WorkFolderRoot } from "./file-tools-hook.js";
 import { resolveCapability } from "./capabilities/index.js";
 import { resolveImageGen } from "./image-gen/index.js";
-import { ACTIONS_SKILL_ID, OFFICE_SKILL_ID, canUseWorkshop, reachableAgents, resolveRights } from "./agent-rights.js";
+import { ACTIONS_SKILL_ID, LIBRARY_SKILL_ID, OFFICE_SKILL_ID, canUseWorkshop, reachableAgents, resolveRights } from "./agent-rights.js";
 import { agentWorkshopRepo } from "./agent-workshop.js";
 import { relayJournal } from "./journal.js";
 import { followSystemTimeZone } from "./machine-time.js";
@@ -158,8 +159,10 @@ const agentLifecycleNotifier: AgentLifecycleNotifier = {
 /* Sessions opened for someone else than the owner — another agent
    (delegate_to_agent) or a program (a plugin's task). The owner's automatic
    approval does not follow the agent there: escalation moves the competence,
-   never the approval. A command proposed in such a session waits for a human,
-   or is refused when there is none. */
+   never the approval — but for the agents the owner named on this one's page
+   (autoApproveFrom, 2026-12-18), asking from a conversation where the user is.
+   A command proposed in such a session waits for a human, or is refused when
+   there is none. */
 const supervisedSessions = new Set<string>();
 
 /* The run of an action is over, and the user writes in its conversation: it is
@@ -182,7 +185,14 @@ function receive(message: Extract<ParentToWorkerMessage, { type: "user_message" 
     live.close();
     return;
   }
-  const session = getOrCreateSession(sessionId, message.delegateDepth ?? 0, message.fresh === true, message.unattended === true, message.observeTools === true);
+  const session = getOrCreateSession(
+    sessionId,
+    message.delegateDepth ?? 0,
+    message.fresh === true,
+    message.unattended === true,
+    message.observeTools === true,
+    message.approvalFrom
+  );
   if (message.observeTools) session.setObserveTools(true);
   session.sendMessage(message.text, message.attachments ?? [], message.logged === true);
 }
@@ -192,7 +202,10 @@ function getOrCreateSession(
   delegateDepth: number,
   fresh = false,
   unattended = false,
-  observeTools = false
+  observeTools = false,
+  /** The agent whose delegation carries this agent's automatic approval, as
+   *  the supervisor decided (Supervisor.carriesApproval). */
+  approvalFrom?: string
 ): AgentSession {
   let session = sessions.get(sessionId);
   if (session) return session;
@@ -213,8 +226,14 @@ function getOrCreateSession(
   const rights = resolveRights(agentMeta);
   // What spares a command its card — the agent's list of approved commands,
   // "approve everything" — is the owner's say for this agent: never in a
-  // supervised session.
-  const approvesAhead = !supervised;
+  // supervised session — but a delegation from an agent the owner named on
+  // this one's page (autoApproveFrom, 2026-12-18), asked from a conversation
+  // where the user is. The list is read again here and at every command: an
+  // agent taken off it stops carrying the approval at once.
+  const carried = (): boolean =>
+    delegateDepth === 1 && !unattended && Boolean(approvalFrom) && (getAgent(agentId)?.autoApproveFrom ?? []).includes(approvalFrom!);
+  const approvesAhead = !supervised || carried();
+  const approvesNow = (): boolean => !supervised || carried();
   const enabledServiceIds = agentMeta?.enabledServiceIds ?? [];
   /* The machines of the SSH services granted (ssh-tool.ts): their own tools,
      in every session — a supervised one too, where only the service's "Act
@@ -238,6 +257,9 @@ function getOrCreateSession(
      Office tools — mounted for every agent until then, they weighed six
      thousand tokens in each conversation of agents that never open one. */
   const usesOffice = skillIds.includes(OFFICE_SKILL_ID);
+  /* A library of what the agent is sent (2026-12-20): the competence "File
+     memory" is the key of its tools, as for the Office tools. */
+  const usesLibrary = skillIds.includes(LIBRARY_SKILL_ID);
   /* The competences that ship scripts (skill-script-tool.ts, 2026-11-01):
      one tool runs them in a closed frame, a card before each run unless the
      user approved the competence — a supervised session too, where only a
@@ -311,6 +333,9 @@ function getOrCreateSession(
     // Word and Excel documents, read and changed in place: confined like the
     // file tools (2026-10-30), mounted with their competence only (2026-11-14).
     ...(usesOffice ? { [OFFICE_SERVER_NAME]: createOfficeMcpServer(agentId, workFolder) } : {}),
+    // The library: any file read once and kept in data/Library/, its
+    // recordings transcribed only by the services the agent is granted.
+    ...(usesLibrary ? { [LIBRARY_SERVER_NAME]: createLibraryMcpServer({ agentId, capabilities: mediaCapabilities, ...(workFolder ? { workFolder } : {}) }) } : {}),
     ...(workshopRepo ? { [WORKSHOP_SERVER_NAME]: createWorkshopMcpServer(workshopRepo) } : {}),
     ...(rights.canTalkToAgents
       ? {
@@ -480,6 +505,7 @@ function getOrCreateSession(
     READ_PDF_TOOL_NAME,
     ...(setsGoals ? [START_GOAL_TOOL_NAME] : []),
     ...(usesOffice ? OFFICE_TOOL_NAMES : []),
+    ...(usesLibrary ? LIBRARY_TOOL_NAMES : []),
     ...(rights.canTalkToAgents ? [DELEGATE_TOOL_NAME] : []),
     ...(rights.systemAccess === "read" ? [READ_SYSTEM_TOOL_NAME] : []),
     ...(computers ? [...COMPUTER_TOOL_NAMES, ...(rights.canUseComputerScreen ? COMPUTER_SCREEN_TOOL_NAMES : [])] : []),
@@ -517,15 +543,15 @@ function getOrCreateSession(
     canBrowseWeb: rights.canBrowseWeb,
     ...(rights.canUseSubagents ? { subagents: { perMessage: rights.subagentsPerMessage, model: rights.subagentModel || undefined } } : {}),
     // The machine's patterns never include those of an SSH service (`ssh:`).
-    autoApproveCommands: approvesAhead ? () => machinePatterns(getAgent(agentId)?.autoApproveCommands ?? []) : () => [],
+    autoApproveCommands: approvesAhead ? () => (approvesNow() ? machinePatterns(getAgent(agentId)?.autoApproveCommands ?? []) : []) : () => [],
     ...(sshIds.length > 0
-      ? { ssh: { serviceIds: () => sshIds, autoApproveCommands: approvesAhead ? () => getAgent(agentId)?.autoApproveCommands ?? [] : () => [] } }
+      ? { ssh: { serviceIds: () => sshIds, autoApproveCommands: approvesAhead ? () => (approvesNow() ? getAgent(agentId)?.autoApproveCommands ?? [] : []) : () => [] } }
       : {}),
     ...(haIds.length > 0 ? { homeAssistant: { serviceIds: () => haIds, readOnly: () => rights.servicesReadOnly } } : {}),
     ...(gmailIds.length > 0 ? { gmail: { serviceIds: () => gmailIds, readOnly: () => rights.servicesReadOnly } } : {}),
     // A pattern `skill:<id> *` approves the scripts of one competence ahead — the owner's say, like the others.
     ...(scriptSkillIds.length > 0
-      ? { skillScripts: { skillIds: () => scriptSkillIds, autoApproveCommands: approvesAhead ? () => getAgent(agentId)?.autoApproveCommands ?? [] : () => [] } }
+      ? { skillScripts: { skillIds: () => scriptSkillIds, autoApproveCommands: approvesAhead ? () => (approvesNow() ? getAgent(agentId)?.autoApproveCommands ?? [] : []) : () => [] } }
       : {}),
     // Une profondeur non nulle ne peut venir que d'un delegate_to_agent : la
     // session a été ouverte pour le compte d'un autre agent.
@@ -658,6 +684,18 @@ process.on("message", (message: ParentToWorkerMessage) => {
     case "engine_command": {
       // A conversation asleep is taken up again first, like for a message.
       getOrCreateSession(message.sessionId, 0, message.fresh === true).engineCommand(message.command, message.args ?? "");
+      break;
+    }
+    case "context_request": {
+      // A conversation asleep is taken up again first: the engine is the one that knows.
+      const { requestId, sessionId } = message;
+      void (async () => {
+        try {
+          send({ type: "context_reply", requestId, report: await getOrCreateSession(sessionId, 0).contextUsage() });
+        } catch {
+          send({ type: "context_reply", requestId });
+        }
+      })();
       break;
     }
     case "delegate_response": {

@@ -153,6 +153,19 @@ function changed(): void {
   emitter.emit("changed");
 }
 
+/** The script of playwright-core's own command line, found by its
+ *  `package.json` (its `bin`): the package's `exports` do not list the
+ *  script, so `require.resolve("playwright-core/cli.js")` throws
+ *  ERR_PACKAGE_PATH_NOT_EXPORTED. */
+function playwrightCli(): string {
+  const manifest = require.resolve("playwright-core/package.json");
+  const pkg = JSON.parse(readFileSync(manifest, "utf-8")) as { bin?: string | Record<string, string> };
+  const bin = typeof pkg.bin === "string" ? pkg.bin : (pkg.bin?.["playwright-core"] ?? "cli.js");
+  const cli = join(dirname(manifest), bin);
+  if (!existsSync(cli)) throw new Error(`playwright-core has no command line at ${cli}`);
+  return cli;
+}
+
 /** Downloads the full Chromium (without its headless shell) with
  *  Playwright's own installer (its cache, its checksums), the progress told
  *  as it goes. One at a time. */
@@ -162,7 +175,18 @@ export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
   installing = { percent: 0, line: "" };
   changed();
   return new Promise((resolveDone) => {
-    const cli = require.resolve("playwright-core/cli.js");
+    let cli: string;
+    try {
+      cli = playwrightCli();
+    } catch (error) {
+      // A package that does not have its installer where expected: said as a failure, never thrown.
+      installing = null;
+      lastError = error instanceof Error ? error.message : String(error);
+      logEvent("browser.install.failed", { data: { executable: browserExecutable(), reason: lastError } });
+      changed();
+      resolveDone({ ok: false, message: lastError });
+      return;
+    }
     const child = spawn(process.execPath, [cli, "install", "chromium", "--no-shell"], {
       env: { ...process.env, PLAYWRIGHT_SKIP_BROWSER_GC: "1" },
       stdio: ["ignore", "pipe", "pipe"],
