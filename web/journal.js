@@ -232,6 +232,10 @@ const JOURNAL_TYPES = {
       ...(e.data?.error ? [{ code: [e.data.error, e.data.message].filter(Boolean).join(": ") }] : []),
     ],
   },
+  // The history of the missions sent emptied (2026-12-21): how many left it.
+  "mission.history.cleared": {
+    count: (e) => Number(e.data?.count) || 0,
+  },
   "journal.pruned": {
     count: (e) => Number(e.data?.days) || 0,
     detail: (e) => [
@@ -484,7 +488,7 @@ const JOURNAL_TYPES = {
     detail: (e) => (e.data?.command ? [{ code: String(e.data.command) }] : []),
   },
   "session.folder.set": {
-    detail: (e) => [{ code: String(e.data?.path ?? "") }, t(e.data?.mode === "read" ? "chat.workFolder.read" : "chat.workFolder.write")],
+    detail: (e) => [{ code: String(e.data?.path ?? "") }, e.data?.computer ? t("chat.workFolder.onComputer", { computer: String(e.data.computer) }) : "", t(e.data?.mode === "read" ? "chat.workFolder.read" : "chat.workFolder.write")],
   },
   "command.executed": {
     detail: (e) => [

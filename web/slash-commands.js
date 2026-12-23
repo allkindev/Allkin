@@ -35,8 +35,7 @@ function slashControlShown(id) {
   return Boolean(control && control.offsetParent !== null && !control.disabled);
 }
 
-/** The conversation's own composer — not one borrowed by the agent of the
- *  page, which has one conversation per file and no band above it. */
+/** The conversation's own composer — not one borrowed by another window. */
 function slashAtHome() {
   return !chatLoan.owner;
 }
@@ -44,15 +43,16 @@ function slashAtHome() {
 /* `engine`: sent as a message, the server reads it. `args`: what may follow
    its name (the key of its hint). `run`: what a command of the page does. */
 const SLASH_COMMANDS = [
-  { name: "compact", engine: true, args: "chat.command.compact.hint" },
-  { name: "context", engine: true },
-  { name: "goal", engine: true, args: "chat.command.goal.hint", available: slashAtHome },
-  { name: "new", hub: "plus", available: () => slashAtHome() && slashControlShown("new-session-btn"), run: () => el("new-session-btn").click() },
+  { name: "compact", detail: true, engine: true, args: "chat.command.compact.hint" },
+  { name: "context", detail: true, engine: true },
+  { name: "goal", detail: true, engine: true, args: "chat.command.goal.hint", available: slashAtHome },
+  { name: "new", detail: true, hub: "plus", available: () => slashAtHome() && slashControlShown("plus-btn"), run: () => void startNewSession() },
   { name: "stop", hub: "stop", available: () => slashControlShown("stop-btn"), run: () => el("stop-btn").click() },
   { name: "model", available: () => slashAtHome() && slashControlShown("model-picker-btn"), run: () => el("model-picker-btn").click() },
-  { name: "effort", available: () => slashControlShown("effort-btn"), run: () => el("effort-btn").click() },
-  { name: "thinking", available: () => slashControlShown("thinking-btn"), run: () => el("thinking-btn").click() },
-  { name: "folder", hub: "folder", available: () => slashControlShown("work-folder-btn"), run: () => el("work-folder-btn").click() },
+  // Effort and thinking are chosen in the model's window (2026-12-20).
+  { name: "effort", detail: true, available: () => slashControlShown("model-picker-btn") && !el("reasoning-row-effort").classList.contains("hidden"), run: () => el("model-picker-btn").click() },
+  { name: "thinking", detail: true, available: () => slashControlShown("model-picker-btn") && !el("reasoning-row-thinking").classList.contains("hidden"), run: () => el("model-picker-btn").click() },
+  { name: "folder", detail: true, hub: "folder", available: () => slashControlShown("work-folder-btn"), run: () => el("work-folder-btn").click() },
   { name: "help", available: slashAtHome, run: () => openHelpView() },
 ];
 
@@ -242,3 +242,39 @@ function slashCommandSubmit(text) {
 el("chat-input").addEventListener("input", renderSlashMenu);
 el("chat-input").addEventListener("focus", renderSlashMenu);
 el("chat-input").addEventListener("blur", closeSlashMenu);
+
+/** The commands on the Help page (2026-12-22): every one, whatever can be
+ *  used now — its name, what may follow it, what it does, and more about it
+ *  for those marked `detail`. The same list as the send box's. */
+function renderSlashHelp() {
+  const intro = document.createElement("p");
+  intro.className = "hp-commands-intro";
+  intro.textContent = t("help.commands.intro");
+  const rows = SLASH_COMMANDS.map((command) => {
+    const row = document.createElement("div");
+    row.className = "hp-command";
+    const name = document.createElement("span");
+    name.className = "hp-command-name";
+    const code = document.createElement("code");
+    code.textContent = `/${command.name}`;
+    name.appendChild(code);
+    if (command.args) {
+      const hint = document.createElement("span");
+      hint.className = "hp-command-hint";
+      hint.textContent = t(command.args);
+      name.appendChild(hint);
+    }
+    const text = document.createElement("span");
+    text.className = "hp-command-text";
+    text.textContent = t(`chat.command.${command.name}`);
+    if (command.detail) {
+      const detail = document.createElement("span");
+      detail.className = "hp-command-detail";
+      detail.textContent = t(`help.command.${command.name}`);
+      text.appendChild(detail);
+    }
+    row.append(name, text);
+    return row;
+  });
+  el("help-commands-list").replaceChildren(intro, ...rows);
+}

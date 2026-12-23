@@ -204,6 +204,7 @@ export const JOURNAL_EVENTS = {
      snapshot, nor what the user typed in the view. */
   "browser.installed": { cat: "system", level: "info" },
   "browser.install.failed": { cat: "system", level: "error" },
+  "browser.start.failed": { cat: "browser", level: "error" },
   "browser.opened": { cat: "browser", level: "info" },
   "browser.closed": { cat: "browser", level: "info" },
   "browser.navigated": { cat: "browser", level: "info", coalesce: ["site"] },
@@ -229,7 +230,7 @@ export const JOURNAL_EVENTS = {
   "settings.changed": { cat: "system", level: "info" },
   // Where the web server listens (applies at the next start).
   "network.listen.changed": { cat: "system", level: "info" },
-  /* The AI accounts (Settings › Agents › AI provider): their labels, never a key. */
+  /* The AI accounts (Settings › AI provider): their labels, never a key. */
   "account.added": { cat: "system", level: "info" },
   "account.changed": { cat: "system", level: "info" },
   "account.removed": { cat: "system", level: "info" },
@@ -385,6 +386,9 @@ export const JOURNAL_EVENTS = {
      `actions`, the count of actions that sent it and went with it. */
   "mission.sent": { cat: "tasks", level: "info" },
   "mission.deleted": { cat: "tasks", level: "info" },
+  /* The history of the missions sent emptied from the Missions page
+     (2026-12-21), with `count`; no target. */
+  "mission.history.cleared": { cat: "tasks", level: "info" },
 
   /* The address of an action called from outside (server/webhook.ts,
      2026-11-17): the action as target, the caller as author (`webhook`, its
@@ -456,6 +460,8 @@ const NOT_TRIGGERS: ReadonlySet<string> = new Set([
   "profile.switching",
   "profile.switched",
   "profile.switch.failed",
+  // A list emptied by hand: nothing an action has to follow.
+  "mission.history.cleared",
 ]);
 
 export function canTriggerAction(type: unknown): type is JournalType {

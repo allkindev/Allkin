@@ -226,6 +226,7 @@ function explainFailure(reply: BrowserReply): string {
   const code = reply.code ?? "failed";
   const why: Record<BrowserFailureCode, string> = {
     "not-installed": "the browser is not installed on this machine. The user installs it in Settings › Browser and computers; tell them, do not retry.",
+    "start-failed": "the browser is installed on this machine but Chrome closed as it started; the reason Chrome gave follows. Tell the user that reason as it is (the same is shown in Settings › Browser and computers); do not retry, and do not tell them to reinstall unless the reason says a file is missing.",
     busy: "as many browsers are open on this machine as the setting allows. Tell the user: they close one in Settings › Browser and computers, or wait for it to close by itself.",
     "forbidden-site": "that site is on the list of sites no agent reaches (Settings › Browser and computers). Tell the user; never try another way to it.",
     "blocked-network": "that address is on the machine's own network (localhost, a private address), which the browser does not reach unless the user opens it in Settings › Browser and computers. Tell the user.",
@@ -264,7 +265,11 @@ export interface BrowserToolOptions {
   act: boolean;
   /** The user's computers are reachable from this session (the right, and a
    *  human on both sides): `where` may name one. Their names, for the records. */
-  computers?: { name(id: string): Promise<string | undefined> };
+  computers?: {
+    name(id: string): Promise<string | undefined>;
+    /** The folder of a computer this conversation is confined to, by its name (computer-folder.ts). */
+    confined?(): string | null;
+  };
   /** Shared with the hook: the names of the refs of the last snapshot, and its page. */
   refs: BrowserRefNames;
   /** The agent's data/ folder: the captures go in its screens/ subfolder. */
@@ -285,6 +290,8 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
   const resolvePlace = async (where: string | undefined): Promise<Place | { error: string }> => {
     if (!where || where === BROWSER_SERVER_PLACE) return { where: BROWSER_SERVER_PLACE };
     if (!options.computers) return { error: `where "${where}": you cannot reach the user's computers in this session (the right "Computers of the user", in a conversation with the user). Use your own browser: leave where out.` };
+    const confined = options.computers.confined?.();
+    if (confined) return { error: `where "${where}": in this conversation the user confined you to the folder "${confined}" of their computer; its browser is not reachable. Use your own browser: leave where out.` };
     const name = await options.computers.name(where);
     if (!name) return { error: `where "${where}": no computer with that id is reachable now. Call list_computers: it says which are, and which offer a browser.` };
     return { where, computer: { id: where, name } };
@@ -441,7 +448,7 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
 
   const stepSchema = z.object({
     action: z.enum(BROWSER_STEP_ACTIONS as unknown as [string, ...string[]]),
-    ref: z.string().optional().describe("The element: a ref of the last snapshot (e12)"),
+    ref: z.string().optional().describe("The element: a ref of the last snapshot, as written there (e12, or f1e12 inside a frame)"),
     text: z.string().optional().describe("type: the text (replaces what the field holds); dialog: the answer of a prompt"),
     values: z.array(z.string()).optional().describe("select: the option(s), by label or value"),
     key: z.string().optional().describe("press: Enter, Tab, Escape, ArrowDown, Control+a…"),
@@ -488,7 +495,7 @@ export function createBrowserMcpServer(options: BrowserToolOptions) {
       logEvent("browser.acted", { data: { site: site(result.url), steps: steps.length, done: result.done, ...whereData(place) } });
       noteSnapshot(place, result.url, result.title, result.snapshot);
       const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
-        { type: "text", text: `Played ${result.done} of ${steps.length} steps. ${pageLine(result)}${dialogText(result.dialog)}` },
+        { type: "text", text: `Played ${result.done} of ${steps.length} steps. ${result.newTab ? "A step opened a new tab, which is now the active one: what follows is its page (browser_tabs lists the others). " : ""}${pageLine(result)}${dialogText(result.dialog)}` },
       ];
       let output = `${result.done}/${steps.length}\n${pageLine(result)}`;
       if (result.snapshot) {

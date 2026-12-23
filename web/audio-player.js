@@ -44,7 +44,9 @@ function soundClock(seconds) {
 
 /** One file, whatever the window that names it. */
 const soundKey = (track) => (track ? `${track.agentId}\n${track.path}` : "");
-const soundUrl = (track) => dataFileUrl(track.agentId, track.path) + (track.root ? "&root=1" : "");
+/** `url`: a sound read elsewhere than in a folder (the preview of a file
+ *  attached to a mission, or not sent yet). */
+const soundUrl = (track) => track.url ?? dataFileUrl(track.agentId, track.path) + (track.root ? "&root=1" : "");
 
 /* ---- The wave: one value every SOUND_PEAK_S, 0 to 1 ---- */
 
@@ -183,6 +185,8 @@ function createSoundEngine() {
     const known = waves.get(soundKey(track));
     if (known) return;
     const net = navigator.connection;
+    // The pages' policy lets nothing read an address of this device but the player.
+    if (track.url?.startsWith("blob:")) return;
     if (track.root || net?.saveData || net?.type === "cellular" || typeof OfflineAudioContext !== "function") return;
     reading?.abort();
     reading = new AbortController();
@@ -230,7 +234,7 @@ function createSoundEngine() {
       }
       const from = state.track;
       reading?.abort();
-      state.track = { agentId: track.agentId, path: track.path, name: track.name, root: Boolean(track.root) };
+      state.track = { agentId: track.agentId, path: track.path, name: track.name, root: Boolean(track.root), ...(track.url ? { url: track.url } : {}) };
       audio.src = soundUrl(state.track);
       // A new source takes the default rate.
       audio.defaultPlaybackRate = state.rate;
@@ -286,6 +290,7 @@ function createSoundEngine() {
     /** The sounds of the file's folder, itself included, by name: each a
      *  track with its size. Read again after half a minute. */
     async siblings(track) {
+      if (track.url) return [track];
       // The routes name a file of the machine from "/", its folder without it.
       const machine = track.agentId === ALLKIN_SCOPE;
       const folder = track.path.includes("/") ? track.path.slice(0, track.path.lastIndexOf("/")) : "";
@@ -435,11 +440,12 @@ function soundWavePath(wave, width) {
  * Draws the player into `host` and keeps it true.
  *   track     the file shown: at rest until it is the one loaded
  *   compact   the window of the tab bar: the file's name, no list
+ *   folder    false: the file alone, without what is beside it (a preview)
  *   onOpen    (compact) a press on the name
  *   onTrack   another file took the place of the one shown: its tab follows
  * Returns { destroy }.
  */
-function mountSoundPlayer(host, { track, compact = false, onOpen = null, onTrack = null } = {}) {
+function mountSoundPlayer(host, { track, compact = false, folder = true, onOpen = null, onTrack = null } = {}) {
   const engine = soundEngine;
   const make = (tag, className, parent) => {
     const node = document.createElement(tag);
@@ -623,7 +629,8 @@ function mountSoundPlayer(host, { track, compact = false, onOpen = null, onTrack
   /* The folder: what comes before and after, and its list in the tab. */
   previous.disabled = next.disabled = true;
   let alive = true;
-  void engine.siblings(track).then((list) => {
+  if (!folder) previous.hidden = next.hidden = true;
+  else void engine.siblings(track).then((list) => {
     if (!alive) return;
     const here = list.findIndex((entry) => soundKey(entry) === soundKey(track));
     previous.disabled = here < 0;

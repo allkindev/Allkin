@@ -1566,7 +1566,9 @@ export class AgentSupervisor extends EventEmitter {
       /* Said in the message itself: for the agent that receives it, a
          delegation arrives where the user's words do. Without this line it
          could not tell an order of its owner from the request of an agent
-         that a web page or a file has turned (see prompts/agent-rules.md). */
+         that a web page or a file has turned (see prompts/agent-rules.md).
+         The page reads this format to show who wrote: AGENT_ENVELOPE_RE in
+         web/app.js changes with it. */
       const origin = getAgent(entry.originAgentId);
       const envelope = `[Message from the agent "${origin?.name ?? entry.originAgentId}" (${entry.originAgentId}), not from the user]`;
       const text = `${envelope}\n\n${request.message}`;

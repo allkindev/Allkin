@@ -72,6 +72,9 @@ export interface TranscribeRequest {
   file: FileInput;
   /** ISO-639-1 hint ("fr"), or none to let the provider recognise it. */
   language?: string;
+  /** One person speaks (the microphone of the send box): the text alone,
+   *  never cut by who says what. */
+  oneSpeaker?: boolean;
 }
 
 export interface TextResult {

@@ -112,7 +112,7 @@ function workFilePlace(ref) {
 /** The work file of the session shown: set (a ref) or removed (null). */
 async function saveWorkFile(ref) {
   const agentId = state.currentAgentId;
-  const sessionId = state.currentSessionId;
+  const sessionId = await composerSession();
   const url = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/work-file`;
   const result = ref ? await api(url, { method: "PUT", body: JSON.stringify({ scope: ref.scope, path: ref.path }) }) : await api(url, { method: "DELETE" });
   if (agentId !== state.currentAgentId || sessionId !== state.currentSessionId) return result.workFile ?? null;

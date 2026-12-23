@@ -293,8 +293,7 @@ function shortcutTileSub(s) {
    (`shortcutsView` in src/preferences.ts): grouped by section or in one set,
    in the user's own order or by name. That order is made in the sidebar's
    list, a row dragged into place, and nowhere else (2026-11-23, the owner:
-   the page is never arranged by hand). The page drew them as tiles or as
-   cards (2026-10-28) until it became bands of pills (2026-11-18).
+   the page is never arranged by hand).
    `group: "kind"` is the value saved for « by section » since the first
    sections, which were the three kinds. */
 const SHORTCUTS_VIEW_DEFAULT = { group: "kind", sort: "custom" };
@@ -764,17 +763,16 @@ function renderHomeShortcuts() {
   }
 }
 
-/* ---- The page: bands and pills (2026-11-18) ----
-   The Competences page's bands (style H), the
-   owner's choice over the Mosaïque (2026-10-22) and its cards (2026-10-28):
-   one band per section — or one band without a head when they are together —,
-   each shortcut a pill, its icon and its name, in the user's order or by
-   name, as the bar's "Organize" menu says. **The page is never arranged by
-   hand** (2026-11-23, the owner): no pill is dragged, no menu moves one — the
-   order is the one made in the sidebar's list. A script's state is a dot;
-   what it is and how it last ran are in the tooltip; its right click or a
-   long press gives its menu; **the pencil at its right end opens its editor**
-   (the same day). "New" is the page's foot. */
+/* ---- The page: tiles (2026-12-22) ----
+   The drawing of the Missions, Services and Integrations pages (bands of
+   pills from 2026-11-18 to then): the title, the count, the search,
+   "Organize" and "Add" in the head, then a section per kind of thing — one
+   without a name when they are together —, each shortcut a tile: its icon, its
+   name and one line, where it leads or how a script last went, behind its
+   dot. **The page is never arranged by hand** (2026-11-23): no tile is
+   dragged, no menu moves one — the order is the one made in the sidebar's
+   list. The right click or a long press gives the menu of a tile, **the
+   pencil at its right end opens its editor**. */
 
 function renderShortcutsPage() {
   const container = el("shortcuts-list");
@@ -782,7 +780,8 @@ function renderShortcutsPage() {
   const errorEl = el("shortcuts-error");
   errorEl.textContent = shortcutsState.error;
   errorEl.classList.toggle("hidden", !shortcutsState.error);
-  el("shortcuts-count").textContent = shortcutsState.loaded ? tn("shortcuts.count", shortcutsState.list.length) : "";
+  const total = shortcutsState.list.length;
+  el("shortcuts-count").innerHTML = shortcutsState.loaded ? tn("shortcuts.count", total, { count: `<b>${total}</b>` }) : "";
   if (!shortcutsState.loaded) {
     if (!shortcutsState.error) hubSkeletons(container, 3);
     return;
@@ -804,32 +803,63 @@ function renderShortcutsPage() {
     return;
   }
   for (const group of arrangedShortcuts(shown)) {
-    const { band, pills } = buildPillBand(group.section ? t(`shortcuts.section.${group.section}`) : "", group.items.length);
-    for (const s of group.items) pills.appendChild(buildShortcutPill(s));
-    container.appendChild(band);
+    const section = document.createElement("section");
+    if (group.section) section.appendChild(pageSectionHead(t(`shortcuts.section.${group.section}`)));
+    const grid = document.createElement("div");
+    grid.className = "page-tiles";
+    for (const s of group.items) grid.appendChild(buildShortcutTile(s));
+    section.appendChild(grid);
+    container.appendChild(section);
   }
 }
 
-/** One shortcut: its icon and its name; a click opens or runs it, the pencil
- *  at its end opens its editor. */
-function buildShortcutPill(s) {
+/** One shortcut: its icon, its name and one line; a click opens or runs it,
+ *  the pencil at its end opens its editor. */
+function buildShortcutTile(s) {
   const problem = shortcutProblem(s);
-  const pill = buildBandPill({
-    fillIcon: (icon) => {
-      icon.classList.add("sc-pic");
-      renderShortcutIcon(icon, s);
-    },
-    name: shortcutLabel(s),
-    title: problem || [shortcutDetail(s), shortcutTileSub(s)].filter((x, i, all) => x && all.indexOf(x) === i).join("\n") || shortcutLabel(s),
-    onOpen: () => activateShortcut(s),
-    menu: () => shortcutMenuItems(s),
-    dot: problem ? null : shortcutDot(s),
-    dimmed: Boolean(problem),
-    edit: { label: t("common.edit"), onClick: () => openShortcutEditor(s) },
+  const label = shortcutLabel(s);
+  const tile = document.createElement("div");
+  tile.className = "page-tile";
+  tile.tabIndex = 0;
+  tile.setAttribute("role", "button");
+  tile.setAttribute("aria-label", `${shortcutActionLabel(s)} — ${label}`);
+  tile.dataset.shortcutId = s.id;
+  tile.classList.toggle("is-dimmed", Boolean(problem));
+  tile.title = [...new Set([label, problem, shortcutDetail(s), shortcutTileSub(s)].filter(Boolean))].join("\n");
+  const icon = document.createElement("span");
+  icon.className = "page-tile-pic sc-pic";
+  renderShortcutIcon(icon, s);
+  const text = document.createElement("span");
+  text.className = "page-tile-text";
+  const name = document.createElement("span");
+  name.className = "page-tile-title";
+  name.textContent = label;
+  const sub = document.createElement("span");
+  sub.className = "page-tile-sub";
+  const dot = problem ? null : shortcutDot(s);
+  if (dot) sub.appendChild(dot);
+  sub.append(shortcutTileSub(s));
+  text.append(name, sub);
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "page-tile-edit";
+  edit.title = t("common.edit");
+  edit.setAttribute("aria-label", `${t("common.edit")} — ${label}`);
+  edit.innerHTML = hubSvg("edit");
+  // The pencil is not the tile: its click opens the editor, never the shortcut.
+  edit.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeHubMenu();
+    openShortcutEditor(s);
   });
-  pill.dataset.shortcutId = s.id;
-  pill.setAttribute("aria-label", `${shortcutActionLabel(s)} — ${shortcutLabel(s)}`);
-  return pill;
+  tile.append(icon, text, edit);
+  bindShortcutMenu(tile, s);
+  bindTileOpen(tile, () => {
+    // A menu left open would stay over the page: the click stops here.
+    closeHubMenu();
+    activateShortcut(s);
+  });
+  return tile;
 }
 
 /** "New shortcut": which kind. The click that opens it must not reach the

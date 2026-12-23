@@ -252,6 +252,7 @@ const OBJECTS = {
   "settings:account": ["idcard", "slate"],
   "settings:device": ["monitor", "indigo"],
   "settings:notifications": ["bell", "amber"],
+  "settings:provider": ["sparkle", "fuchsia"],
   "settings:agents": ["people", "cyan"],
   "settings:access": ["globe", "zinc"],
   "settings:network": ["network", "blue"],

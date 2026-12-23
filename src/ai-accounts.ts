@@ -1,6 +1,6 @@
 /**
  * AI accounts: the credentials Allkin may run its agents with, kept as a list
- * (Settings › Agents › AI provider). One of them is active; the others wait, ready to
+ * (Settings › AI provider). One of them is active; the others wait, ready to
  * be picked without typing anything again.
  *
  * An account is one provider (ProviderId) with its secret and its settings:

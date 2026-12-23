@@ -21,10 +21,10 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { Express, Request, Response } from "express";
 import type { WebSocket, WebSocketServer } from "ws";
-import { getAgent } from "../agents-store.js";
+import { getAgent, isValidId } from "../agents-store.js";
 import { t } from "../i18n.js";
 import { logEvent } from "../journal.js";
-import { browserStatus, closeBrowser, configureBrowserEngine, installBrowser, onBrowsersChanged, openBrowser, requestBrowser, type BrowserViewer } from "../browser/engine.js";
+import { browserStatus, closeBrowser, configureBrowserEngine, installBrowser, installChrome, onBrowsersChanged, openBrowser, requestBrowser, type BrowserViewer } from "../browser/engine.js";
 
 export interface BrowserRoutesDeps {
   requireValidIds(...paramNames: string[]): (req: Request, res: Response, next: () => void) => void;
@@ -57,6 +57,12 @@ export function registerBrowserRoutes(app: Express, deps: BrowserRoutesDeps): { 
   /** Starts the download of the browser (Playwright's full Chromium); the progress comes on the activity socket. */
   app.post("/api/browser/install", (_req: Request, res: Response) => {
     installBrowser().catch((error: unknown) => console.error("[browser] install failed:", error));
+    res.json({ ok: true });
+  });
+
+  /** Installs Google Chrome on the machine (Playwright's installer, as root through sudo); the progress and a failure come the same way. */
+  app.post("/api/browser/install-chrome", (_req: Request, res: Response) => {
+    installChrome().catch((error: unknown) => console.error("[browser] Chrome install failed:", error));
     res.json({ ok: true });
   });
 
@@ -136,7 +142,8 @@ export function registerBrowserRoutes(app: Express, deps: BrowserRoutesDeps): { 
     const agentId = url.searchParams.get("agentId") ?? "";
     const computerParam = url.searchParams.get("computer") ?? "";
     const computer = /^[A-Za-z0-9_-]{4,80}$/.test(computerParam) ? computerParam : undefined;
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(agentId) || !getAgent(agentId)) {
+    // An agent's id is its folder: accents and inner spaces included (isValidId), never a pattern of its own here.
+    if (!isValidId(agentId) || !getAgent(agentId)) {
       socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
       socket.destroy();
       return true;

@@ -1,8 +1,8 @@
 /* Competences — the skills an agent may load on demand (server: skills-store.ts,
    skills-repo.ts). The user reads "competence", the code keeps "skill".
 
-   One page: every competence of the repositories, arranged by category, each
-   with how many agents use it; a page per competence — who uses it (read
+   One page: every competence of the repositories, as tiles arranged by
+   category, each with the pictures of the agents that use it (2026-12-22); a page per competence — who uses it (read
    only, 2026-11-23), its version, its author, its documentation. A
    competence is downloaded only when it is used (decided on 2026-11-03):
    giving it to an agent — from the agent's page (section Reach), which
@@ -112,8 +112,7 @@ function skillCategory(item) {
 
 function renderSkillList() {
   const items = skillItems();
-  // The page's foot: how many competences there are (style B, 2026-10-28).
-  el("skills-count").textContent = tn("skills.count", items.length);
+  el("skills-count").innerHTML = tn("skills.count", items.length, { count: `<b>${items.length}</b>` });
   el("skills-refresh-btn").title = [t("skills.refresh"), skillsState.catalogueError ? t("skills.catalogue.unavailable") : ""].filter(Boolean).join("\n");
 
   const query = skillsState.query.trim();
@@ -134,34 +133,86 @@ function renderSkillList() {
     );
     return;
   }
-  // One band per category, its competences as pills — the icon and the
-  // name, nothing else (2026-11-18, style H « Bandes et pastilles »;
-  // buildPillBand in app.js).
   for (const category of SKILL_CATEGORIES) {
     const items = shown.filter((item) => skillCategory(item) === category);
     if (!items.length) continue;
-    const { band, pills } = buildPillBand(t(`skills.category.${category}`), items.length);
-    for (const item of items) pills.appendChild(buildSkillPill(item));
-    list.appendChild(band);
+    const section = document.createElement("section");
+    const grid = document.createElement("div");
+    grid.className = "page-tiles";
+    for (const item of items) grid.appendChild(buildSkillTile(item));
+    section.append(pageSectionHead(t(`skills.category.${category}`)), grid);
+    list.appendChild(section);
   }
 }
 
-/** One competence: its icon, its name and, at its end, how many agents use
- *  it (2026-11-23, the owner's request). What the table said besides — the
- *  description, a competence not here yet — is in its tooltip and on its
- *  page, which the pill opens. */
-function buildSkillPill(item) {
-  const { entry, local } = item;
-  const source = local ?? entry;
-  const owners = local?.agentIds ?? [];
-  const status = !local ? t("skills.state.pending") : owners.length ? tn("skills.agents.count", owners.length) : t("skills.agents.nobody");
-  return buildBandPill({
-    fillIcon: (icon) => setSkillTile(icon, source, skillCategory(item)),
-    name: source.name,
-    title: [source.description, status].filter(Boolean).join("\n"),
-    count: owners.length,
-    onOpen: () => void openSkillPage(item.id),
-  });
+/** The agents that use a competence, by name — an integration's agent never
+ *  has one of its own. */
+function skillAgents(id) {
+  return state.agents
+    .filter((a) => !a.plugin && a.skillIds?.includes(id))
+    .sort((a, b) => a.name.localeCompare(b.name, I18n.locale));
+}
+
+/** "Used by …", every name of the list. */
+function skillUsedBy(agents) {
+  return t("skills.agents.usedBy", { names: new Intl.ListFormat(I18n.locale, { type: "conjunction" }).format(agents.map((a) => a.name)) });
+}
+
+/** The pictures of the agents, stacked, then « +N » past `room` of them. */
+function buildSkillAgentStack(agents, room) {
+  const stack = document.createElement("span");
+  stack.className = "skill-users-stack";
+  // « +1 » would take the place of the picture it stands for.
+  const shown = agents.length > room ? agents.slice(0, room - 1) : agents;
+  for (const agent of shown) {
+    const picture = document.createElement("span");
+    picture.className = "skill-users-pic";
+    renderAvatar(picture, agent);
+    stack.appendChild(picture);
+  }
+  if (agents.length > shown.length) {
+    const more = document.createElement("span");
+    more.className = "skill-users-pic is-more";
+    more.textContent = `+${agents.length - shown.length}`;
+    stack.appendChild(more);
+  }
+  return stack;
+}
+
+/** How many pictures a tile stacks at most, « +N » included. */
+const SKILL_TILE_AGENTS = 7;
+
+/** One competence as a tile of the Missions page (2026-12-22): its icon, its
+ *  name and, under it, the pictures of the agents that use it — or, in words,
+ *  that nobody does or that it is not here yet. The description and the
+ *  agents' names are in its tooltip; the tile opens its page. */
+function buildSkillTile(item) {
+  const source = item.local ?? item.entry;
+  const agents = skillAgents(item.id);
+  const status = agents.length ? skillUsedBy(agents) : item.local ? t("skills.agents.nobody") : t("skills.state.pending");
+  const tile = document.createElement("div");
+  tile.className = "page-tile";
+  tile.tabIndex = 0;
+  tile.setAttribute("role", "button");
+  tile.setAttribute("aria-label", `${source.name}. ${status}`);
+  tile.title = [source.description, status].filter(Boolean).join("\n");
+
+  const picture = document.createElement("span");
+  picture.className = "page-tile-pic service-tile plugin-tile skill-tile";
+  setSkillTile(picture, source, skillCategory(item));
+  const text = document.createElement("span");
+  text.className = "page-tile-text";
+  const name = document.createElement("span");
+  name.className = "page-tile-title";
+  name.textContent = source.name;
+  const sub = document.createElement("span");
+  sub.className = "page-tile-sub skill-tile-agents";
+  if (agents.length) sub.appendChild(buildSkillAgentStack(agents, SKILL_TILE_AGENTS));
+  else sub.textContent = status;
+  text.append(name, sub);
+  tile.append(picture, text);
+  bindTileOpen(tile, () => void openSkillPage(item.id));
+  return tile;
 }
 
 /** The picture of a competence: the icon file it ships, else its drawing in
@@ -264,9 +315,9 @@ async function openSkillPage(id) {
   }
 }
 
-/** How many pictures the bar stacks before « +N ». */
-const SKILL_USERS_SHOWN = 5;
-const SKILL_USERS_SHOWN_PHONE = 3;
+/** How many pictures the bar stacks at most, « +N » included. */
+const SKILL_USERS_SHOWN = 6;
+const SKILL_USERS_SHOWN_PHONE = 4;
 
 /** Who uses the competence, at the right of the page's bar (2026-11-23, style
  *  C « Dans la barre »): their pictures stacked,
@@ -276,9 +327,7 @@ const SKILL_USERS_SHOWN_PHONE = 3;
 function renderSkillUsers(item) {
   const box = el("skill-page-users");
   box.replaceChildren();
-  const agents = state.agents
-    .filter((a) => !a.plugin && a.skillIds?.includes(item.id))
-    .sort((a, b) => a.name.localeCompare(b.name, I18n.locale));
+  const agents = skillAgents(item.id);
   if (agents.length === 0) {
     const none = document.createElement("span");
     none.className = "skill-users-none";
@@ -290,24 +339,10 @@ function renderSkillUsers(item) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "ghost skill-users-btn";
-  button.title = t("skills.agents.usedBy", { names: new Intl.ListFormat(I18n.locale, { type: "conjunction" }).format(agents.map((a) => a.name)) });
+  button.title = skillUsedBy(agents);
   button.setAttribute("aria-label", button.title);
   button.setAttribute("aria-haspopup", "menu");
-  const stack = document.createElement("span");
-  stack.className = "skill-users-stack";
-  const room = isMobileLayout() ? SKILL_USERS_SHOWN_PHONE : SKILL_USERS_SHOWN;
-  for (const agent of agents.slice(0, room)) {
-    const picture = document.createElement("span");
-    picture.className = "skill-users-pic";
-    renderAvatar(picture, agent);
-    stack.appendChild(picture);
-  }
-  if (agents.length > room) {
-    const more = document.createElement("span");
-    more.className = "skill-users-pic is-more";
-    more.textContent = `+${agents.length - room}`;
-    stack.appendChild(more);
-  }
+  const stack = buildSkillAgentStack(agents, isMobileLayout() ? SKILL_USERS_SHOWN_PHONE : SKILL_USERS_SHOWN);
   const count = document.createElement("span");
   count.className = "skill-users-count";
   count.textContent = tn("skills.agents.count", agents.length);

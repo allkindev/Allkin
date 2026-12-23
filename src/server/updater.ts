@@ -109,6 +109,12 @@ export interface UpdateJob {
   error: string | null;
   /** True once built, when the service is about to restart by itself. */
   restarting: boolean;
+  /** Started from the Updates window of the tab bar: it is followed there,
+   *  the page stays free (no window over it). */
+  background: boolean;
+  /** How many agents at work the end of the installation waits for; 0 when it
+   *  waits for nobody. */
+  waitingFor: number;
   startedAt: string | null;
   finishedAt: string | null;
 }
@@ -165,6 +171,8 @@ let job: UpdateJob = {
   log: [],
   error: null,
   restarting: false,
+  background: false,
+  waitingFor: 0,
   startedAt: null,
   finishedAt: null,
 };
@@ -723,6 +731,29 @@ function wantedEngine(dir: string, before: string | null): string | null {
   return !now || compareVersions(wanted, now) > 0 ? wanted : null;
 }
 
+/* Asked from the Updates window, an installation lets the agents finish
+   (2026-12-22): everything is made ready while they work, and what cuts them —
+   the swap of the folders, the restart — waits until none is at work. The user
+   may stop waiting (finishUpdateNow). */
+const IDLE_POLL_MS = 2_000;
+let agentsAtWork: (() => number) | null = null;
+let waitNoMore = false;
+
+async function waitForAgents(): Promise<void> {
+  if (!agentsAtWork) return;
+  while (!waitNoMore && (job.waitingFor = agentsAtWork()) > 0) {
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, IDLE_POLL_MS));
+  }
+  job.waitingFor = 0;
+}
+
+/** Ends the wait for the agents at work. False: nothing was waiting. */
+export function finishUpdateNow(): boolean {
+  if (job.status !== "running" || job.waitingFor === 0) return false;
+  waitNoMore = true;
+  return true;
+}
+
 async function runEngineUpdate(version: string): Promise<void> {
   await step("engine", installEngine(version));
 }
@@ -765,6 +796,7 @@ async function runReleaseUpdate(release: Release, engineBefore: string | null): 
   if (engine) await step("engine", installEngine(engine, STAGE_DIR));
   else markStep(STEP.engine.key, "done");
   await step("build", command("npm", ["run", "build"], NPM_TIMEOUT_MS, STAGE_DIR));
+  await waitForAgents();
   await step("switch", async () => {
     // The machine's own distribution settings travel with it; nothing else
     // in the install directory belongs to the user.
@@ -792,6 +824,9 @@ async function runUpdate(state: UpdateState, engineOnly: boolean): Promise<void>
     if (engineOnly) await runEngineUpdate(pendingEngine as string);
     else if (state.channel === "git") await runGitUpdate(state.branch as string, state.engine);
     else await runReleaseUpdate(pendingRelease as Release, state.engine);
+    // The release channel waited before its swap; the two others change the
+    // files in place, and wait for the restart alone.
+    if (runsAsService() && (engineOnly || state.channel === "git")) await waitForAgents();
 
     job.status = "done";
     job.finishedAt = new Date().toISOString();
@@ -857,7 +892,21 @@ async function runUpdate(state: UpdateState, engineOnly: boolean): Promise<void>
   }
 }
 
-export async function startUpdate(): Promise<UpdateState> {
+/** A release is installed as read, and what was read is forgotten when Allkin
+ *  restarts while the answer of the check is kept: it is read again before an
+ *  installation asked on that answer. False when another version came out
+ *  since — the user has not seen it yet. */
+export async function readReleaseAgain(): Promise<boolean> {
+  const state = await readUpdateState();
+  if (state.channel !== "release" || pendingRelease || !state.check || state.check.upToDate) return true;
+  const seen = state.check.version;
+  await checkForUpdate();
+  return lastCheck?.version === seen;
+}
+
+/** `atWork`: how many agents are working right now. Given, the installation
+ *  runs in the background and waits for them before it cuts anything. */
+export async function startUpdate({ atWork = null }: { atWork?: (() => number) | null } = {}): Promise<UpdateState> {
   if (job.status === "running") throw new Error(t("server.update.alreadyRunning"));
   const state = await readUpdateState();
   // Only the engine to update: npm works in place, whatever the state of the
@@ -877,12 +926,16 @@ export async function startUpdate(): Promise<UpdateState> {
   const base = engineOnly ? [STEP.engine] : state.channel === "git" ? GIT_STEPS : RELEASE_STEPS;
   const planned = runsAsService() ? [...base, STEP.restart] : base;
 
+  agentsAtWork = atWork;
+  waitNoMore = false;
   job = {
     status: "running",
     steps: planned.map((s) => ({ key: s.key, label: s.label, status: "pending" as UpdateStepStatus })),
     log: [],
     error: null,
     restarting: false,
+    background: atWork !== null,
+    waitingFor: 0,
     startedAt: new Date().toISOString(),
     finishedAt: null,
   };
@@ -903,7 +956,8 @@ export async function startUpdate(): Promise<UpdateState> {
 }
 
 /* ---- Periodic check (preference `updateCheck`) ---------------------------
-   Off by default: a check goes to the network. When on, it runs at most once
+   The checks between two sign-ins (those: updates-routes.ts), off by default:
+   a check goes to the network. When on, it runs at most once
    a day or a week, counted from the last check — made by hand or not, and
    remembered across restarts. A new version arrives as the usual notification
    (see checkForUpdate); nothing is ever installed without the user. */

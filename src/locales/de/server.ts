@@ -34,6 +34,7 @@ const de: Record<keyof typeof en, string> = {
   "server.update.release.downloadFailed": "Der Download ist fehlgeschlagen (HTTP {status}) unter {address}",
   "server.update.release.badArchive": "Das heruntergeladene Archiv enthält kein Allkin.",
   "server.update.release.checkFirst": "Prüfe zuerst, ob eine neue Version vorliegt.",
+  "server.update.newerSince": "Inzwischen ist eine neuere Version erschienen. Sehen Sie sich die Neuerungen an und installieren Sie sie dann.",
   "server.update.available.release": "Version {version} ist verfügbar. Installation über Einstellungen > System.",
   "server.update.log.downloaded": "Heruntergeladen ({size}).",
   "server.update.log.previousKept": "Die vorherige Version bleibt bis zur nächsten Aktualisierung in {path} erhalten.",

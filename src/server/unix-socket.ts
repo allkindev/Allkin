@@ -16,7 +16,7 @@ type ClientMessage =
   | { type: "remove_agent"; agentId: string }
   | { type: "attach"; agentId: string; sessionId?: string }
   // `action`: sent by `allkin run` (cron, at an action's time) — run as an action (server/actions.ts).
-  | { type: "message"; agentId: string; sessionId: string; text: string; unattended?: boolean; action?: boolean; untilDone?: boolean }
+  | { type: "message"; agentId: string; sessionId: string; text: string; unattended?: boolean; action?: boolean; untilDone?: boolean; context?: string }
   // `allkin mission`: a mission sent at an action's time (server/actions.ts).
   | { type: "mission_action"; missionId: string; autoApprove?: boolean; untilDone?: boolean }
   | { type: "approval_response"; agentId: string; sessionId: string; requestId: string; approved: boolean }
@@ -130,7 +130,10 @@ function handleConnection(socket: Socket, supervisor: AgentSupervisor): void {
               message.text,
               [],
               undefined,
-              message.unattended === true
+              message.unattended === true,
+              false,
+              // What a bridge tells the model of its chat: the thread keeps the words alone.
+              typeof message.context === "string" && message.context.trim() ? `${message.context.slice(0, 2000)}\n\n${message.text}` : undefined
             );
             break;
           case "mission_action":

@@ -5,23 +5,26 @@
  * tools), closed after a while without a request nor a viewer. See
  * browser-protocol.ts for the picture.
  *
- * The browser is Playwright's full Chromium (playwright-core, pinned),
- * downloaded on demand into the cache of Allkin's user — never the
- * distribution's package, whose version moves under us — and run in its
- * new headless mode, with an ordinary user agent and without the
- * `--enable-automation` flag (2026-11-06: the headless shell of the first
- * two days announced itself as a robot — "HeadlessChrome",
- * `navigator.webdriver` — and the bot walls of eBay or Leboncoin refused it
- * at the door; the full Chromium is the same browser as a desktop Chrome,
- * which is what an agent of the user should look like, no more: nothing
- * here hides what the browser is beyond that). Its sandbox stays on: never
- * `--no-sandbox`. What it reaches is filtered twice: on every request, by
- * its address (the route below, which also answers the agent why), and on
- * every connection, by a proxy of Allkin's own that resolves the name and
- * connects to the address it judged (net-filter.ts, 2026-11-29: a redirect
- * never reached the route, and went inside). The machine's own network
- * stays out unless the setting opens it, the forbidden sites of the Settings
- * always.
+ * The browser is the Google Chrome installed on the machine when there is
+ * one, Playwright's full Chromium otherwise (playwright-core, pinned,
+ * downloaded on demand into the cache of Allkin's user), run in its new
+ * headless mode **as a desktop Chrome runs** (2026-12-23): its own user
+ * agent with "Headless" taken out and nothing else changed, a window of its
+ * own on a screen larger than it, its scrollbars, no emulated viewport, no
+ * interception of its requests, no script of Allkin's in its pages, its
+ * service workers. Until that day the pages saw a screen exactly the size
+ * of the window, no scrollbar and — on Playwright's Chromium, a build
+ * behind the Chrome people run — a browser no visitor has: the
+ * bot walls of Leboncoin, Fnac, eBay or Google refused it at the door.
+ * Nothing here forges anything: no stealth library, no fingerprint of
+ * another machine, no proxy of another network; what the pages read is
+ * what this Chrome is. Its sandbox stays on: never `--no-sandbox`. What it
+ * reaches is filtered on every connection, by a proxy of Allkin's own that
+ * resolves the name and connects to the address it judged (net-filter.ts,
+ * 2026-11-29), and a navigation is checked on the address asked for and on
+ * the one it landed on, which answers the agent why. The machine's own
+ * network stays out unless the setting opens it, the forbidden sites of the
+ * Settings always.
  *
  * The agent reads the page as Playwright's aria snapshot with refs
  * (`[ref=e12]`) and acts by ref (`aria-ref=e12`). The live view gets the
@@ -44,7 +47,7 @@
  * closing the browser.
  */
 import { EventEmitter } from "node:events";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
@@ -64,6 +67,7 @@ import {
   BROWSER_LIMITS,
   browserKey,
   siteOf,
+  snapshotRefs,
   type BrowserPlace,
   type BrowserActResult,
   type BrowserBlock,
@@ -104,21 +108,44 @@ class BrowserFailure extends Error {
 
 const require = createRequire(import.meta.url);
 
+/** The Google Chrome of the machine, where its packages put it. */
+const CHROME_PATHS =
+  process.platform === "darwin"
+    ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    : process.platform === "linux"
+      ? ["/opt/google/chrome/chrome", "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"]
+      : [];
+
+export function systemChrome(): string | undefined {
+  return CHROME_PATHS.find((path) => existsSync(path));
+}
+
 /** The full Chromium of Playwright's pinned build, in its cache:
- *  `chromium-<build>/chrome-linux64/chrome`. (The headless shell beside it,
- *  `chromium_headless_shell-<build>/`, was the browser until 2026-11-06; it
- *  is not looked for any more — a machine that has only it installs the
- *  full one from Settings › Browser and computers.) */
-export function browserExecutable(): string {
+ *  `chromium-<build>/chrome-linux64/chrome`. */
+function bundledChromium(): string {
   return chromium.executablePath();
 }
 
+/** The browsers an agent may be given, the best first: the machine's Google
+ *  Chrome — the browser the sites expect, kept up to date by the system —,
+ *  then Playwright's Chromium. A Chrome that does not start leaves its place
+ *  to the next one. */
+function browserChoices(): { kind: "chrome" | "chromium"; executable: string }[] {
+  const chrome = systemChrome();
+  const bundled = bundledChromium();
+  return [...(chrome ? [{ kind: "chrome" as const, executable: chrome }] : []), ...(existsSync(bundled) ? [{ kind: "chromium" as const, executable: bundled }] : [])];
+}
+
+export function browserExecutable(): string {
+  return browserChoices()[0]?.executable ?? bundledChromium();
+}
+
 export function browserInstalled(): boolean {
-  return existsSync(browserExecutable());
+  return browserChoices().length > 0;
 }
 
 /** The version of the Chromium Playwright pins (`151.0.7922.34`), read from
- *  its `browsers.json`: what the user agent says. */
+ *  its `browsers.json`. */
 function pinnedChromiumVersion(): string {
   try {
     const dir = dirname(require.resolve("playwright-core/package.json"));
@@ -131,14 +158,64 @@ function pinnedChromiumVersion(): string {
   return "0.0.0.0";
 }
 
-/** The user agent of a desktop Chrome of the same major version on this
- *  system — what the full Chromium says once it is not headless. In its
- *  headless mode Chrome writes "HeadlessChrome" there, which is the one
- *  word the bot walls read first; nothing else is changed. */
-export function ordinaryUserAgent(): string {
-  const major = pinnedChromiumVersion().split(".")[0];
+const versions = new Map<string, string>();
+
+/** The version of a browser, asked of the browser itself (`--version`) once
+ *  per file as it is on the disk: the system updates Chrome under us. */
+export function browserVersion(executable: string): string {
+  let key = executable;
+  try {
+    key = `${executable}@${statSync(executable).mtimeMs}`;
+  } catch {
+    return "0.0.0.0";
+  }
+  const known = versions.get(key);
+  if (known) return known;
+  let version = "";
+  try {
+    version = /(\d+(?:\.\d+){1,3})/.exec(execFileSync(executable, ["--version"], { timeout: 5_000, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }))?.[1] ?? "";
+  } catch {
+    version = "";
+  }
+  if (!version) version = executable === bundledChromium() ? pinnedChromiumVersion() : "0.0.0.0";
+  versions.set(key, version);
+  return version;
+}
+
+/** The user agent of this very Chrome when it has a window: the same
+ *  system, the same major version (Chrome reduces the rest to zeros). In
+ *  its headless mode Chrome writes "HeadlessChrome" there; given on the
+ *  command line, the client hints (`Sec-CH-UA`, `navigator.userAgentData`)
+ *  stay the browser's own — an override through the protocol empties them. */
+export function ordinaryUserAgent(executable = browserExecutable()): string {
+  const major = browserVersion(executable).split(".")[0];
   const system = process.platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7" : process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64";
   return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
+/** The screen the window of the server's Chrome sits on: a common desktop
+ *  one, larger than the window, as on a computer. */
+const SCREEN = { width: 1920, height: 1080 };
+/** What Chrome's window has around the page when it starts; put right once the first page is there (fitWindow). */
+const WINDOW_CHROME_PX = 87;
+
+/** Why Chrome did not start, from Playwright's error (2026-12-20): its first
+ *  line says only "Target page, context or browser has been closed"; what
+ *  Chrome itself wrote on its error output ("No usable sandbox!", a library
+ *  that cannot be loaded) is in the call log under it, as `[pid=…][err]`
+ *  lines — kept, the command line and Playwright's own steps left out. */
+function launchFailureReason(error: unknown): string {
+  if (!(error instanceof Error)) return String(error).slice(0, 600);
+  const lines = error.message.split("\n");
+  const first = (lines[0] ?? "").replace(/^browserType\.launchPersistentContext:\s*/, "").trim();
+  const chrome = lines
+    .map((line) => /^\s*-\s*\[pid=\d+\]\[err\]\s*(.*)$/.exec(line)?.[1]?.trim())
+    .filter((line): line is string => Boolean(line))
+    // Chrome's own prefix ([1220/224100.1:FATAL:zygote_host_impl_linux.cc(132)]) says nothing to a reader.
+    .map((line) => line.replace(/^\[[^\]]*:(?:FATAL|ERROR|WARNING|INFO):[^\]]*\]\s*/, ""));
+  const fatal = chrome.filter((line) => /fatal|error|cannot|no usable|failed|sandbox/i.test(line));
+  const said = (fatal.length ? fatal : chrome).slice(-4).join(" — ");
+  return (said ? `${first} — Chrome: ${said}` : first).slice(0, 600);
 }
 
 let installing: { percent: number; line: string } | null = null;
@@ -170,8 +247,27 @@ function playwrightCli(): string {
  *  Playwright's own installer (its cache, its checksums), the progress told
  *  as it goes. One at a time. */
 export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
+  return runInstaller("chromium");
+}
+
+/** Whether Google Chrome can be installed from here: Playwright's installer
+ *  knows the Debian and Ubuntu packages of an x64 machine, and asks for root. */
+export function chromeInstallable(): boolean {
+  return process.platform === "linux" && process.arch === "x64" && existsSync("/usr/bin/apt-get") && !systemChrome();
+}
+
+/** Installs Google Chrome on the machine with Playwright's own installer
+ *  (Google's package and its repository, so that the system keeps it up to
+ *  date). It needs root: Allkin's user has sudo without a password; where
+ *  sudo asks for one, the installer fails and says so. */
+export function installChrome(): Promise<{ ok: boolean; message?: string }> {
+  return runInstaller("chrome");
+}
+
+function runInstaller(what: "chromium" | "chrome"): Promise<{ ok: boolean; message?: string }> {
   if (installing) return Promise.resolve({ ok: false, message: "already installing" });
-  if (browserInstalled()) return Promise.resolve({ ok: true });
+  const there = () => (what === "chrome" ? Boolean(systemChrome()) : existsSync(bundledChromium()));
+  if (there()) return Promise.resolve({ ok: true });
   installing = { percent: 0, line: "" };
   changed();
   return new Promise((resolveDone) => {
@@ -182,12 +278,12 @@ export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
       // A package that does not have its installer where expected: said as a failure, never thrown.
       installing = null;
       lastError = error instanceof Error ? error.message : String(error);
-      logEvent("browser.install.failed", { data: { executable: browserExecutable(), reason: lastError } });
+      logEvent("browser.install.failed", { data: { executable: what === "chrome" ? "google-chrome" : bundledChromium(), reason: lastError } });
       changed();
       resolveDone({ ok: false, message: lastError });
       return;
     }
-    const child = spawn(process.execPath, [cli, "install", "chromium", "--no-shell"], {
+    const child = spawn(process.execPath, [cli, "install", ...(what === "chrome" ? ["chrome"] : ["chromium", "--no-shell"])], {
       env: { ...process.env, PLAYWRIGHT_SKIP_BROWSER_GC: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -213,9 +309,9 @@ export function installBrowser(): Promise<{ ok: boolean; message?: string }> {
     });
     child.on("exit", (code) => {
       installing = null;
-      const ok = code === 0 && browserInstalled();
-      lastError = ok ? undefined : `install exited with ${code}: ${tail.trim().split("\n").pop() ?? ""}`;
-      logEvent(ok ? "browser.installed" : "browser.install.failed", { data: { executable: browserExecutable(), ...(ok ? {} : { reason: lastError ?? "" }) } });
+      const ok = code === 0 && there();
+      lastError = ok ? undefined : `install exited with ${code}: ${tail.trim().split("\n").filter((l) => l.trim()).slice(-3).join(" — ").slice(0, 500)}`;
+      logEvent(ok ? "browser.installed" : "browser.install.failed", { data: { executable: what === "chrome" ? (systemChrome() ?? "google-chrome") : bundledChromium(), ...(ok ? {} : { reason: lastError ?? "" }) } });
       changed();
       resolveDone(ok ? { ok: true } : { ok: false, message: lastError });
     });
@@ -295,7 +391,8 @@ async function botWall(page: Page, status: number | undefined): Promise<BrowserB
   const by: BotWallKind | undefined =
     /captcha-delivery\.com|datadome/i.test(html) && (short || captcha) ? "datadome"
     : /errors\.edgesuite\.net|akamai/i.test(html) && /access denied|reference #/i.test(text) ? "akamai"
-    : /cf-chl|challenges\.cloudflare\.com|cf_chl|cdn-cgi\/challenge-platform/i.test(html) || /^just a moment|attention required! \| cloudflare/i.test(title) ? "cloudflare"
+    // Cloudflare's script (`cdn-cgi/challenge-platform`) is on the ordinary pages of the sites it protects: a wall is its challenge page, which has next to no text of its own.
+    : (/_cf_chl_opt|cf-chl|cf_chl|challenges\.cloudflare\.com/i.test(html) && short && text.length < 600) || /^just a moment|attention required! \| cloudflare/i.test(title) ? "cloudflare"
     : /px-captcha|_pxhc|perimeterx|humansecurity/i.test(html) && short ? "human"
     : /_Incapsula_Resource|incapsula incident/i.test(html) ? "imperva"
     : /aws-waf-token|awswaf|AwsWafIntegration/i.test(html) && short ? "aws-waf"
@@ -320,6 +417,12 @@ class AgentBrowser {
   private pendingDialog: { page: Page; dialog: Dialog } | null = null;
   private readonly viewers = new Set<BrowserViewer>();
   private cast: { page: Page; cdp: CDPSession } | null = null;
+  /** The last picture of the active tab: a view that arrives gets it at once (Chrome sends a frame only when the page changes). */
+  private lastFrame: { page: Page; message: Record<string, unknown> } | null = null;
+  private frameAt = 0;
+  private stillTimer: NodeJS.Timeout | null = null;
+  /** Which browser this is, for the status. */
+  running?: { kind: "chrome" | "chromium"; version: string };
   private inputCdp: { page: Page; cdp: CDPSession } | null = null;
   private closed = false;
   /** On a PC: the user's gestures hold the hand until this expires. */
@@ -354,12 +457,38 @@ class AgentBrowser {
     mkdirSync(downloads, { recursive: true });
     const context = this.place.kind === "computer" ? await this.openRemote(this.place) : await this.openLocal();
     this.context = context;
-    // The filter: every request, the address resolved (judged as written on a PC).
-    const remote = this.isRemote;
+    if (this.isRemote) await this.watchRemote(context);
+    this.watchOpenings(context);
+    context.on("page", (page) => {
+      this.watchPage(page, downloads);
+      void this.adopt(page);
+    });
+    for (const page of context.pages()) this.watchPage(page, downloads);
+    context.on("close", () => this.gone());
+    this.active = context.pages().find((p) => !p.isClosed()) ?? (await context.newPage());
+    if (!this.isRemote) await this.fitWindow(this.active);
+    if (this.place.kind === "computer") {
+      logEvent("browser.computer.opened", { target: this.target(), data: { computer: this.place.name, browser: this.remote?.channel.opened.browser ?? "chromium" } });
+    } else {
+      logEvent("browser.opened", { target: this.target(), data: { profile: "kept", browser: this.running?.kind ?? "chromium", version: this.running?.version ?? "" } });
+    }
+  }
+
+  /**
+   * What only the Chrome of a PC needs. Its requests are judged one by one —
+   * it has no proxy of Allkin's, its network is the PC's —, and a gesture of
+   * the user in its window is known by a listener put in its pages. The
+   * server's own Chrome has neither: the proxy judges its connections, the
+   * live view says who has the hand, and a page finds nothing of Allkin's in
+   * it (an intercepted request loses the browser's cache and its own order
+   * of headers; a function exposed to the pages is one more thing no
+   * visitor's browser has).
+   */
+  private async watchRemote(context: BrowserContext): Promise<void> {
     await context.route("**/*", async (route) => {
       let code: BrowserFailureCode | null = null;
       try {
-        code = await checkAddress(new URL(route.request().url()), remote);
+        code = await checkAddress(new URL(route.request().url()), true);
       } catch {
         code = "blocked-network";
       }
@@ -369,14 +498,10 @@ class AgentBrowser {
       }
       await route.continue().catch(() => {});
     });
-    /* A page's own events while the engine is not acting: the user is there.
-       On the server's browser the live view says so itself (the hand is
-       taken with a click); on a PC the gesture in the window is the taking
-       of the hand, held fifteen seconds past the last one. */
     await context.exposeBinding("__allkinUserInput", () => {
       if (this.acting) return;
       this.lastUsedAt = Date.now();
-      if (this.isRemote) this.holdHandByGesture();
+      this.holdHandByGesture();
     });
     await context.addInitScript(() => {
       for (const kind of ["mousedown", "keydown", "wheel", "touchstart"]) {
@@ -385,16 +510,40 @@ class AgentBrowser {
         }, true);
       }
     });
-    this.watchOpenings(context);
-    context.on("page", (page) => this.watchPage(page, downloads));
-    for (const page of context.pages()) this.watchPage(page, downloads);
-    context.on("close", () => this.gone());
-    this.active = context.pages().find((p) => !p.isClosed()) ?? (await context.newPage());
-    if (this.place.kind === "computer") {
-      logEvent("browser.computer.opened", { target: this.target(), data: { computer: this.place.name, browser: this.remote?.channel.opened.browser ?? "chromium" } });
-    } else {
-      logEvent("browser.opened", { target: this.target(), data: { profile: "kept" } });
+  }
+
+  /** The page of the server's Chrome is 1,280 × 800 whatever the window has
+   *  around it: the window is resized by what is missing, once the page says
+   *  its size. Nothing is emulated — the page reads a real window. */
+  private async fitWindow(page: Page): Promise<void> {
+    try {
+      const want = BROWSER_LIMITS.viewport;
+      const inner = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+      if (inner.width === want.width && inner.height === want.height) return;
+      const cdp = await this.context!.newCDPSession(page);
+      try {
+        const { windowId, bounds } = (await cdp.send("Browser.getWindowForTarget")) as { windowId: number; bounds: { width?: number; height?: number } };
+        if (bounds.width && bounds.height) {
+          await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: bounds.width + want.width - inner.width, height: bounds.height + want.height - inner.height } });
+        }
+      } finally {
+        await cdp.detach().catch(() => {});
+      }
+    } catch {
+      // A page that does not answer keeps the window it has.
     }
+  }
+
+  /** A tab the active page opened (a link in a new tab, a pop-up) becomes
+   *  the active one, as in any browser: the agent and the view follow it. */
+  private async adopt(page: Page): Promise<void> {
+    const opener = await page.opener().catch(() => null);
+    if (!opener || opener !== this.active || page.isClosed() || this.closed) return;
+    this.active = page;
+    this.staleRefs = true;
+    if (!this.isRemote) await this.fitWindow(page);
+    await this.restartCast();
+    this.options.onChanged();
   }
 
   /** The server's own Chrome: the full Chromium, new headless, on the agent's profile. */
@@ -402,35 +551,50 @@ class AgentBrowser {
     const profile = browserProfileDir(this.agentId);
     mkdirSync(profile, { recursive: true, mode: 0o700 });
     downloadPdfs(profile);
-    try {
-      // Every connection of this Chrome goes through Allkin's proxy, the
-      // loopback included (Playwright adds `<-loopback>` to the bypass list,
-      // without which Chrome would reach 127.0.0.1 directly).
-      const proxy = await filterProxy(judgeConnection);
-      return await chromium.launchPersistentContext(profile, {
-        proxy: { server: proxy.server, username: proxy.username, password: proxy.password },
-        executablePath: browserExecutable(),
-        // The full Chromium reads `--headless` as its new headless mode: the same browser as on a desktop, without a window.
-        headless: true,
-        // The sandbox of Chrome, always (Playwright would pass --no-sandbox otherwise).
-        chromiumSandbox: true,
-        // Playwright's default flag puts Chrome in its test-automation mode (the infobar, navigator.webdriver): not for a browser of the user's.
-        ignoreDefaultArgs: ["--enable-automation"],
-        userAgent: ordinaryUserAgent(),
-        viewport: { ...BROWSER_LIMITS.viewport },
-        acceptDownloads: true,
-        // Nothing of the machine's services, nothing extra: the page is the agent's.
-        // The headless mode switches navigator.webdriver on by itself (the Blink feature AutomationControlled): a desktop Chrome says false.
-        args: ["--disable-blink-features=AutomationControlled", "--disable-extensions", "--disable-background-networking", "--disable-default-apps", "--no-first-run", "--disable-sync", "--disable-features=TranslateUI",
-          // Nothing leaves beside the proxy: no UDP of WebRTC, no QUIC.
-          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"],
-        serviceWorkers: "block",
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ").slice(0, 400) : String(error);
-      lastError = message;
-      throw new BrowserFailure("not-installed", `the browser could not start: ${message}`);
+    // Every connection of this Chrome goes through Allkin's proxy, the
+    // loopback included (Playwright adds `<-loopback>` to the bypass list,
+    // without which Chrome would reach 127.0.0.1 directly).
+    const proxy = await filterProxy(judgeConnection);
+    const size = BROWSER_LIMITS.viewport;
+    let failure = "";
+    for (const choice of browserChoices()) {
+      try {
+        const context = await chromium.launchPersistentContext(profile, {
+          proxy: { server: proxy.server, username: proxy.username, password: proxy.password },
+          executablePath: choice.executable,
+          // A full Chrome reads `--headless` as its new headless mode: the same browser as on a desktop, without a window on a screen.
+          headless: true,
+          // The sandbox of Chrome, always (Playwright would pass --no-sandbox otherwise).
+          chromiumSandbox: true,
+          // Two of Playwright's default flags make a browser no visitor has: Chrome's test-automation mode (the infobar, navigator.webdriver), and scrollbars that take no room.
+          ignoreDefaultArgs: ["--enable-automation", "--hide-scrollbars"],
+          // No emulated viewport: the page is the window's, on a screen larger than it (an emulated one makes the screen the size of the page).
+          viewport: null,
+          acceptDownloads: true,
+          args: [
+            // Its own user agent, "Headless" taken out; the client hints stay the browser's.
+            `--user-agent=${ordinaryUserAgent(choice.executable)}`,
+            `--window-size=${size.width},${size.height + WINDOW_CHROME_PX}`,
+            `--screen-info={${SCREEN.width}x${SCREEN.height}}`,
+            // The headless mode switches navigator.webdriver on by itself (the Blink feature AutomationControlled): a desktop Chrome says false.
+            "--disable-blink-features=AutomationControlled",
+            "--no-first-run", "--no-default-browser-check", "--disable-sync",
+            // Nothing leaves beside the proxy: no UDP of WebRTC, no QUIC.
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
+          ],
+        });
+        this.running = { kind: choice.kind, version: browserVersion(choice.executable) };
+        lastError = undefined;
+        return context;
+      } catch (error) {
+        // The machine's Chrome did not start (a version this driver does not know yet, a broken package): the next browser is tried, and the reason kept.
+        failure = launchFailureReason(error);
+        console.error(`[browser] ${this.agentId}: ${choice.kind} could not start: ${failure}`);
+      }
     }
+    lastError = failure;
+    logEvent("browser.start.failed", { target: this.target(), data: { reason: failure } });
+    throw new BrowserFailure("start-failed", `the browser is installed but could not start: ${failure}`);
   }
 
   /**
@@ -629,9 +793,14 @@ class AgentBrowser {
       void this.restartCast();
     });
     page.on("framenavigated", (frame) => {
-      if (frame === page.mainFrame()) this.options.onChanged();
+      if (frame !== page.mainFrame()) return;
+      this.options.onChanged();
+      if (page === this.active) this.expectFrame();
     });
-    page.on("load", () => this.options.onChanged());
+    page.on("load", () => {
+      this.options.onChanged();
+      if (page === this.active) this.expectFrame();
+    });
   }
 
   /** The views are told the browser is gone, and let go. */
@@ -796,7 +965,7 @@ class AgentBrowser {
   private async snapshot(page: Page): Promise<string> {
     const text = await page.locator(":root").ariaSnapshot({ mode: "ai", timeout: BROWSER_LIMITS.actionTimeoutMs });
     this.staleRefs = false;
-    this.lastRefs = new Set([...text.matchAll(/\[ref=(e\d+)\]/g)].map((m) => m[1]));
+    this.lastRefs = snapshotRefs(text);
     return text.length > BROWSER_LIMITS.snapshotChars ? text.slice(0, BROWSER_LIMITS.snapshotChars) + "\n… (cut: use read `find` for an element, or `text` to read)" : text;
   }
 
@@ -860,10 +1029,21 @@ class AgentBrowser {
         await page.goto("about:blank").catch(() => {});
         throw new BrowserFailure(landedCode, landedCode === "forbidden-site" ? `${landed.hostname} is on the list of forbidden sites` : `the page led to ${landed.hostname}, which is out of reach of the browser`);
       }
-      const { url, title } = await this.titled(page);
       const dialog = this.dialogOf(page);
+      /* The check of a bot protection is first a page that examines the
+         browser and, satisfied, loads the site's own a few seconds later
+         (DataDome answers 403 and reloads, Cloudflare shows "Just a
+         moment"): it is waited for like any visitor waits for it, before
+         the page is read — reading it at once told the agent of a wall
+         that was about to open. A challenge that asks for a gesture stays. */
+      let blocked = dialog ? undefined : await botWall(page, status);
+      for (let waited = 0; blocked && waited < BROWSER_LIMITS.wallWaitMs && !this.dialogOf(page); waited += 1_000) {
+        await page.waitForTimeout(1_000);
+        await page.waitForLoadState("domcontentloaded", { timeout: 3_000 }).catch(() => {});
+        blocked = await botWall(page, status);
+      }
+      const { url, title } = await this.titled(page);
       const snapshot = dialog ? "" : await this.snapshot(page);
-      const blocked = dialog ? undefined : await botWall(page, status);
       return { url, title, snapshot, ...(dialog ? { dialog } : {}), ...(blocked ? { blocked } : {}), ...this.pdfsOf(page) };
     });
   }
@@ -883,7 +1063,7 @@ class AgentBrowser {
       const snapshot = await this.snapshot(page);
       if (args.what === "find") {
         const needle = (args.query ?? "").toLowerCase();
-        const lines = snapshot.split("\n").filter((line) => line.toLowerCase().includes(needle) && /\[ref=e\d+\]/.test(line));
+        const lines = snapshot.split("\n").filter((line) => line.toLowerCase().includes(needle) && snapshotRefs(line).size > 0);
         return { url, title, snapshot: lines.length ? lines.map((l) => l.trim()).join("\n") : "" };
       }
       return { url, title, snapshot, ...this.pdfsOf(page) };
@@ -955,13 +1135,15 @@ class AgentBrowser {
         done += 1;
       }
       if (!this.pendingDialog && args.steps.some((s) => s.action === "click" || s.action === "press")) await this.settleClick();
-      await page.waitForLoadState("domcontentloaded", { timeout: 3_000 }).catch(() => {});
-      const { url, title } = await this.titled(page);
-      const dialog = this.dialogOf(page);
+      // A step may have opened a tab, which is now the active one (adopt): the result is its page.
+      const shown = this.active && !this.active.isClosed() ? this.active : page;
+      await shown.waitForLoadState("domcontentloaded", { timeout: 3_000 }).catch(() => {});
+      const { url, title } = await this.titled(shown);
+      const dialog = this.dialogOf(shown);
       const then = args.then ?? "tree";
-      const result: BrowserActResult = { done, url, title, ...(dialog ? { dialog } : {}) };
-      if (then === "tree" && !dialog) result.snapshot = await this.snapshot(page);
-      if (then === "screenshot" && !dialog) result.screenshot = await this.shot(page, {});
+      const result: BrowserActResult = { done, url, title, ...(dialog ? { dialog } : {}), ...(shown !== page ? { newTab: true as const } : {}) };
+      if (then === "tree" && !dialog) result.snapshot = await this.snapshot(shown);
+      if (then === "screenshot" && !dialog) result.screenshot = await this.shot(shown, {});
       return result;
     }).catch((error) => {
       if (error instanceof BrowserFailure) error.message = `${error.message} (${done} of ${args.steps.length} steps played)`;
@@ -972,6 +1154,7 @@ class AgentBrowser {
   private async shot(page: Page, args: { ref?: string; type?: string }): Promise<BrowserScreenshotResult> {
     const type: "png" | "jpeg" = args.type === "png" ? "png" : "jpeg";
     const options = { type, ...(type === "jpeg" ? { quality: 70 } : {}), timeout: BROWSER_LIMITS.actionTimeoutMs, animations: "disabled" as const, scale: "css" as const };
+    if (args.ref && !this.lastRefs.has(args.ref)) throw new BrowserFailure("stale-ref", `[${args.ref}] is not in the last snapshot: read the page again and use its refs`);
     const buffer = args.ref ? await page.locator(`aria-ref=${args.ref}`).screenshot(options) : await page.screenshot(options);
     if (buffer.length > BROWSER_LIMITS.screenshotBytes) throw new BrowserFailure("too-large", "the capture is larger than allowed");
     const { url, title } = await this.titled(page);
@@ -1019,7 +1202,10 @@ class AgentBrowser {
     this.viewers.add(viewer);
     this.lastUsedAt = Date.now();
     viewer.send({ type: "state", state: await this.state() });
+    // The picture the others already have: Chrome sends the next one only when the page changes.
+    if (this.lastFrame && this.lastFrame.page === this.active && this.viewers.has(viewer)) viewer.send(this.lastFrame.message);
     await this.restartCast();
+    this.expectFrame();
     this.options.onChanged();
   }
 
@@ -1035,7 +1221,37 @@ class AgentBrowser {
     for (const v of this.viewers) v.send({ type: "state", state });
   }
 
+  /** A view is owed a picture: when Chrome sends none within a moment — a
+   *  page that does not change, a tab it does not paint — one is taken. */
+  private expectFrame(): void {
+    if (this.viewers.size === 0 || this.closed || this.stillTimer) return;
+    const asked = Date.now();
+    this.stillTimer = setTimeout(() => {
+      this.stillTimer = null;
+      if (this.frameAt < asked) void this.pushStill();
+    }, 900);
+    this.stillTimer.unref();
+  }
+
+  private async pushStill(): Promise<void> {
+    const page = this.active;
+    if (!page || page.isClosed() || this.closed || this.viewers.size === 0) return;
+    try {
+      const buffer = await page.screenshot({ type: "jpeg", quality: 60, timeout: 5_000, scale: "css", caret: "initial" });
+      if (this.active !== page) return;
+      const size = imageSize(buffer, "jpeg");
+      const message = { type: "frame", data: buffer.toString("base64"), width: size.width, height: size.height };
+      this.lastFrame = { page, message };
+      this.frameAt = Date.now();
+      for (const v of this.viewers) v.send(message);
+    } catch {
+      // A page that is going away: the next one sends its own.
+    }
+  }
+
   private stopCast(): void {
+    if (this.stillTimer) clearTimeout(this.stillTimer);
+    this.stillTimer = null;
     const cast = this.cast;
     this.cast = null;
     if (!cast) return;
@@ -1050,7 +1266,10 @@ class AgentBrowser {
     if (!page || page.isClosed()) return;
     if (this.cast?.page === page) return;
     this.stopCast();
+    if (this.lastFrame?.page !== page) this.lastFrame = null;
     try {
+      // Chrome paints the tab in front only: the active one is put there.
+      await page.bringToFront().catch(() => {});
       const cdp = await this.context!.newCDPSession(page);
       const cast = { page, cdp };
       this.cast = cast;
@@ -1058,12 +1277,17 @@ class AgentBrowser {
         if (this.cast !== cast) return;
         cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {});
         const message = { type: "frame", data: frame.data, width: frame.metadata.deviceWidth, height: frame.metadata.deviceHeight };
+        this.lastFrame = { page, message };
+        this.frameAt = Date.now();
         for (const v of this.viewers) v.send(message);
       });
       const size = this.viewport(page);
       await cdp.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 });
+      this.expectFrame();
     } catch {
       this.cast = null;
+      // No stream from this page: the views still get its picture.
+      void this.pushStill();
     }
   }
 
@@ -1321,7 +1545,8 @@ export async function browserStatus(): Promise<BrowserStatus> {
   const prefs = preferences().browser;
   return {
     installed: browserInstalled(),
-    ...(browserInstalled() ? { executable: browserExecutable() } : {}),
+    ...(browserInstalled() ? { executable: browserExecutable(), browser: { kind: browserChoices()[0]!.kind, version: browserVersion(browserExecutable()) } } : {}),
+    ...(chromeInstallable() ? { chromeInstallable: true as const } : {}),
     ...(installing ? { installing: { ...installing } } : {}),
     ...(lastError ? { lastError } : {}),
     open: await listBrowsers(),

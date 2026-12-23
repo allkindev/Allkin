@@ -166,6 +166,7 @@ const ACTION_EVENTS = {
   "homeassistant.failed": ["home", "house-simple", 1],
   "browser.installed": ["browser", "package", 0],
   "browser.install.failed": ["browser", "warning-circle", 0],
+  "browser.start.failed": ["browser", "warning-octagon", 0],
   "browser.opened": ["browser", "browser", 0],
   "browser.closed": ["browser", "x-square", 0],
   "browser.navigated": ["browser", "compass", 0],

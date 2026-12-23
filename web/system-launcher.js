@@ -7,9 +7,13 @@
    with its object icon and a counter where something waits (integrations to
    update, services in error); at the right the integrations' things to open
    as icons with their names, and "Add"; in the foot the sidebar's own foot
-   (the user, the Session button — see "The Session window" below —, the
+   (the version, the Session button — see "The Session window" below —, the
    light / dark switch, the emergency stop), moved there while the window is
-   open. A Reorganize button in the head lets the user order
+   open. The head is the user's since 2026-12-21: the picture, the name and
+   the Allkin account's pill (see "The user at the head" below), no title.
+   Since 2026-12-22 the head has no cross — a press beside the window closes
+   it — and Settings and Help are two icons at its right, out of the list.
+   "Reorganize", the last row of the pages' column, lets the user order
    the pages and hide some (never delete one), the same for every device; see
    "Reorganizing" below. It took the place of the Home panel's System section
    and of the sidebar's Integrations panel. The window under its button is
@@ -35,6 +39,20 @@ const SYSTEM_LAUNCHER_PAGES = [
   { key: "services", label: "nav.services", family: ["#fdba74", "#ea580c", "#9a3412"], draw: "plug", view: "services", open: () => openServicesView(), counter: "serviceErrors" },
   { key: "skills", label: "nav.skills", family: ["#f9a8d4", "#db2777", "#9d174d"], draw: "cap", view: "skills", open: () => openSkillsView() },
 ];
+
+/* System, Settings and Help are icons of the window's head (2026-12-22),
+   never rows of its list nor of its arrangement. */
+const LAUNCHER_HEAD_PAGES = ["system", "settings", "help"];
+/* Backup is a button of the foot, where the version stood (2026-12-23). */
+const LAUNCHER_FOOT_PAGES = ["backup"];
+const LAUNCHER_OUT_OF_LIST = [...LAUNCHER_HEAD_PAGES, ...LAUNCHER_FOOT_PAGES];
+/* Drawn there as bare light glyphs, the tab bar's tools' look (2026-12-22,
+   style B of five): Phosphor's cpu, gear and question. */
+const LAUNCHER_HEAD_GLYPHS = {
+  system: () => `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M152,98H104a6,6,0,0,0-6,6v48a6,6,0,0,0,6,6h48a6,6,0,0,0,6-6V104A6,6,0,0,0,152,98Zm-6,48H110V110h36Zm86,0H214V110h18a6,6,0,0,0,0-12H214V56a14,14,0,0,0-14-14H158V24a6,6,0,0,0-12,0V42H110V24a6,6,0,0,0-12,0V42H56A14,14,0,0,0,42,56V98H24a6,6,0,0,0,0,12H42v36H24a6,6,0,0,0,0,12H42v42a14,14,0,0,0,14,14H98v18a6,6,0,0,0,12,0V214h36v18a6,6,0,0,0,12,0V214h42a14,14,0,0,0,14-14V158h18a6,6,0,0,0,0-12Zm-30,54a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2H200a2,2,0,0,1,2,2Z"/></g></svg>`,
+  settings: () => hubSvg("gear"),
+  help: () => `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M138,180a10,10,0,1,1-10-10A10,10,0,0,1,138,180ZM128,74c-21,0-38,15.25-38,34v4a6,6,0,0,0,12,0v-4c0-12.13,11.66-22,26-22s26,9.87,26,22-11.66,22-26,22a6,6,0,0,0-6,6v8a6,6,0,0,0,12,0v-2.42c18.11-2.58,32-16.66,32-33.58C166,89.25,149,74,128,74Zm102,54A102,102,0,1,1,128,26,102.12,102.12,0,0,1,230,128Zm-12,0a90,90,0,1,0-90,90A90.1,90.1,0,0,0,218,128Z"/></g></svg>`,
+};
 
 /** The object icon of a page. */
 function launcherObjectIcon(page) {
@@ -73,7 +91,7 @@ function loadLauncherMenu() {
 function launcherArrangedPages() {
   const order = launcher.menu?.order ?? [];
   const hidden = new Set(launcher.menu?.hidden ?? []);
-  const byKey = new Map(SYSTEM_LAUNCHER_PAGES.map((page) => [page.key, page]));
+  const byKey = new Map(SYSTEM_LAUNCHER_PAGES.filter((page) => !LAUNCHER_OUT_OF_LIST.includes(page.key)).map((page) => [page.key, page]));
   const pages = [];
   for (const key of order) {
     if (byKey.has(key)) {
@@ -137,6 +155,7 @@ async function openSystemLauncher() {
   });
   if (!shown) return;
   const { modal, head, body } = shown;
+  fillLauncherUserHead(head);
   const pages = document.createElement("div");
   pages.className = "anchored-items launcher-pages";
   const apps = document.createElement("div");
@@ -167,6 +186,13 @@ async function openSystemLauncher() {
     })
     .catch(() => {});
   const services = api("/api/services").catch(() => null);
+  // The Allkin account may have been linked or unlinked from another device.
+  void api("/api/settings")
+    .then((settings) => {
+      state.allkinAccount = settings.allkinAccount ?? { connected: false };
+      renderLauncherAccount();
+    })
+    .catch(() => {});
   await loadLauncherMenu();
   if (!open()) return;
   renderLauncherPages();
@@ -178,6 +204,99 @@ async function openSystemLauncher() {
     if (!data || !open()) return;
     const errors = (data.services ?? []).filter((service) => service.status === "error").length;
     setLauncherCount("services", errors, (n) => tn("launcher.serviceErrors", n));
+  });
+}
+
+/* ---- The user at the head (2026-12-21, style A « Carte » of five, with
+   the account's pill of style B) ----------------------------------------
+   The window's head is the user's: the picture, well in sight — a click
+   opens Settings › Account and security —, the name at its right, and under
+   it a pill that says whether an Allkin account is linked (« Se connecter »
+   in it when none is). The window keeps its name for the readers of the
+   screen (aria-label), no title is drawn. */
+function fillLauncherUserHead(head) {
+  head.classList.add("launcher-user-head");
+  head.querySelector(".modal-icon")?.remove();
+  head.querySelector(".modal-title")?.remove();
+  head.querySelector(".modal-head-meta")?.remove();
+  // No cross: a press beside the window, Escape or the logo close it.
+  head.querySelector(".modal-close")?.remove();
+  const user = document.createElement("div");
+  user.className = "launcher-user";
+  const picture = document.createElement("button");
+  picture.type = "button";
+  picture.className = "sm-avatar launcher-avatar";
+  picture.id = "launcher-user-avatar";
+  picture.title = t("settings.nav.account");
+  picture.setAttribute("aria-label", t("settings.nav.account"));
+  renderUserAvatar(picture);
+  picture.addEventListener("click", () => {
+    closeAnchoredWindow();
+    openSettingsView("account", "settings-identity-group");
+  });
+  const text = document.createElement("div");
+  text.className = "launcher-user-text";
+  const name = document.createElement("b");
+  name.className = "launcher-user-name";
+  name.textContent = el("sm-user-name").textContent || state.userName || "Allkin";
+  name.title = name.textContent;
+  const pill = document.createElement("span");
+  pill.id = "launcher-acct";
+  text.append(name, pill);
+  user.append(picture, text);
+  head.prepend(user);
+  renderLauncherAccount();
+}
+
+/** The pill of the Allkin account, from `state.allkinAccount` (GET
+ *  /api/settings, read again at each opening; Settings › Account and security
+ *  keeps it current). Nothing while it is not known. Linked: the logo, the
+ *  words, a dot — green when the subscription is active, amber when it waits
+ *  for something, grey when cancelled —, the address in its tooltip, a click
+ *  opening the account's card. None: the words and « Se connecter ». */
+function renderLauncherAccount() {
+  const old = document.getElementById("launcher-acct");
+  if (!old) return;
+  const account = state.allkinAccount;
+  const linked = Boolean(account?.connected);
+  const pill = document.createElement(linked ? "button" : "span");
+  pill.id = "launcher-acct";
+  pill.className = `launcher-acct${account ? "" : " hidden"}${linked ? "" : " is-off"}`;
+  old.replaceWith(pill);
+  if (!account) return;
+  const logo = document.createElement("img");
+  logo.className = "launcher-acct-logo";
+  logo.src = "/logo.webp";
+  logo.alt = "";
+  const words = document.createElement("span");
+  words.className = "launcher-acct-words";
+  if (!linked) {
+    words.textContent = t("launcher.account.none");
+    const connect = document.createElement("button");
+    connect.type = "button";
+    connect.className = "launcher-acct-connect";
+    connect.textContent = t("settings.general.allkinAccount.connect");
+    connect.addEventListener("click", () => {
+      closeAnchoredWindow();
+      openAllkinAccountDialog();
+    });
+    pill.append(logo, words, connect);
+    return;
+  }
+  pill.type = "button";
+  const kind = account.status === "active" ? (account.subscribed ? "ok" : "warn") : account.status === "cancelled" ? "off" : "warn";
+  const word = document.createElement("b");
+  word.textContent = account.status === "active" || !account.status ? t("launcher.account.linked") : allkinAccountStatusLabel(account);
+  // The logo says Allkin: the pill says the state alone, the account in its tooltip.
+  words.appendChild(word);
+  const dot = document.createElement("i");
+  dot.className = `launcher-acct-dot is-${kind}`;
+  dot.setAttribute("aria-hidden", "true");
+  pill.append(logo, words, dot);
+  pill.title = account.email ? `${t("launcher.account.label")} — ${account.email}` : t("launcher.account.label");
+  pill.addEventListener("click", () => {
+    closeAnchoredWindow();
+    openSettingsView("account", "settings-identity-group");
   });
 }
 
@@ -205,18 +324,34 @@ function renderLauncherPages() {
   tools.replaceChildren();
   if (!launcher.editing) {
     for (const { page, hidden } of arranged) if (!hidden) pages.appendChild(launcherPageButton(page));
+    // Reorganize: a quiet row at the foot of the column.
     const reorder = document.createElement("button");
     reorder.type = "button";
-    reorder.className = "secondary launcher-reorder";
-    reorder.title = t("launcher.reorder");
-    reorder.setAttribute("aria-label", t("launcher.reorder"));
-    reorder.innerHTML = LAUNCHER_GRIP;
+    reorder.className = "anchored-item launcher-reorder";
+    reorder.innerHTML = `<span class="anchored-ico">${LAUNCHER_GRIP}</span><span class="anchored-name"></span>`;
+    reorder.querySelector(".anchored-name").textContent = t("launcher.reorder");
     reorder.addEventListener("click", () => {
       launcher.editing = true;
       renderLauncherPages();
       anchored.backdrop?.querySelector(".launcher-grip")?.focus({ preventScroll: true });
     });
-    tools.appendChild(reorder);
+    pages.appendChild(reorder);
+    for (const key of LAUNCHER_HEAD_PAGES) {
+      const page = SYSTEM_LAUNCHER_PAGES.find((entry) => entry.key === key);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "launcher-head-page";
+      button.dataset.page = key;
+      button.title = t(page.label);
+      button.setAttribute("aria-label", t(page.label));
+      button.innerHTML = LAUNCHER_HEAD_GLYPHS[key]();
+      button.addEventListener("click", () => {
+        closeAnchoredWindow();
+        page.open();
+      });
+      if (page.view) bindToolRowMenu(button, { agentId: null, kind: page.view, path: null, name: "" }, page.open);
+      tools.appendChild(button);
+    }
   } else {
     const shown = arranged.filter((entry) => !entry.hidden);
     const hidden = arranged.filter((entry) => entry.hidden);
@@ -493,7 +628,7 @@ function markSystemLauncherCurrent() {
   if (!anchoredWindowOpen("system")) return;
   const view = state.systemView;
   for (const page of SYSTEM_LAUNCHER_PAGES) {
-    anchored.backdrop.querySelector(`.anchored-item[data-page="${page.key}"]`)?.classList.toggle("is-current", Boolean(page.view) && page.view === view);
+    anchored.backdrop.querySelector(`[data-page="${page.key}"]:is(.anchored-item, .launcher-head-page)`)?.classList.toggle("is-current", Boolean(page.view) && page.view === view);
   }
 }
 
@@ -503,9 +638,11 @@ function markSystemLauncherCurrent() {
    Sign out, Restart Allkin, Restart the machine. It took the place of the
    Session group of Settings › Account and security (the owner's request).
    Lock and Sign out act at once, as their buttons of the Settings did; the two
-   restarts are the machine's own gestures (machine.js) — each asks first, in
-   its window, and is offered only when the server can do it. Never a
-   shutdown. */
+   restarts are the machine's own gestures (machine.js), offered only when the
+   server can do them. Never a shutdown.
+   One line per entry since 2026-12-22 — its glyph and its name, what it does in
+   the tooltip. Restart the machine unfolds in place: what it interrupts, and
+   the word to type (machineRebootForm); nothing else asks for a word. */
 const SESSION_SIGN_OUT_ICON = `<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${ACTION_GLYPHS["sign-out"]}"/></g></svg>`;
 
 async function openSessionWindow() {
@@ -547,66 +684,85 @@ async function openSessionWindow() {
       return;
     }
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const entries = [...list.querySelectorAll("button:not(:disabled)")];
+    const entries = [...list.querySelectorAll("button.session-action")];
     const at = entries.indexOf(document.activeElement);
     if (!entries.length) return;
     e.preventDefault();
     entries[(at + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length].focus();
   };
 
-  /** An entry: its glyph on a tile, its name, what it does under it. */
+  /** An entry: its glyph and its name on one line, what it does in its tooltip. */
   const entry = ({ iconHtml, title, note, meta = "", disabled = false, warn = false, onClick }) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = `session-action${warn ? " is-warn" : ""}`;
-    button.disabled = disabled;
-    const icon = document.createElement("span");
-    icon.className = "session-action-ico";
-    icon.innerHTML = iconHtml;
-    const text = document.createElement("span");
-    text.className = "session-action-text";
-    const name = document.createElement("b");
+    button.title = note;
+    if (disabled) button.setAttribute("aria-disabled", "true");
+    button.innerHTML = iconHtml;
+    const name = document.createElement("span");
+    name.className = "session-action-name";
     name.textContent = title;
-    const what = document.createElement("span");
-    what.textContent = note;
-    text.append(name, what);
-    button.append(icon, text);
+    button.appendChild(name);
     if (meta) {
       const pill = document.createElement("span");
       pill.className = "session-action-meta";
       pill.textContent = meta;
       button.appendChild(pill);
     }
-    button.addEventListener("click", () => {
-      close();
-      onClick();
-    });
+    button.addEventListener("click", () => onClick(button));
     list.appendChild(button);
+    return button;
+  };
+  const leave = (action) => () => {
+    close();
+    void action();
   };
 
   // Without an unlock code, locking would ask for the full password, like
-  // signing out: the entry is there, greyed, with why.
+  // signing out: the entry is there, greyed, and says why when pressed.
   const hasPin = Boolean(authState.hasPin);
   entry({
     iconHtml: hubSvg("lock"),
     title: t("session.lock.title"),
     note: hasPin ? t("session.lock.note") : t("session.lock.needsCode"),
     disabled: !hasPin,
-    onClick: () => void lockNow(),
+    onClick: hasPin ? leave(lockNow) : () => showToast(t("session.lock.needsCode"), "ko"),
   });
-  entry({ iconHtml: SESSION_SIGN_OUT_ICON, title: t("session.logout.title"), note: t("session.logout.note"), onClick: () => void signOutNow() });
+  entry({ iconHtml: SESSION_SIGN_OUT_ICON, title: t("session.logout.title"), note: t("session.logout.note"), onClick: leave(signOutNow) });
+  if (can("restart-allkin") || can("reboot")) {
+    const rule = document.createElement("hr");
+    rule.className = "session-rule";
+    list.appendChild(rule);
+  }
   if (can("restart-allkin")) {
-    entry({ iconHtml: hubSvg("restart"), title: t("machine.menu.restartAllkin"), note: t("session.restartAllkin.note"), onClick: () => void confirmAllkinRestart() });
+    entry({ iconHtml: hubSvg("restart"), title: t("machine.menu.restartAllkin"), note: t("session.restartAllkin.note"), onClick: leave(confirmAllkinRestart) });
   }
   if (can("reboot")) {
-    entry({
+    const box = document.createElement("div");
+    box.className = "session-reboot";
+    const button = entry({
       iconHtml: machineIcon("power"),
       title: t("machine.menu.reboot.ok"),
       note: t("session.reboot.note"),
       meta: info.rebootRequired ? t("machine.menu.toDo") : "",
       warn: Boolean(info.rebootRequired),
-      onClick: () => void confirmMachineReboot(),
+      onClick: () => {
+        const open = box.querySelector("form");
+        button.setAttribute("aria-expanded", String(!open));
+        box.classList.toggle("is-open", !open);
+        if (open) {
+          open.remove();
+          return;
+        }
+        const form = machineRebootForm(info, close);
+        box.appendChild(form);
+        form.querySelector("input").focus();
+        box.scrollIntoView({ block: "nearest" });
+      },
     });
+    button.setAttribute("aria-expanded", "false");
+    box.appendChild(button);
+    list.appendChild(box);
   }
 
   document.body.appendChild(backdrop);
@@ -615,8 +771,12 @@ async function openSessionWindow() {
     if (e.target === backdrop) close();
   });
   document.addEventListener("keydown", onKey, true);
-  requestAnimationFrame(() => list.querySelector("button:not(:disabled)")?.focus({ preventScroll: true }));
+  requestAnimationFrame(() => list.querySelector('button:not([aria-disabled="true"])')?.focus({ preventScroll: true }));
 }
 
 el("sm-session-btn").addEventListener("click", () => void openSessionWindow());
+el("sm-backup-btn").addEventListener("click", () => {
+  closeAnchoredWindow();
+  void openBackupModal();
+});
 el("menu-btn").addEventListener("click", () => void openSystemLauncher());

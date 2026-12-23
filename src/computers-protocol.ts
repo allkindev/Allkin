@@ -19,8 +19,12 @@
 export interface ComputerCapabilities {
   /** Run a command in the shell of the system. */
   commands: boolean;
-  /** Read, list and write files. */
+  /** Read, list and write files anywhere the client leaves in reach: the
+   *  user's own choice in the client, off by default since `remoteVersion` 4. */
   files: boolean;
+  /** Read, list and write in the folders the user chose, and only there
+   *  (`remoteVersion` 4, computer-folder.ts): requests carry a `scope`. */
+  folders: boolean;
   /** Run a command as administrator (the system's own prompt, on the PC). */
   admin: boolean;
   /** Take a screenshot (lot 3, not served yet). */
@@ -215,6 +219,13 @@ export type ComputerFailureCode =
   | "locked"
   | "not-found"
   | "too-large"
+  /* A folder of the PC (computer-folder.ts, `remoteVersion` 4): the path
+     leaves it, holds a secret, is written while read only; the folder is
+     gone, taken back or unknown to the client. */
+  | "outside"
+  | "protected"
+  | "read-only"
+  | "scope-gone"
   | "unsupported"
   /* The screen (lot 3): the person at the PC moved the mouse or typed, the
      secure desktop (UAC) or a DRM frame holds the screen, no display to show. */
@@ -244,6 +255,8 @@ export interface ComputerFolderEntry {
   kind: "file" | "folder" | "link" | "other";
   size?: number;
   modified?: string;
+  /** Shown by its name, never opened: a secret of the folder. */
+  protected?: boolean;
 }
 
 export interface ComputerFolderResult {
@@ -321,6 +334,7 @@ export function readCapabilities(value: unknown): ComputerCapabilities {
   return {
     commands: v.commands === true,
     files: v.files === true,
+    folders: v.folders === true,
     admin: v.admin === true,
     screenView: v.screenView === true,
     screenControl: v.screenControl === true,

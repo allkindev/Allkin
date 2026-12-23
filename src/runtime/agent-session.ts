@@ -23,7 +23,8 @@ import { createRunCommandMcpServer, type CommandExecutedRecord } from "../run-co
 import { ensureAgentDataDir } from "../agent-data.js";
 import { createValidateCommandHook, RUN_COMMAND_TOOL_NAME, type ValidationState } from "../validate-command-hook.js";
 import { BROWSER_ACT_TOOL_NAME, BROWSER_SERVER_NAME, createValidateBrowserHook, type BrowserRefNames, type BrowserValidationState } from "../browser-tool.js";
-import { COMPUTER_APPROVED_TOOL_NAMES, COMPUTERS_SERVER_NAME, createValidateComputerHook, type ComputerLink, type ComputerRefNames, type ComputerValidationState } from "../computers-tool.js";
+import { COMPUTER_APPROVED_TOOL_NAMES, COMPUTER_SESSION_TOOL_NAMES, COMPUTERS_SERVER_NAME, createValidateComputerHook, type ComputerLink, type ComputerRefNames, type ComputerValidationState } from "../computers-tool.js";
+import type { ComputerFolderAccess } from "../computer-folder.js";
 import { createValidateSshHook, SSH_TOOL_NAMES, type SshValidationState } from "../ssh-tool.js";
 import { createValidateHaHook, HA_COMMAND_TOOL_NAME, HA_LISTEN_TOOL_NAME, HA_TOOL_NAMES, type HaValidationState } from "../ha-tool.js";
 import { createValidateGmailHook, GMAIL_TOOL_NAMES } from "../gmail-tool.js";
@@ -568,6 +569,9 @@ export interface AgentSessionOptions {
   /** The names of the elements of each computer's last tree, shared with the
    *  tools (computers-tool.ts): what the card says a gesture acts on. */
   computerRefNames?: ComputerRefNames;
+  /** The folder of one of those computers the conversation is confined to
+   *  (computer-folder.ts), shared with the tools, read at each call. */
+  computerFolder?: ComputerFolderAccess;
   /** The agent's browser (browser-tool.ts): browser_act is mounted by the
    *  worker, this mounts the card before each sequence — "for this session,
    *  on this site" at most. `refs`: what the last snapshot named, shared
@@ -736,9 +740,10 @@ export class AgentSession extends EventEmitter {
   private readonly skillValidation: SkillScriptValidationState = { approvedSkills: new Set() };
   private readonly skillScripts?: { skillIds: () => string[]; autoApproveCommands: () => string[] };
   /** "Approve for this session" given on a computer's card (computers-tool.ts). */
-  private readonly computerValidation: ComputerValidationState = { autoApproveSession: false };
+  private readonly computerValidation: ComputerValidationState = { approvedTools: new Set() };
   private readonly computers?: ComputerLink;
   private readonly computerRefNames: ComputerRefNames;
+  private readonly computerFolder?: ComputerFolderAccess;
   /** "For this session, on this site" given on a sequence's card (browser-tool.ts). */
   private readonly browserValidation: BrowserValidationState = { approvedSites: new Set() };
   private readonly browser?: { refs: BrowserRefNames };
@@ -809,6 +814,7 @@ export class AgentSession extends EventEmitter {
     this.gmail = options.gmail;
     this.skillScripts = options.skillScripts;
     this.computerRefNames = options.computerRefNames ?? new Map();
+    this.computerFolder = options.computerFolder;
     this.browser = options.browser;
     this.extraAllowedTools = options.extraAllowedTools ?? [];
     this.postToolHooks = options.postToolHooks ?? [];
@@ -1019,12 +1025,24 @@ export class AgentSession extends EventEmitter {
    *  instance, "none" is said only when an earlier one was told. */
   private workFolderNote(): string | null {
     const work = this.workFolder?.() ?? null;
-    const key = work ? `${work.path}|${work.readOnly ? "read" : "write"}` : "none";
+    const onComputer = work ? null : (this.computerFolder?.current() ?? null);
+    const key = work
+      ? `${work.path}|${work.readOnly ? "read" : "write"}`
+      : onComputer
+        ? `${onComputer.computer.id}|${onComputer.path}|${onComputer.mode}`
+        : "none";
     const before = this.toldWorkFolder;
     this.toldWorkFolder = key;
     if (before === key) return null;
     if (before === undefined && !work && !readHistory(this.sessionPath).some((event) => event.type === "work_folder")) return null;
     const own = ensureAgentDataDir(this.agentId);
+    if (onComputer) {
+      return (
+        `[Allkin] The user confined this conversation to a folder of their computer "${onComputer.computer.name}": "${onComputer.name}" — ${onComputer.mode === "read" ? "read only: do not change anything in it" : "read and write"}. ` +
+        "Work there with list_computer_folder, read_computer_file and write_computer_file, giving paths relative to that folder (an empty path is the folder itself): listing and reading in it ask nothing, each write is a card. " +
+        `Nothing else of that computer is reachable while it is set: no path outside, no command, no screen, no browser of it. Your file tools and your commands on Allkin's machine keep working in your own folder (${own}).`
+      );
+    }
     if (!work) {
       return `[Allkin] The user removed the work folder of this conversation. Relative paths of your file tools, and your commands, start again in your own folder (${own}).`;
     }
@@ -1051,7 +1069,11 @@ export class AgentSession extends EventEmitter {
     if (!pending) return;
     this.pendingApprovals.delete(requestId);
     if (approved && forSession) {
-      if (pending.tool && (COMPUTER_APPROVED_TOOL_NAMES as readonly string[]).includes(pending.tool)) this.computerValidation.autoApproveSession = true;
+      // A computer: that tool only, and never one whose card is answered each
+      // time (a file, a gesture) — whatever the page says.
+      if (pending.tool && (COMPUTER_APPROVED_TOOL_NAMES as readonly string[]).includes(pending.tool)) {
+        if (COMPUTER_SESSION_TOOL_NAMES.includes(pending.tool)) this.computerValidation.approvedTools.add(pending.tool);
+      }
       // A sequence in the browser: that site only, for the rest of the session.
       else if (pending.browserSite) this.browserValidation.approvedSites.add(pending.browserSite);
       // An SSH service: that machine only, for the rest of the session.
@@ -1691,7 +1713,7 @@ export class AgentSession extends EventEmitter {
        switch of its own. The tools are the worker's to mount; the hook
        follows them. */
     if (this.computers) {
-      const computerHook = createValidateComputerHook(this.computers, this.sessionPath, this.computerValidation, (proposal) => this.requestApproval(proposal), this.computerRefNames);
+      const computerHook = createValidateComputerHook(this.computers, this.sessionPath, this.computerValidation, (proposal) => this.requestApproval(proposal), this.computerRefNames, this.computerFolder);
       for (const nom of COMPUTER_APPROVED_TOOL_NAMES) preToolUseHooks.push({ matcher: nom, hooks: [computerHook] });
     }
 

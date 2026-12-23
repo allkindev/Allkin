@@ -69,7 +69,7 @@ async function transcribe(service: ServiceConnection, model: string, request: Tr
       await call(service, "POST", "/v1/transcriptions", {
         model,
         file_id: file.id,
-        enable_speaker_diarization: true,
+        enable_speaker_diarization: request.oneSpeaker !== true,
         ...(request.language ? { language_hints: [shortLanguage(request.language)] } : {}),
       })
     ).json()) as Transcription;

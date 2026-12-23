@@ -29,25 +29,6 @@ export function agentAvatarPath(agentId: string, ext: AvatarExt): string {
   return join(agentDir(agentId), `avatar.${ext}`);
 }
 
-/**
- * The prompt for an avatar drawn by the image service (the agent's profile):
- * what the agent is for, then what the user asked for, if anything. Written
- * for the model, in English, once. No name in it: an image model tends to
- * paint a name as letters.
- */
-export function avatarPrompt(agent: { description?: string }, wish: string): string {
-  const role = (agent.description ?? "").trim().slice(0, 300);
-  return [
-    "Square profile picture (avatar) for an AI assistant.",
-    role ? `What the assistant does: ${role}.` : "",
-    wish ? `What the user wants: ${wish}` : "A friendly, distinctive character or emblem that suits this role.",
-    "One centred subject, clean simple background, soft light, vivid colours, polished digital illustration.",
-    "No text, no letters, no words, no watermark, no frame.",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
 export function findAgentAvatar(agentId: string): { path: string; ext: AvatarExt } | null {
   for (const ext of EXTENSIONS) {
     const path = agentAvatarPath(agentId, ext);

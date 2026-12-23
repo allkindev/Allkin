@@ -29,6 +29,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { dirname, join } from "node:path";
 import { CACHE_DIR, PLUGINS_DIR, readConfig } from "./config.js";
 import { listFolderFiles, MAX_FILE_BYTES, parseCatalogueFiles, type CatalogueFile } from "./catalogue-files.js";
+import { parseAvatarLibrary, type AvatarLibraryEntry } from "./avatars-store.js";
 import { parseSkillCatalogueEntry, type SkillCatalogueEntry } from "./skills-store.js";
 import { t, currentLanguage } from "./i18n.js";
 import {
@@ -112,6 +113,8 @@ export interface PluginCatalogue {
   skills: SkillCatalogueEntry[];
   /** The agents the same catalogue lists (2026-10-27), read the same way. */
   agents: AgentCatalogueEntry[];
+  /** The libraries of avatars the same catalogue lists (2026-12-22). */
+  avatars: AvatarLibraryEntry[];
   source: CatalogueSource;
   fetchedAt: string;
   /** Root of the raw files of the source — the first one, for a merged catalogue. */
@@ -319,7 +322,8 @@ function readCache(repo: RemoteRepo, source: CatalogueSource): { result: PluginC
       validation: repoValidates(repo.id) ? ALLKIN_VALIDATION : PENDING,
     }));
     const agents = (Array.isArray(cached.agents) ? cached.agents : []).map((a) => ({ ...a, repo: repo.id, repoName: repo.name, repoUrl: repo.url }));
-    return { result: { ...cached, plugins, skills, agents, source }, ageMs: Date.now() - Date.parse(cached.fetchedAt) };
+    const avatars = (Array.isArray(cached.avatars) ? cached.avatars : []).map((l) => ({ ...l, repo: repo.id, repoUrl: repo.url }));
+    return { result: { ...cached, plugins, skills, agents, avatars, source }, ageMs: Date.now() - Date.parse(cached.fetchedAt) };
   } catch {
     return undefined;
   }
@@ -391,7 +395,7 @@ async function fetchRemoteCatalogue(repo: RemoteRepo, refresh: boolean, strict =
 
   // Read at the latest commit when the source allows it: see pinnedRoot.
   const filesUrl = (await pinnedRoot(repo.url)) ?? undefined;
-  let container: { schemaVersion?: unknown; plugins?: unknown; skills?: unknown; agents?: unknown };
+  let container: { schemaVersion?: unknown; plugins?: unknown; skills?: unknown; agents?: unknown; avatars?: unknown };
   try {
     const catalogueUrl = `${filesUrl ?? repo.url}/catalogue.json`;
     const bytes = await fetchBytes(catalogueUrl, CATALOGUE_MAX_BYTES, strict);
@@ -466,10 +470,22 @@ async function fetchRemoteCatalogue(repo: RemoteRepo, refresh: boolean, strict =
     }
   }
 
+  // The libraries of avatars of the same file.
+  const avatars: AvatarLibraryEntry[] = [];
+  for (const raw of Array.isArray(container.avatars) ? container.avatars : []) {
+    try {
+      const library = parseAvatarLibrary(raw);
+      if (!avatars.some((l) => l.id === library.id)) avatars.push({ ...library, repo: repo.id, repoUrl: repo.url, ...(filesUrl ? { filesUrl } : {}) });
+    } catch {
+      // Left out, like a malformed plugin entry.
+    }
+  }
+
   const result: PluginCatalogue & { verified?: boolean } = {
     plugins,
     skills,
     agents,
+    avatars,
     source: "reseau",
     fetchedAt: new Date().toISOString(),
     repoUrl: repo.url,
@@ -519,6 +535,7 @@ export async function fetchPluginCatalogue({ refresh = false, strict = false, on
   const plugins: PluginCatalogueEntry[] = [];
   const skills: SkillCatalogueEntry[] = [];
   const agents: AgentCatalogueEntry[] = [];
+  const avatars: AvatarLibraryEntry[] = [];
   const failed: string[] = [];
   let firstError: unknown;
   let read = 0;
@@ -563,10 +580,11 @@ export async function fetchPluginCatalogue({ refresh = false, strict = false, on
     read += 1;
     for (const entry of found) if (!plugins.some((p) => p.id === entry.id)) plugins.push(entry);
     for (const entry of foundSkills) if (!skills.some((k) => k.id === entry.id)) skills.push(entry);
+    for (const entry of remote?.avatars ?? []) if (!avatars.some((l) => l.id === entry.id)) avatars.push(entry);
     for (const entry of foundAgents) if (!agents.some((a) => a.id === entry.id)) agents.push(entry);
   }
   if (read === 0 && firstError) throw firstError;
-  return { plugins, skills, agents, source: source ?? "cache", fetchedAt: fetchedAt || new Date().toISOString(), repoUrl: repos[0]!.url ?? repos[0]!.path!, failed };
+  return { plugins, skills, agents, avatars, source: source ?? "cache", fetchedAt: fetchedAt || new Date().toISOString(), repoUrl: repos[0]!.url ?? repos[0]!.path!, failed };
 }
 
 /**

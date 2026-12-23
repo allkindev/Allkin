@@ -51,6 +51,7 @@ const state = {
   activeTabId: null,
   view: null, // vue affichee dans le panneau principal
   userName: "", // nom de l'utilisateur (config.json) — voir l'écran « Bienvenue »
+  allkinAccount: null, // the linked Allkin account (GET /api/settings), null until read: the System window's pill
   defaultModel: "", // modèle des réglages généraux, pour les agents qui n'en ont pas
   systemStats: null, // dernier message "system_stats" reçu (voir connectActivitySocket)
 };
@@ -559,6 +560,15 @@ async function loadAiAccounts() {
   }
 }
 
+/** The accounts last read for the line under the send box: it names the
+ *  agent's account at every redraw, read again at most every half minute. */
+let aiAccountsSeen = { at: 0, list: null };
+
+async function accountLabelOf(agent) {
+  if (!aiAccountsSeen.list || Date.now() - aiAccountsSeen.at > 30_000) aiAccountsSeen = { at: Date.now(), list: await loadAiAccounts() };
+  return compteDeLAgent(aiAccountsSeen.list, agent)?.label ?? "";
+}
+
 /**
  * Fills a select with the AI accounts — each by the name the user gave it in
  * Settings › Agents › AI provider, nothing else (2026-10-28) — and picks `current`, or
@@ -616,7 +626,7 @@ function modelCatalogNote(catalogue) {
 /** Opens the models of `catalogue` under `anchor`. `defaultLabel`: a first
  *  entry for "no model of its own" (the value ""); `extra`: entries after the
  *  models; `onPick(value)` gets a value other than `chosen`. */
-function openModelMenu(anchor, { catalogue, chosen = "", defaultLabel = "", onPick, extra = [] }) {
+function openModelMenu(anchor, { catalogue, chosen = "", defaultLabel = "", onPick }) {
   const models = catalogue?.models ?? [];
   const known = modelEntry(catalogue, chosen);
   const freeform = catalogue?.freeform === true;
@@ -641,7 +651,6 @@ function openModelMenu(anchor, { catalogue, chosen = "", defaultLabel = "", onPi
       // A model the list does not offer stays chosen and visible: without it,
       // the next choice would be the only way back to it.
       chosen && !known ? { label: chosen, value: chosen, active: true, onClick() {} } : null,
-      ...extra,
     ],
     {
       label: t("agent.model.title"),
@@ -851,6 +860,11 @@ function anchoredKey(e) {
   if (e.key === "Escape") {
     e.stopPropagation();
     e.preventDefault();
+    // A menu opened from the window closes first, alone.
+    if (hubMenuAnchor) {
+      closeHubMenu();
+      return;
+    }
     closeAnchoredWindow({ focus: true });
     return;
   }
@@ -3905,7 +3919,7 @@ async function lockNow() {
 // page vide affichée quand plus aucun onglet n'est ouvert.
 
 const VIEW_PANELS = {
-  chat: ["chat-strip", "chat-messages-wrap", "chat-form"],
+  chat: ["chat-messages-wrap", "chat-form"],
   history: ["history-view"],
   overview: ["overview-view"],
   services: ["services-view"],
@@ -4555,6 +4569,11 @@ function activateTab(tab, opts = {}) {
   const split = splitTab();
   if (split && split.id === tab.id) unselectSplit({ render: false });
 
+  // The send box goes to the profile shown, or back home from the one left.
+  // Before the page changes: the thread is set aside with its position.
+  if (tab.kind === "profile") takeComposer(tab.agentId);
+  else returnComposer();
+
   state.activeTabId = tab.id;
   state.currentAgentId = tab.agentId;
   tab.lastActiveAt = Date.now();
@@ -5057,8 +5076,9 @@ function renderTabBar() {
 // name in the tooltip, no cross (2026-10-22, setTabPinned). The window shown
 // is in relief; the one on the right side of a split has its own pill next
 // to the split button and stays out of the strip. When the tabs do not fit,
-// the ones on the right fold into a « +N » chip whose menu lists them (see
-// fitHeaderTabs) — never a pinned one; on a phone the strip collapses to the
+// the strip shows a run of them, slid along to the window shown, and the ones
+// left out are listed by a « +N » chip on their side, before the run or after
+// it (see fitHeaderTabs) — never a pinned one; on a phone the strip collapses to the
 // shown tab alone, named in full even when pinned (is-collapsed), and the
 // Tabs button of the bottom bar is the navigation (openTabSwitcher). Without any tab at all,
 // the header carries the name of the product rather than a hole.
@@ -5104,16 +5124,25 @@ function renderHeaderTabs() {
   fitHeaderTabs();
 }
 
+/** Where the run of tabs shown starts when they do not all fit: the first tab
+ *  of the run, and its place for when that tab is gone. */
+let headerTabsFrom = { id: null, index: 0 };
+
 /**
  * Makes the tabs fit. On a phone the strip collapses to the shown tab. On a
- * larger screen, as many tabs as fit stay; the others, from the right and
- * never the shown one nor a pinned one, fold into a « +N » chip whose menu
- * lists them, each with its icon — a browser with too many tabs does the same.
+ * larger screen, when they do not all fit, the strip shows a run of tabs that
+ * follow each other, in the bar's order, and slides it by as many tabs as it
+ * takes to reach the window shown (2026-12-22) — the tab shown never takes the
+ * place of another one. The tabs before the run are in a « +N » menu at its
+ * head, those after it in another at its end: 1234(56789), then the 6th
+ * chosen, (12)3456(789). A menu never opens for a single tab when sliding by
+ * one more shows it: the 8th chosen, (12345)6789. The pinned tabs always stay,
+ * ahead of the first menu.
  */
 function fitHeaderTabs() {
   const strip = el("header-tabs");
   strip.classList.remove("is-collapsed");
-  strip.querySelector(".header-tabs-more")?.remove();
+  for (const chip of strip.querySelectorAll(".header-tabs-more")) chip.remove();
   const tabs = [...strip.querySelectorAll(".header-tab")];
   for (const node of tabs) node.classList.remove("is-overflow");
   if (isMobileLayout()) {
@@ -5123,32 +5152,99 @@ function fitHeaderTabs() {
   const foldable = tabs.filter((node) => !node.classList.contains("is-pinned"));
   const fits = () => strip.scrollWidth <= strip.clientWidth + 1;
   if (foldable.length <= 1 || fits()) return;
-  const more = document.createElement("button");
-  more.type = "button";
-  more.className = "header-tabs-more";
-  more.setAttribute("aria-haspopup", "menu");
-  strip.appendChild(more);
-  const hidden = [];
-  for (let i = foldable.length - 1; i >= 0 && !fits(); i--) {
-    if (foldable[i].classList.contains("active")) continue;
-    foldable[i].classList.add("is-overflow");
-    hidden.unshift(foldable[i]);
-    more.textContent = `+${hidden.length}`;
-  }
-  if (hidden.length === 0) {
-    more.remove();
+  const last = foldable.length - 1;
+  const head = headerTabsChip();
+  const tail = headerTabsChip();
+  foldable[0].before(head);
+  foldable[last].after(tail);
+
+  /** Shows the tabs from one place to another, and says whether they fit. */
+  const show = (from, to) => {
+    if (from < 0 || to > last) return false;
+    foldable.forEach((node, i) => node.classList.toggle("is-overflow", i < from || i > to));
+    head.classList.toggle("hidden", from === 0);
+    tail.classList.toggle("hidden", to === last);
+    head.textContent = `+${from}`;
+    tail.textContent = `+${last - to}`;
+    return fits();
+  };
+  /** The run grown as far as there is room, forward first or backward first. */
+  const grow = (from, to, forward) => {
+    for (const ahead of [forward, !forward]) {
+      if (ahead) while (show(from, to + 1)) to++;
+      else while (show(from - 1, to)) from--;
+    }
+    return [from, to];
+  };
+
+  const shown = foldable.findIndex((node) => node.classList.contains("active"));
+  const remembered = foldable.findIndex((node) => node.dataset.tabId === headerTabsFrom.id);
+  let start = remembered >= 0 ? remembered : Math.min(headerTabsFrom.index, last);
+  if (shown >= 0 && shown < start) start = shown;
+  let [from, to] = grow(start, start, true);
+  // The window shown is further on: the run slides until it ends on it.
+  if (shown > to) [from, to] = grow(shown, shown, false);
+  // A single tab left out on a side, others on the other one: one step more
+  // shows it, unless the window shown would leave the run.
+  let slid = null;
+  if (from > 0 && to === last - 1) slid = grow(last, last, false);
+  else if (from === 1 && to < last) slid = grow(0, 0, true);
+  if (slid && (shown < 0 || (shown >= slid[0] && shown <= slid[1]))) [from, to] = slid;
+  show(from, to);
+  headerTabsFrom = { id: foldable[from].dataset.tabId, index: from };
+  fillHeaderTabsChip(head, foldable.slice(0, from), "start");
+  fillHeaderTabsChip(tail, foldable.slice(to + 1), "end");
+}
+
+/** A « +N » menu of the strip, at one end of the tabs shown. */
+function headerTabsChip() {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "header-tabs-more";
+  chip.setAttribute("aria-haspopup", "menu");
+  return chip;
+}
+
+/** Gives a « +N » menu its tabs; without any, it goes. */
+function fillHeaderTabsChip(chip, nodes, align) {
+  if (nodes.length === 0) {
+    chip.remove();
     return;
   }
-  more.title = tn("tabs.more", hidden.length);
-  more.setAttribute("aria-label", more.title);
-  more.addEventListener("click", (e) => {
+  chip.title = tn("tabs.more", nodes.length);
+  chip.setAttribute("aria-label", chip.title);
+  chip.dataset.side = align;
+  chip.addEventListener("click", (e) => {
     e.stopPropagation();
-    const items = hidden
-      .map((node) => state.tabs.find((tab) => tab.id === node.dataset.tabId))
-      .filter(Boolean)
-      .map((tab) => ({ label: tabLabel(tab), tab, onClick: () => activateTab(tab) }));
-    openHubMenu(more, items, { label: more.title });
+    openHeaderTabsMenu(chip, nodes, align);
   });
+}
+
+/** The tabs of a « +N » menu, each with the cross of the bar's tabs under the
+ *  pointer. Closing one keeps the menu open on what is left of its side: one
+ *  often closes several in a row. */
+function openHeaderTabsMenu(chip, nodes, align, minWidth = 0) {
+  const items = nodes
+    .map((node) => state.tabs.find((tab) => tab.id === node.dataset.tabId))
+    .filter(Boolean)
+    .map((tab) => {
+      const close = headerTabClose(tab, tabLabel(tab));
+      close.addEventListener("click", () => {
+        // The strip was drawn again: its menus are new ones.
+        const menu = el("hub-menu");
+        const { scrollTop, offsetWidth } = menu;
+        const next = document.querySelector(`#header-tabs .header-tabs-more[data-side="${align}"]`);
+        if (!next) return closeHubMenu();
+        const strip = [...document.querySelectorAll("#header-tabs .header-tab:not(.is-pinned)")];
+        const first = strip.findIndex((node) => !node.classList.contains("is-overflow"));
+        const left = strip.filter((node, i) => node.classList.contains("is-overflow") && (align === "start") === i < first);
+        // As wide as before: the next cross comes under the pointer.
+        openHeaderTabsMenu(next, left, align, offsetWidth);
+        menu.scrollTop = scrollTop;
+      });
+      return { label: tabLabel(tab), tab, close, onClick: () => activateTab(tab) };
+    });
+  openHubMenu(chip, items, { label: chip.title, align, minWidth });
 }
 
 /** The icon of a window: its agent's picture for the kinds that wear it,
@@ -5572,7 +5668,8 @@ function headerTabClose(tab, label) {
    the pinned ones, any other among the others. Only the tabs shown count: one
    folded into the « +N » chip has no box — it measured 0, as if it stood left
    of every tab, and the tab dropped landed among the folded ones, out of
-   sight (fixed on 2026-10-22); those keep their order, after the ones shown.
+   sight (fixed on 2026-10-22); those keep their places, before and after the
+   ones shown.
    The click that ends the drag is swallowed (data-dragged). Nothing on a
    collapsed strip: a single tab has nowhere to go. */
 let headerDrag = null;
@@ -5663,14 +5760,17 @@ function commitHeaderTabOrder(drag) {
   }
   const strip = [...drag.others.map((o) => o.node.dataset.tabId)];
   strip.splice(drag.target, 0, drag.node.dataset.tabId);
-  // The bar has its own order; the workspace keeps its own. The group of the
-  // tab reads as it is shown, then come the tabs of the group not shown — the
-  // ones folded into the chip, and the right window of a split, which is not
-  // in the strip — in their order; the other group stays as it was.
+  // The bar has its own order; the workspace keeps its own. The tabs shown
+  // share out the places they held in their group; the ones not shown — those
+  // the chips list, and the right window of a split, which is not in the
+  // strip — keep theirs, and so does the other group.
   const shown = strip.map((id) => state.tabs.find((t) => t.id === id)).filter(Boolean);
   const pinned = Boolean(drag.tab.pinned);
   const bar = barTabs();
-  const group = [...shown, ...bar.filter((t) => Boolean(t.pinned) === pinned && !shown.includes(t))];
+  let next = 0;
+  const group = bar.filter((t) => Boolean(t.pinned) === pinned).map((t) => (shown.includes(t) ? shown[next++] : t));
+  // The run of tabs shown stays where it is, whichever tab now opens it.
+  if (!pinned) headerTabsFrom.id = shown[0]?.id ?? null;
   rankBar(pinned ? [...group, ...bar.filter((t) => !t.pinned)] : [...bar.filter((t) => t.pinned), ...group]);
   renderTabBar();
 }
@@ -6089,6 +6189,10 @@ function dropSplitFrame() {
 /** What the page of the pane tells this one (called from the frame, same
  *  origin). `source` is its window: a frame let go of is no longer heard. */
 window.allkinSplitHost = {
+  /** This PC, when Allkin Client offers its folders: the pane has no client of its own. */
+  computerHere(source) {
+    return source === splitFrame?.contentWindow ? computerRelay.here : null;
+  },
   /** The pane's page is up (after a load): it shows what its address named. */
   ready(source) {
     if (source !== splitFrame?.contentWindow) return;
@@ -7310,6 +7414,9 @@ function renderUserAvatar(target) {
 function renderUserAvatars() {
   renderUserAvatar(el("sm-avatar"));
   renderUserAvatar(el("settings-user-avatar"));
+  // The head of the System window, when it is open (system-launcher.js).
+  const launcherAvatar = document.getElementById("launcher-user-avatar");
+  if (launcherAvatar) renderUserAvatar(launcherAvatar);
   renderSettingsHero();
 }
 
@@ -7378,17 +7485,14 @@ function bindMenuFolds() {
   }
 }
 bindMenuFolds();
-// The pencil on the picture: with a picture, a menu — choose another, take it
-// out —; without one, the choice of a file at once.
+// The pencil on the picture: a menu — the gallery, a file, and take the picture
+// out when there is one.
 el("settings-user-avatar-pick").addEventListener("click", (e) => {
   e.stopPropagation();
-  if (!state.userAvatar?.has) {
-    el("settings-user-avatar-input").click();
-    return;
-  }
   openHubMenu(e.currentTarget, [
+    { label: t("avatars.open"), icon: "users", onClick: () => openAvatarGallery(saveUserAvatar) },
     { label: t("settings.general.photo.choose"), icon: "upload", onClick: () => el("settings-user-avatar-input").click() },
-    { label: t("common.remove"), icon: "trash", danger: true, onClick: () => void removeUserAvatar() },
+    ...(state.userAvatar?.has ? [{ label: t("common.remove"), icon: "trash", danger: true, onClick: () => void removeUserAvatar() }] : []),
   ]);
 });
 for (const id of ["settings-user-name", "settings-login-name"]) el(id).addEventListener("input", () => renderSettingsHero());
@@ -7405,18 +7509,21 @@ el("settings-user-avatar-input").addEventListener("change", async () => {
   }
   if (!cropped) return;
   try {
-    const form = new FormData();
-    form.append("file", cropped);
-    const res = await fetch("/api/user/avatar", { method: "POST", body: form });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || t("common.errorStatus", { status: res.status }));
-    state.userAvatar = { has: true, v: Date.now() };
-    renderUserAvatars();
-    showToast(t("menu.photo.saved"));
+    await saveUserAvatar(cropped);
   } catch (err) {
     showToast(err.message, "ko");
   }
 });
+async function saveUserAvatar(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/user/avatar", { method: "POST", body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || t("common.errorStatus", { status: res.status }));
+  state.userAvatar = { has: true, v: Date.now() };
+  renderUserAvatars();
+  showToast(t("menu.photo.saved"));
+}
 async function removeUserAvatar() {
   try {
     await api("/api/user/avatar", { method: "DELETE" });
@@ -7468,10 +7575,14 @@ async function renderSidebarMenu() {
 
 // The engine is a link: it opens the settings on the choice of the provider.
 el("sm-user-meta")?.addEventListener("click", () => {
-  openSettingsView("agents", "settings-provider-group");
+  openSettingsView("provider", "settings-provider-group");
 });
 
-el("sm-version-btn").addEventListener("click", () => void openAboutModal());
+// The version leads to its group of the settings: the version, its update.
+el("sm-version-btn").addEventListener("click", () => {
+  closeAnchoredWindow();
+  openSettingsView("system", "settings-about-group");
+});
 
 // ---- Workspaces ----
 // A workspace is a list of tabs saved under a name (on the server, see
@@ -8259,7 +8370,7 @@ function buildApprovalActions(p, card) {
         body: JSON.stringify({ sessionId: p.sessionId, requestId: p.requestId, approved }),
       });
       card.classList.add("leaving");
-      resolveProposalCard(p.requestId);
+      resolveProposalCard(p.requestId, approved);
       showToast(t(approved ? "notifications.approved" : "notifications.refused", { name: p.name }));
     } catch (err) {
       showToast(err.message, "ko");
@@ -8282,11 +8393,10 @@ function buildApprovalActions(p, card) {
 
 /** The same proposal, answered elsewhere: its card in the conversation loses
  *  its buttons. */
-function resolveProposalCard(requestId) {
+function resolveProposalCard(requestId, approved) {
   const card = el("chat-messages").querySelector(`.proposal-card[data-request-id="${CSS.escape(requestId)}"]`);
   if (!card) return;
-  card.classList.add("resolved");
-  card.querySelector(".proposal-actions")?.remove();
+  closeProposalCard(card, approved);
 }
 
 function buildNotifRow(n) {
@@ -8620,6 +8730,8 @@ function alertInBrowser(notification) {
 /** Message « notifications » du socket d'activité. */
 function handleNotificationPush(msg) {
   const n = msg.notification;
+  // An update announced, or one that no longer is: the tool of the tab bar follows.
+  if (!n || String(n.kind).includes("update")) void window.refreshUpdates?.();
   // Une réponse de l'agent qu'on regarde est lue sur le moment : pas de
   // pastille pour ce qu'on vient de lire.
   if (n && !n.read && n.agentId && isViewingAgent(n.agentId) && n.kind === "reply") {
@@ -8774,7 +8886,7 @@ function focusPageSearch() {
     el("settings-search").focus();
     return;
   }
-  const fields = [...document.querySelectorAll(".page-bar .hub-search input, .page-bar input[type='search']")].filter((field) => field.getClientRects().length > 0 && !field.disabled);
+  const fields = [...document.querySelectorAll(".page-bar .hub-search input, .page-bar input[type='search'], .page-head .hub-search input")].filter((field) => field.getClientRects().length > 0 && !field.disabled);
   const field = fields.find((f) => f.closest(".split-pane:focus-within")) ?? fields[0];
   if (!field) return;
   field.focus();
@@ -9098,6 +9210,8 @@ async function loadAgents() {
   // The Help page names the agents that know Allkin: one imported or
   // deleted while it is shown changes its field.
   if (state.view === "help") renderHelpAsk();
+  // The Competences page shows the pictures of the agents that use each one.
+  if (state.view === "skills" && skillsState.loaded) renderSkillList();
 }
 
 /* An agent created, deleted, switched off or on anywhere — another tab or
@@ -9517,7 +9631,7 @@ function agentSessionsHead(agentId) {
 async function newSessionFromList(agentId) {
   try {
     await loadAgentSessions(agentId, { force: true });
-    const blank = agentSessions.byAgent.get(agentId)?.sessions.find((s) => !s.title && !s.working);
+    const blank = agentSessions.byAgent.get(agentId)?.sessions.find((s) => s.empty && !s.working);
     if (blank) {
       openChatSession(agentId, blank.id);
       return;
@@ -9597,7 +9711,7 @@ function openAgentSessionMenu(agentId, session, anchor, at) {
       { label: t("common.rename"), icon: "edit", onClick: () => void renameSessionFromList(agentId, session) },
       "sep",
       { label: t("sessions.archive"), icon: "history", onClick: () => void archiveSessionFromList(agentId, session.id) },
-      { label: t("common.delete"), icon: "trash", danger: true, onClick: () => void deleteSessionFromList(agentId, session.id, title) },
+      { label: t("common.delete"), icon: "trash", danger: true, onClick: () => void deleteSessionFromList(agentId, session.id) },
     ],
     { at },
   );
@@ -9627,7 +9741,7 @@ async function renameSessionFromList(agentId, session) {
     showToast(err.message, "ko");
   }
   void loadAgentSessions(agentId, { force: true });
-  void renderStripSessions();
+  void refreshAgentSessions();
 }
 
 async function archiveSessionFromList(agentId, sessionId) {
@@ -9641,10 +9755,10 @@ async function archiveSessionFromList(agentId, sessionId) {
 
 /** Deletes a session for good (DELETE .../sessions/:id/permanent), after the
  *  user confirmed: unlike an archived one, it is in the History no more. */
-async function deleteSessionFromList(agentId, sessionId, title) {
+async function deleteSessionFromList(agentId, sessionId) {
   const ok = await appConfirm({
-    title: t("history.deleteSession.title"),
-    text: t("history.deleteSession.named", { title }),
+    title: t("common.confirmation"),
+    text: t("history.deleteSession.text"),
     okLabel: t("common.delete"),
     danger: true,
   });
@@ -9962,24 +10076,8 @@ function openAgentCategoryPicker(agent, anchor, at) {
 
 // ---- Catégories d'agents (categories-store.ts) ----
 // Chargées une fois au démarrage, puis rechargées après toute modification
-// depuis la page Paramètres — les trois endroits qui en dépendent (filtre de
-// la liste, création d'agent, page Agent) se repeignent à ce moment-là.
-
-function populateCategorySelect(select, emptyLabel) {
-  const previousValue = select.value;
-  select.innerHTML = "";
-  const emptyOption = document.createElement("option");
-  emptyOption.value = "";
-  emptyOption.textContent = emptyLabel;
-  select.appendChild(emptyOption);
-  for (const category of state.categories) {
-    const option = document.createElement("option");
-    option.value = category.id;
-    option.textContent = category.name;
-    select.appendChild(option);
-  }
-  if ([...select.options].some((o) => o.value === previousValue)) select.value = previousValue;
-}
+// in the window of the categories — what depends on them (the filter of the
+// list, the Agent page) is painted again then.
 
 async function loadCategories() {
   try {
@@ -9988,7 +10086,6 @@ async function loadCategories() {
   } catch {
     // Filtre et sélecteurs restent simplement vides — non bloquant.
   }
-  populateCategorySelect(el("agent-new-category"), t("agents.category.none"));
   renderConfigCategory();
   renderAgentCategoryFilterState();
   renderCategorySummary();
@@ -10257,10 +10354,13 @@ function stashShownChat() {
   const container = el("chat-messages");
   // The indicator leaves with its clock; what it showed is kept with the thread.
   const work = state.turnInFlight ? state.work : null;
+  // Read before the thread leaves: an emptied box is at 0. Not on screen, it
+  // reads 0 too: the position remembered for the window stands.
+  const scrollTop = container.getClientRects().length > 0 ? container.scrollTop : null;
   setThinking(false);
   const box = document.createElement("div");
   box.append(...container.childNodes);
-  chatStash.set(renderedChat.sessionId, { box, work, scrollTop: container.scrollTop, workFolder: state.workFolder ?? null, workFile: state.workFile ?? null, goal: state.goal ?? null });
+    chatStash.set(renderedChat.sessionId, { box, work, scrollTop, workFolder: state.workFolder ?? null, workFile: state.workFile ?? null, goal: state.goal ?? null });
   renderedChat = null;
 }
 
@@ -10289,13 +10389,13 @@ function restoreStashedChat(agentId, sessionId, chatTab) {
   applyExchangeVisibility();
   applyAutoApprove();
   // Its own position: the one remembered for the window was another session's.
-  settleScroll(container, { restore: false });
-  container.scrollTop = stash.scrollTop;
+  settleScroll(container, { restore: stash.scrollTop === null });
+  if (stash.scrollTop !== null) container.scrollTop = stash.scrollTop;
   noteChatFoot();
   updateChatScrollArrows();
   renderedChat = { agentId, sessionId };
   markAgentReadIfVisible(agentId);
-  void renderStripSessions();
+  void refreshAgentSessions();
   return true;
 }
 
@@ -10328,6 +10428,7 @@ const chatLoan = { owner: null, markers: new Map() };
 
 /** Puts the thread and the composer into `host`, for `owner`. */
 function borrowChatPanels(host, owner) {
+  returnComposer();
   if (chatLoan.owner && chatLoan.owner !== owner) returnChatPanels(chatLoan.owner);
   chatLoan.owner = owner;
   for (const id of CHAT_PANELS) {
@@ -10362,13 +10463,139 @@ function returnChatPanels(owner) {
 
 const chatPanelsLentTo = () => chatLoan.owner;
 
+/* ---- The send box on an agent's profile (2026-12-22) ----
+   The profile has the send box of the conversation, the same element
+   (#chat-form) moved there: the same menus, files, voice, goal, work folder
+   and model. It writes to a conversation that does not exist yet:
+   state.currentSessionId then holds a name of its own, "fresh:<agent>", and
+   the session is created by the first thing that needs one — a file, a work
+   folder, the message (composerSession) —, never by looking at a profile. */
+const profileComposer = { marker: null, creating: null, kept: new Map() };
+
+const composerOnProfile = () => profileComposer.marker !== null;
+const composerIsFresh = () => String(state.currentSessionId ?? "").startsWith("fresh:");
+
+/** Moves the send box to the profile of `agentId`. */
+function takeComposer(agentId) {
+  if (chatLoan.owner) returnChatPanels(chatLoan.owner);
+  keepProfileSession();
+  closeChatPopovers();
+  // A thread still loading would take the box back to its session.
+  chatLoadToken += 1;
+  setChatLoading(false);
+  stashShownChat();
+  const form = el("chat-form");
+  if (!composerOnProfile()) {
+    profileComposer.marker = document.createComment("composer");
+    form.replaceWith(profileComposer.marker);
+    el("profile-view").appendChild(form);
+  }
+  const kept = profileComposer.kept.get(agentId);
+  state.currentAgentId = agentId;
+  state.currentSessionId = kept?.id ?? `fresh:${agentId}`;
+  state.workFolder = kept?.workFolder ?? null;
+  state.workFile = kept?.workFile ?? null;
+  state.goal = null;
+}
+
+/** What the box needs once the page of the profile is shown. */
+async function showProfileComposer(agentId) {
+  el("chat-form").classList.remove("hidden");
+  ajusterHauteurSaisie(el("chat-input"));
+  void renderComposerReasoning();
+  renderWorkFolderPill();
+  renderContextGauge();
+  composerAgentId = agentId;
+  const sessions = await refreshAgentSessions();
+  // The session kept from an earlier visit was written to, archived or
+  // deleted elsewhere since: the box starts another one.
+  const kept = profileComposer.kept.get(agentId);
+  if (!sessions || !kept || sessions.some((s) => s.id === kept.id && s.status === "active" && !s.title)) return;
+  profileComposer.kept.delete(agentId);
+  if (!composerOnProfile() || state.currentSessionId !== kept.id) return;
+  state.currentSessionId = `fresh:${agentId}`;
+  state.workFolder = null;
+  state.workFile = null;
+  renderWorkFolderPill();
+}
+
+/** The session started from a profile and not written to yet, with its folder:
+ *  found again when that profile is shown again. */
+function keepProfileSession() {
+  if (!composerOnProfile() || !profileComposer.kept.has(state.currentAgentId)) return;
+  profileComposer.kept.set(state.currentAgentId, { id: state.currentSessionId, workFolder: state.workFolder, workFile: state.workFile });
+}
+
+/** Gives the box back to the conversation's page. */
+function returnComposer() {
+  if (!composerOnProfile()) return;
+  keepProfileSession();
+  closeChatPopovers();
+  profileComposer.marker.replaceWith(el("chat-form"));
+  profileComposer.marker = null;
+  el("chat-form").classList.toggle("hidden", state.view !== "chat");
+  if (composerIsFresh()) state.currentSessionId = null;
+}
+
+/** The session the box writes to, created now when there is none yet. */
+async function composerSession() {
+  if (!composerIsFresh()) return state.currentSessionId;
+  const agentId = state.currentAgentId;
+  const fresh = state.currentSessionId;
+  // Two files at once: one session.
+  if (profileComposer.creating?.agentId !== agentId) {
+    const asked = api(`/api/agents/${encodeURIComponent(agentId)}/sessions`, { method: "POST" });
+    const creating = { agentId, asked };
+    profileComposer.creating = creating;
+    const done = () => {
+      if (profileComposer.creating === creating) profileComposer.creating = null;
+    };
+    asked.then(done, done);
+  }
+  const { sessionId } = await profileComposer.creating.asked;
+  if (state.currentSessionId === fresh) {
+    state.currentSessionId = sessionId;
+    profileComposer.kept.set(agentId, { id: sessionId, workFolder: null, workFile: null });
+    if (goalArm?.sessionId === fresh) goalArm.sessionId = sessionId;
+  }
+  return sessionId;
+}
+
+/** Sends from a profile: the window becomes the conversation, on the session
+ *  of the box, and the message leaves from there as any other — with its
+ *  files, its goal, its work file. Whatever fails, it stays in the box. */
+let profileSending = false;
+async function sendFromProfile() {
+  if (profileSending) return;
+  profileSending = true;
+  const agentId = state.currentAgentId;
+  try {
+    const sessionId = await composerSession();
+    if (!composerOnProfile() || state.currentAgentId !== agentId) return;
+    returnComposer();
+    profileComposer.kept.delete(agentId);
+    switchProfileToChat(agentId, { composeSessionId: sessionId });
+    const ready = () => renderedChat?.sessionId === sessionId && state.ws?.readyState === WebSocket.OPEN;
+    for (let i = 0; i < 200 && !ready(); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (activeTab()?.kind !== "chat" || activeTab().agentId !== agentId) return;
+    }
+    if (ready()) el("chat-form").requestSubmit();
+    else showToast(t("chat.send.notConnected"), "ko");
+  } catch (err) {
+    showToast(err.message, "ko");
+  } finally {
+    profileSending = false;
+  }
+}
+
 /**
  * `opts.detached`: the conversation is shown by a window of its own (a view
  * that borrows it), not by the agent's conversation window — whose session
  * stays the one it was.
  */
 async function loadChatContent(agentId, composeSessionId, opts = {}) {
-  renderStrip(agentId);
+  noteChatAgent(agentId);
   // The session asked for: the one just created or resumed, else the one the
   // window is pinned to, else the one it showed when it was left. The server
   // answers with it while it is still active, else with the agent's latest one.
@@ -10392,7 +10619,8 @@ async function loadChatContent(agentId, composeSessionId, opts = {}) {
   // and the one asked for comes back from where it was set aside, if it was —
   // no load, no flicker (2026-11-02). Only while the agent's socket stays
   // open: it kept both current meanwhile.
-  if (renderedChat?.agentId === agentId && wantedSessionId && state.ws?.readyState === WebSocket.OPEN && state.wsAgentId === agentId) {
+  // A profile shown meanwhile has set the thread aside already (takeComposer).
+  if ((!renderedChat || renderedChat.agentId === agentId) && wantedSessionId && state.ws?.readyState === WebSocket.OPEN && state.wsAgentId === agentId) {
     stashShownChat();
     if (restoreStashedChat(agentId, wantedSessionId, chatTab)) return;
   }
@@ -10717,10 +10945,7 @@ function applyAutoApprove() {
   // there is nothing to approve, so the switch is hidden and the banner —
   // which would announce a danger that does not exist — stays away.
   const canAutoApprove = Boolean(agent?.canAdminSystem);
-  el("auto-approve-label").classList.toggle("hidden", !canAutoApprove);
-  el("auto-approve-label").previousElementSibling?.classList.toggle("hidden", !canAutoApprove);
   const actif = canAutoApprove && (agent?.autoApproveAll ?? false);
-  el("auto-approve-checkbox").checked = actif;
 
   const existant = document.getElementById("auto-approve-banner");
   if (!actif) {
@@ -10746,37 +10971,37 @@ function applyAutoApprove() {
   texte.textContent =
     t("chat.autoApprove.on.text");
 
-  /* Éteindre depuis ici, et pas seulement depuis le menu Session : c'est le
-     seul endroit où l'on apprend que le réglage est actif, et un avertissement
-     qui n'offre pas la sortie n'est qu'un reproche. La case du menu reste la
-     référence — on la coche, elle déclenche tout le reste. */
+  /* Turned off from here too, not only from the rights of the "+": this is
+     where one learns that the setting is on, and a warning that offers no
+     way out is only a reproach. */
   const bouton = document.createElement("button");
   bouton.type = "button";
   bouton.className = "banner-action";
   bouton.textContent = t("common.turnOff");
-  bouton.addEventListener("click", () => {
-    const caseMenu = el("auto-approve-checkbox");
-    caseMenu.checked = false;
-    caseMenu.dispatchEvent(new Event("change"));
-  });
+  bouton.addEventListener("click", () => setAutoApprove(false));
 
   banniere.append(titre, texte, bouton);
   el("chat-messages").prepend(banniere);
 }
 
-/** Aligns the thread with the settings of the current agent (the switches
- *  are on the Agent page since 2026-10-16; the band's Display menu is gone). */
+/** What a thread shows of the backstage is on unless switched off (2026-12-21):
+ *  an agent that never had the setting shows it. */
+const showsExchanges = (agent) => agent?.showAgentExchanges !== false;
+const showsServiceCalls = (agent) => agent?.showServiceCalls !== false;
+
+/** Aligns the thread with the settings of the current agent (the switches are
+ *  on the Agent page and in the "+" of the send box). */
 function applyExchangeVisibility() {
   const agent = currentAgent();
-  el("chat-messages").classList.toggle("show-exchanges", agent?.showAgentExchanges ?? false);
-  el("chat-messages").classList.toggle("show-service-calls", agent?.showServiceCalls ?? false);
+  el("chat-messages").classList.toggle("show-exchanges", showsExchanges(agent));
+  el("chat-messages").classList.toggle("show-service-calls", showsServiceCalls(agent));
 }
 
 // ---- The width of the messages ----
 // A reading preference of this device (like the colour theme of the code),
 // not of the agent: two people on the same Allkin may prefer a different
-// width. Its switch is in Settings › This device (2026-10-16; in the band's
-// Display menu until then).
+// width. Its switch is in Settings › This device and, since 2026-12-21, in
+// the "+" of the send box.
 const CHAT_WIDTH_KEY = "allkin.chatFullWidth";
 
 function applyChatWidth(fullWidth) {
@@ -10784,12 +11009,20 @@ function applyChatWidth(fullWidth) {
   el("chat-width-checkbox").checked = fullWidth;
 }
 
-applyChatWidth(localStorage.getItem(CHAT_WIDTH_KEY) === "1");
+function setChatWidth(fullWidth) {
+  localStorage.setItem(CHAT_WIDTH_KEY, fullWidth ? "1" : "0");
+  applyChatWidth(fullWidth);
+}
 
-el("chat-width-checkbox").addEventListener("change", (e) => {
-  const value = e.target.checked;
-  localStorage.setItem(CHAT_WIDTH_KEY, value ? "1" : "0");
-  applyChatWidth(value);
+const chatIsFullWidth = () => localStorage.getItem(CHAT_WIDTH_KEY) === "1";
+
+applyChatWidth(chatIsFullWidth());
+
+el("chat-width-checkbox").addEventListener("change", (e) => setChatWidth(e.target.checked));
+
+// The other half of a split screen, another window of this browser.
+window.addEventListener("storage", (e) => {
+  if (e.key === CHAT_WIDTH_KEY) applyChatWidth(chatIsFullWidth());
 });
 
 // Nouvelle session = refermer la session en cours (sa mémoire vivante côté
@@ -10804,12 +11037,22 @@ el("chat-width-checkbox").addEventListener("change", (e) => {
 // them. Until then the "+" archived the one shown first — "one active session
 // per agent" was the invariant of the whole page. Archiving is now a choice,
 // in the Sessions window.
-el("new-session-btn").addEventListener("click", async () => {
+async function startNewSession() {
   closeChatMenu();
-  // The "+" sits beside Sessions, in the same anchor: its menu, if open, goes.
   closeChatPopovers();
   if (!state.currentAgentId) return;
-  if (!el("chat-messages").querySelector(".msg")) {
+  if (composerOnProfile()) {
+    const agentId = state.currentAgentId;
+    try {
+      const sessionId = await composerSession();
+      profileComposer.kept.delete(agentId);
+      switchProfileToChat(agentId, { composeSessionId: sessionId });
+    } catch (err) {
+      showToast(t("chat.session.createFailed", { message: err.message }), "error");
+    }
+    return;
+  }
+  if (renderedChat && !el("chat-messages").querySelector(".msg")) {
     appendSystemNote(t("chat.session.alreadyBlank"));
     return;
   }
@@ -10819,7 +11062,7 @@ el("new-session-btn").addEventListener("click", async () => {
   } catch (err) {
     appendSystemNote(t("chat.session.createFailed", { message: err.message }));
   }
-});
+}
 
 // ---- Sessions: compacting the conversation ----
 // As Claude Code's /compact (2026-11-18): the engine summarises what it holds
@@ -10827,8 +11070,9 @@ el("new-session-btn").addEventListener("click", async () => {
 // request only leaves here; what came of it arrives like a turn: the work
 // indicator, then the "Context" line of the thread (context_compacted), or
 // the engine's own message saying why not.
-el("compact-session-btn").addEventListener("click", async () => {
+async function compactSession() {
   closeChatMenu();
+  closeChatPopovers();
   const agentId = state.currentAgentId;
   const sessionId = state.currentSessionId;
   if (!agentId || !sessionId) return;
@@ -10857,7 +11101,7 @@ el("compact-session-btn").addEventListener("click", async () => {
   if (state.currentAgentId !== agentId || state.currentSessionId !== sessionId) return;
   if (state.turnInFlight && state.work) state.work.queued += 1;
   setThinking(true);
-});
+}
 
 // ---- Sessions: resuming an archived conversation ----
 // Brings the session back among the agent's active ones (the others stay as
@@ -10884,15 +11128,22 @@ async function archiveSession(agentId, sessionId) {
  *  the conversation that showed it loads what the server serves next, and
  *  the lists that name it are read again. */
 function sessionLeft(agentId, sessionId) {
-  const pinned = findTab(agentId, "chat", sessionId);
-  if (pinned) closeTab(pinned);
-  chatStash.delete(sessionId);
-  if (state.currentAgentId === agentId && state.currentSessionId === sessionId) {
+  sessionsLeft(agentId, [sessionId]);
+}
+
+/** The same for several at once (the cleanup of the Sessions window). */
+function sessionsLeft(agentId, sessionIds) {
+  for (const sessionId of sessionIds) {
+    const pinned = findTab(agentId, "chat", sessionId);
+    if (pinned) closeTab(pinned);
+    chatStash.delete(sessionId);
+  }
+  if (state.currentAgentId === agentId && sessionIds.includes(state.currentSessionId)) {
     renderedChat = null;
     const tab = activeTab();
     if (tab?.kind === "chat" && tab.agentId === agentId) void loadChatContent(agentId, null, { tab });
   }
-  void renderStripSessions();
+  void refreshAgentSessions();
   if (agentSessionsShown(agentId)) void loadAgentSessions(agentId, { force: true });
 }
 
@@ -10905,134 +11156,21 @@ function sessionWorkingDots() {
   return dots;
 }
 
-/** The "open in a new tab" square of a session row (the Sessions menu and window). */
-function sessionTabButton(onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "secondary session-tab-btn";
-  button.title = t("chat.session.openTab");
-  button.setAttribute("aria-label", t("chat.session.openTab"));
-  button.innerHTML = hubSvg("doc");
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    onClick();
-  });
-  return button;
-}
+// ---- The menus of the send box ----
+// The conversation has no band above its thread since 2026-12-20: its
+// commands are in the "+" of the send box (web/composer-menu.js), and what
+// answers — the model, its effort and thinking, the AI provider — is the line
+// under the box, whose button opens its window above it, as the context
+// gauge's does. One window open at a time, closed by a click beside it and
+// by Escape.
 
-/**
- * The Sessions window: every session of the agent, the active ones first.
- * Since 2026-11-02 several run side by side: an active one is shown in this
- * window (Show), opened in a window of its own (the square) or archived; an
- * archived one is resumed, here or in a new window, the others untouched.
- */
-async function openSessionsDialog() {
-  if (!state.currentAgentId) return;
-  const agentId = state.currentAgentId;
-
-  const template = el("sessions-dialog-template");
-  const node = template.content.cloneNode(true);
-  // Le fond de CETTE fenêtre, pris dans le fragment avant insertion : un
-  // querySelector sur la page trouverait le premier fond venu (une autre
-  // fenêtre, masquée), et celle-ci resterait vide et sans boutons actifs.
-  const modalEl = node.firstElementChild;
-  document.body.appendChild(node);
-  const listEl = modalEl.querySelector("#sessions-dialog-list");
-  const errorEl = modalEl.querySelector("#sessions-dialog-error");
-  onModalDismiss(modalEl, () => modalEl.remove());
-  const fail = (err) => {
-    errorEl.textContent = err.message;
-    errorEl.classList.remove("hidden");
-  };
-
-  try {
-    const { sessions } = await api(`/api/agents/${agentId}/sessions`);
-    if (sessions.length === 0) {
-      const empty = document.createElement("p");
-      empty.className = "dim";
-      empty.textContent = t("sessions.none");
-      listEl.appendChild(empty);
-      return;
-    }
-
-    const rowTemplate = el("session-row-template");
-    const ordered = [...sessions.filter((s) => s.status === "active"), ...sessions.filter((s) => s.status !== "active")];
-    for (const session of ordered) {
-      const row = rowTemplate.content.cloneNode(true);
-      const rowEl = row.firstElementChild;
-      const title = session.title || t("sessions.emptyTitle");
-      row.querySelector(".session-row-title").textContent = title;
-      row.querySelector(".session-row-date").textContent = new Date(session.updatedAt).toLocaleString(I18n.locale);
-      const badge = row.querySelector(".session-row-badge");
-      const active = session.status === "active";
-      const shown = active && session.id === state.currentSessionId;
-      if (shown) rowEl.classList.add("is-current");
-      badge.textContent = session.working ? t("sessions.working") : active ? t("sessions.active") : t("sessions.archived");
-      badge.classList.add(session.working ? "status-working" : active ? "status-active" : "status-closed");
-
-      const actions = row.querySelector(".session-row-actions");
-      const action = (label, onClick) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "secondary";
-        button.textContent = label;
-        button.addEventListener("click", async () => {
-          for (const b of actions.querySelectorAll("button")) b.disabled = true;
-          try {
-            await onClick();
-            modalEl.remove();
-          } catch (err) {
-            fail(err);
-            for (const b of actions.querySelectorAll("button")) b.disabled = false;
-          }
-        });
-        return button;
-      };
-      if (active) {
-        if (!shown) actions.appendChild(action(t("sessions.show"), () => openChatSession(agentId, session.id, { name: title })));
-        actions.appendChild(sessionTabButton(() => {
-          openChatSession(agentId, session.id, { newTab: true, name: title });
-          modalEl.remove();
-        }));
-        actions.appendChild(action(t("sessions.archive"), () => archiveSession(agentId, session.id)));
-        if (session.working) rowEl.appendChild(sessionWorkingDots());
-      } else {
-        actions.appendChild(action(t("chat.session.resume"), () => resumeSession(agentId, session.id, { name: title })));
-        actions.appendChild(sessionTabButton(async () => {
-          try {
-            await resumeSession(agentId, session.id, { newTab: true, name: title });
-            modalEl.remove();
-          } catch (err) {
-            fail(err);
-          }
-        }));
-      }
-      listEl.appendChild(row);
-    }
-  } catch (err) {
-    fail(err);
-  }
-}
-
-el("sessions-menu-btn").addEventListener("click", openSessionsDialog);
-
-// ---- Bandeau de la conversation ----
-// The toolbar under the header: the agent's picture, what answers (the AI
-// provider and the model, a click changes the model — see renderModelPicker),
-// then icon buttons: what one opens (files, history, configuration) and two
-// menus, Session and Display. It replaces the ⋯ menu and the floating bar,
-// which offered the same gestures in two places.
-//
-// The menus of the band and those of the send bar (effort, thinking) share one
-// mechanism: a button, its panel, one open at a time, closed by a click
-// beside it and by Escape.
-
-/** Bouton -> panneau. */
+/** Button -> its window. */
 const CHAT_POPOVERS = {
-  "strip-session-btn": "strip-session-pop",
   "model-picker-btn": "model-pop",
-  "effort-btn": "effort-pop",
-  "thinking-btn": "thinking-pop",
+  // The same window, from the head of an agent's profile (2026-12-22).
+  "profile-pick-model": "model-pop",
+  // And from the window of a new agent (2026-12-23).
+  "agent-new-model-btn": "model-pop",
 };
 
 function closeChatPopovers(except = null) {
@@ -11043,8 +11181,8 @@ function closeChatPopovers(except = null) {
   }
 }
 
-/** Ouvre le panneau de `buttonId`, ou le referme s'il l'était. Rend vrai s'il
- *  vient de s'ouvrir. */
+/** Opens the window of `buttonId`, or closes it if it was open. True when it
+ *  has just opened. */
 function toggleChatPopover(buttonId) {
   const pop = el(CHAT_POPOVERS[buttonId]);
   const opening = pop.classList.contains("hidden");
@@ -11052,83 +11190,47 @@ function toggleChatPopover(buttonId) {
   if (opening) {
     pop.classList.remove("hidden");
     el(buttonId).setAttribute("aria-expanded", "true");
-    placeComposerPopover(el(buttonId), pop);
+    if (buttonId === "agent-new-model-btn") placeNewAgentModelPop(pop);
+    else if (buttonId === "profile-pick-model") placeProfileModelPop(pop);
+    else fitComposerPopover(pop);
   }
   return opening;
 }
 
-/* Un panneau de la barre d'envoi s'ouvre AU-DESSUS d'elle, pas par-dessus : il
-   ne doit pas cacher la ligne qu'on est en train d'écrire. Il s'ancre donc sur
-   la barre entière, et se range à l'aplomb de sa pastille — sans dépasser le
-   bord droit. Écran étroit : il prend toute la largeur (voir style.css). */
-function placeComposerPopover(button, pop) {
-  const composer = button.closest(".chat-composer");
-  if (!composer) return;
-  if (window.matchMedia("(max-width: 860px)").matches) {
-    pop.style.left = "";
-    return;
-  }
-  const left = Math.max(0, Math.min(button.offsetLeft, composer.clientWidth - pop.offsetWidth));
-  pop.style.left = `${left}px`;
+/* A window of the line under the box opens upward, over the thread: it
+   never runs past the thread's top, and scrolls inside itself. */
+function fitComposerPopover(pop) {
+  const wrap = el(composerOnProfile() ? "profile-view" : "chat-messages-wrap");
+  const anchor = pop.parentElement;
+  if (!wrap || !anchor) return;
+  const room = anchor.getBoundingClientRect().top - 10 - (wrap.getBoundingClientRect().top + 8);
+  pop.style.maxHeight = `${Math.max(180, Math.round(room))}px`;
 }
 
-for (const buttonId of ["effort-btn", "thinking-btn"]) {
-  el(buttonId).addEventListener("click", () => toggleChatPopover(buttonId));
-}
-el("strip-session-btn").addEventListener("click", () => {
-  // La liste se relit à l'ouverture : une session a pu être archivée ailleurs.
-  if (toggleChatPopover("strip-session-btn")) void renderStripSessions();
-});
-
-// Un interrupteur ne referme pas son menu : on vient souvent en basculer deux.
-// Un clic sur une action, si — elle mène ailleurs, ou c'est fait.
 document.addEventListener("click", (e) => {
-  // Une liste qui se redessine au clic (onglets, étoile d'un favori) détache
-  // l'élément cliqué : il n'a plus d'ancêtre, et passerait pour un clic à côté.
-  if (!e.target.isConnected) return;
+  // A list redrawn by the click (tabs, a favourite's star) detaches the
+  // element clicked: it has no ancestor any more, and would pass for a click
+  // beside. A menu opened from a window (the list of the AI accounts) is
+  // part of it.
+  if (!e.target.isConnected || e.target.closest?.("#hub-menu, #hub-submenu")) return;
   if (e.target.closest?.(".chat-pop .pop-item")) {
     closeChatPopovers();
     return;
   }
-  if (!e.target.closest?.(".chat-menu-anchor")) closeChatPopovers();
+  if (!e.target.closest?.('.chat-menu-anchor, [aria-controls="model-pop"]')) closeChatPopovers();
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeChatPopovers();
 });
 
-/* The agent's picture opens its menu (2026-10-16): the pages of the agent,
-   which were buttons of the band until then. */
-function openStripAgentMenu() {
-  const agent = state.agents.find((a) => a.id === stripAgentId);
-  if (!agent) return;
-  openHubMenu(el("strip-avatar"), [
-    { label: t("agents.menu.profile"), icon: "agent", onClick: () => openTab(agent.id, "profile") },
-    TAB_VIEWS.has("files") && { label: t("agents.menu.files"), icon: "folder", onClick: () => openTab(agent.id, "files") },
-    { label: t("agents.menu.history"), icon: "history", onClick: () => openTab(agent.id, "history") },
-    "sep",
-    { label: t("agents.menu.settings"), icon: "gear", onClick: () => openAgentConfigPage(agent.id) },
-  ]);
-}
-el("strip-avatar").addEventListener("click", (e) => {
-  // The click must not reach the document, whose listener would close the
-  // menu it just opened (the pattern of every button that opens one).
-  e.stopPropagation();
-  closeChatPopovers();
-  openStripAgentMenu();
-});
+/** The agent whose conversation the send box serves. Given by
+ *  loadChatContent(), which knows it before state.currentAgentId follows. */
+let composerAgentId = null;
+let agentSessionsToken = 0;
 
-/** L'agent dont le bandeau parle. Donné par loadChatContent(), qui le connaît
- *  avant que state.currentAgentId ait suivi. */
-let stripAgentId = null;
-let stripSessionsToken = 0;
-
-/* The band has no title (the tab names the agent): the provider and the model
-   take its place, filled by renderComposerReasoning(). */
-function renderStrip(agentId = state.currentAgentId) {
-  stripAgentId = agentId ?? null;
-  const agent = state.agents.find((a) => a.id === stripAgentId);
-  if (agent) renderAvatar(el("strip-avatar"), agent);
-  void renderStripSessions();
+function noteChatAgent(agentId = state.currentAgentId) {
+  composerAgentId = agentId ?? null;
+  void refreshAgentSessions();
 }
 
 function sessionRowDate(session) {
@@ -11139,86 +11241,24 @@ function sessionRowDate(session) {
   return date.toLocaleDateString(I18n.locale, { day: "2-digit", month: "2-digit" });
 }
 
-/* In the menu itself: the agent's active sessions, the one shown ticked (one
-   moves between them there, 2026-11-02), then the last three archived ones —
-   enough to come back to yesterday's work without opening a window. The rest
-   is behind "All sessions". */
-const STRIP_SESSIONS_SHOWN = 3;
-
-/** A row of the Sessions menu: the session (shown on click), its date, and
- *  the square that opens it in a window of its own. */
-function stripSessionRow(session, { current = false, onOpen, onOpenTab, tip }) {
-  const wrap = document.createElement("div");
-  wrap.className = "strip-session-row";
-  const row = document.createElement("button");
-  row.type = "button";
-  row.className = "pop-item strip-session";
-  row.setAttribute("role", "menuitem");
-  if (current) row.setAttribute("aria-current", "true");
-  if (tip) row.title = tip;
-  const title = document.createElement("span");
-  title.className = "strip-session-title";
-  title.textContent = session.title || t("sessions.emptyTitle");
-  row.appendChild(title);
-  const when = document.createElement("span");
-  when.className = "strip-session-date";
-  when.textContent = sessionRowDate(session);
-  row.appendChild(when);
-  // The agent at work in it: the three dots of its status, at the end of the
-  // line (asked on 2026-11-02).
-  if (session.working) row.appendChild(sessionWorkingDots());
-  row.addEventListener("click", async () => {
-    try {
-      await onOpen();
-    } catch (err) {
-      showToast(t("chat.session.resumeFailed", { message: err.message }), "error");
-    }
-  });
-  wrap.append(row, sessionTabButton(async () => {
-    try {
-      await onOpenTab();
-    } catch (err) {
-      showToast(t("chat.session.resumeFailed", { message: err.message }), "error");
-    }
-  }));
-  return wrap;
-}
-
-async function renderStripSessions() {
-  const agentId = stripAgentId;
-  if (!agentId) return;
-  const token = ++stripSessionsToken;
+/** Reads the sessions of the agent of the send box again: the rows under it
+ *  in the sidebar's lists, and the windows pinned to a session, which wear
+ *  its title. Gives them, or null when they could not be read. */
+async function refreshAgentSessions(agentId = composerAgentId) {
+  if (!agentId) return null;
+  const token = ++agentSessionsToken;
   let sessions;
   try {
     ({ sessions } = await api(`/api/agents/${agentId}/sessions`));
   } catch {
-    return;
+    return null;
   }
-  // The rows under the agent, in the sidebar's lists, follow the same read.
   rememberAgentSessions(agentId, sessions);
-  if (token !== stripSessionsToken || agentId !== stripAgentId) return;
-
-  // The active ones, newest first; the one shown is ticked.
-  const active = sessions.filter((s) => s.status === "active");
-  const activeRows = active.map((session) => {
-    const title = session.title || t("sessions.emptyTitle");
-    return stripSessionRow(session, {
-      current: session.id === state.currentSessionId,
-      onOpen: () => {
-        closeChatPopovers();
-        openChatSession(agentId, session.id, { name: title });
-      },
-      onOpenTab: () => {
-        closeChatPopovers();
-        openChatSession(agentId, session.id, { newTab: true, name: title });
-      },
-    });
-  });
-  el("strip-sessions-active").replaceChildren(...activeRows);
-  // The windows pinned to a session wear its title, which comes with its
-  // first message: taken here as soon as it is known.
+  if (sessionsWindow?.agentId === agentId) sessionsWindow.paint(sessions);
+  if (token !== agentSessionsToken) return sessions;
+  // A session's title comes with its first message: taken as soon as known.
   let renamed = false;
-  for (const session of active) {
+  for (const session of sessions.filter((s) => s.status === "active")) {
     const pinned = findTab(agentId, "chat", session.id);
     if (pinned && session.title && pinned.name !== session.title) {
       pinned.name = session.title;
@@ -11229,34 +11269,7 @@ async function renderStripSessions() {
     renderTabBar();
     persistTabs();
   }
-
-  const archived = sessions
-    .filter((s) => s.status !== "active")
-    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-  const rows = archived.slice(0, STRIP_SESSIONS_SHOWN).map((session) => {
-    const title = session.title || t("sessions.emptyTitle");
-    return stripSessionRow(session, {
-      tip: t("chat.session.resume.tip"),
-      onOpen: async () => {
-        closeChatPopovers();
-        await resumeSession(agentId, session.id, { name: title });
-      },
-      onOpenTab: async () => {
-        closeChatPopovers();
-        await resumeSession(agentId, session.id, { newTab: true, name: title });
-      },
-    });
-  });
-  if (rows.length === 0) {
-    const empty = document.createElement("p");
-    empty.className = "pop-note";
-    empty.textContent = t("chat.session.noArchived");
-    rows.push(empty);
-  }
-  el("strip-sessions").replaceChildren(...rows);
-  // Always offered since 2026-11-02: the window is where a session is archived.
-  el("sessions-menu-btn").classList.remove("hidden");
-  el("sessions-menu-btn").textContent = t("chat.session.allCount", { length: sessions.length });
+  return sessions;
 }
 
 // ---- Export de la conversation ----
@@ -11275,7 +11288,8 @@ async function conversationForExport(agentId, sessionId) {
 }
 
 function messageAuthor(convo, event) {
-  return event.type === "user_message" ? t("chat.you") : convo.agentName;
+  if (event.type !== "user_message") return convo.agentName;
+  return agentRequestOf(event.text)?.agent.name ?? t("chat.you");
 }
 
 function exportFileName(convo, extension) {
@@ -11288,7 +11302,7 @@ function conversationMarkdown(convo) {
   const parts = [t("chat.export.md.title", { agentName: convo.agentName }), "", t("chat.export.md.started", { started }), ""];
   for (const event of convo.messages) {
     const time = new Date(event.timestamp || Date.now()).toLocaleString(I18n.locale);
-    parts.push("---", "", `### ${messageAuthor(convo, event)} — ${time}`, "", (event.text ?? "").trim(), "");
+    parts.push("---", "", `### ${messageAuthor(convo, event)} — ${time}`, "", (agentRequestOf(event.text)?.text ?? event.text ?? "").trim(), "");
   }
   return parts.join("\n");
 }
@@ -11420,6 +11434,31 @@ el("add-agent-btn").addEventListener("click", (e) => {
 });
 
 let newAgentDialogOpen = false;
+/** The agent being made in the "New agent" window: what the window of the
+ *  model writes on while it is open there, in place of an agent of the server. */
+let newAgentDraft = null;
+
+/** The agent the window of the model works for. */
+function modelAgent() {
+  return newAgentDraft ?? currentAgent();
+}
+
+/** Under its button when there is room, above it otherwise; fixed, so that
+ *  the window it belongs to does not cut it. */
+function placeNewAgentModelPop(pop) {
+  const button = el("agent-new-model-btn").getBoundingClientRect();
+  const anchor = el("agent-new-model-anchor");
+  const below = window.innerHeight - button.bottom - 14;
+  const above = button.top - 14;
+  // The window filled: its height is not known yet when it opens, and a search
+  // that shortens its list must not make it change sides.
+  const up = below < 380 && above > below;
+  anchor.style.left = `${Math.round(button.left)}px`;
+  anchor.style.width = `${Math.round(button.width)}px`;
+  anchor.style.top = `${Math.round(up ? button.top : button.bottom)}px`;
+  pop.classList.toggle("chat-pop--up", up);
+  pop.style.maxHeight = `${Math.max(180, Math.round(up ? above : below))}px`;
+}
 
 function openNewAgentDialog() {
   if (newAgentDialogOpen) return;
@@ -11427,41 +11466,91 @@ function openNewAgentDialog() {
   const modal = el("agent-new-dialog");
   const form = el("agent-new-form");
   const name = el("agent-new-name");
-  const category = el("agent-new-category");
   const description = el("agent-new-description");
+  const picture = el("agent-new-picture");
+  const file = el("agent-new-file");
   const ok = el("agent-new-ok");
+  const draft = { id: "", name: "", accountId: "", model: "", effort: "", thinking: "", status: "idle" };
+  let categoryId = null;
+  let avatar = null; // the picture's file, sent once the agent exists
+  let avatarUrl = "";
+  let touched = false; // the user chose a picture, or none: the one drawn at random stays out
+
+  const showPicture = () => {
+    if (!avatar) {
+      renderAvatarLetter(picture, { id: "new", name: name.value.trim() || "?" });
+      return;
+    }
+    clearLetterGround(picture);
+    const img = document.createElement("img");
+    img.src = avatarUrl;
+    img.alt = "";
+    picture.replaceChildren(img);
+  };
+  const setPicture = (next) => {
+    if (avatarUrl) URL.revokeObjectURL(avatarUrl);
+    avatar = next;
+    avatarUrl = next ? URL.createObjectURL(next) : "";
+    showPicture();
+  };
+  const showCategory = () => {
+    const category = state.categories.find((c) => c.id === categoryId);
+    el("agent-new-category-icon").innerHTML = categoryIconSvg(category ?? { icon: null });
+    el("agent-new-category-name").textContent = category?.name ?? t("agents.category.none");
+  };
+  const showCount = () => {
+    el("agent-new-description-count").textContent = t("agent.identity.description.count", { count: description.value.length, max: description.maxLength });
+  };
+
   name.value = "";
   description.value = "";
   setFieldError(name, "");
   setFieldError(description, "");
-  populateCategorySelect(category, t("agents.category.none"));
-  category.value = "";
+  showCount();
+  showCategory();
+  setPicture(null);
   // The categories as they stand: one made meanwhile must be there.
   void loadCategories();
   ok.disabled = false;
+  closeChatPopovers();
+  newAgentDraft = draft;
+  el("agent-new-model-name").textContent = t("chat.model");
+  el("agent-new-model-meta").textContent = "";
+  el("agent-new-model-logo").innerHTML = "";
+  void loadAiAccounts().then((accounts) => {
+    if (newAgentDraft !== draft) return;
+    aiAccountsSeen = { at: Date.now(), list: accounts };
+    draft.accountId ||= compteDeLAgent(accounts, draft)?.id ?? "";
+    void renderComposerReasoning();
+  });
+  // A character of the gallery at random: no agent starts without a picture.
+  // Without a gallery, its letter.
+  randomAvatar().then(
+    (drawn) => {
+      if (drawn && !touched && newAgentDraft === draft) setPicture(drawn);
+    },
+    () => {},
+  );
   modal.classList.remove("hidden");
   requestAnimationFrame(() => name.focus());
 
   const close = () => {
     newAgentDialogOpen = false;
+    closeChatPopovers();
+    newAgentDraft = null;
+    if (avatarUrl) URL.revokeObjectURL(avatarUrl);
     modal.classList.add("hidden");
-    form.removeEventListener("submit", onSubmit);
-    el("agent-new-cancel").removeEventListener("click", close);
-    el("agent-new-close").removeEventListener("click", close);
-    modal.removeEventListener("mousedown", onBackdrop);
-    document.removeEventListener("keydown", onKey, true);
+    listeners.abort();
+    // The send box may have changed agent while the window held the model's.
+    void renderComposerReasoning();
   };
-  const onBackdrop = (e) => {
-    if (e.target === modal) close();
-  };
-  const onKey = (e) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close();
-    }
-  };
+  const popOpen = () => !el("model-pop").classList.contains("hidden");
+  /** A window or a menu over this one takes the key first. */
+  const covered = () =>
+    Boolean(hubMenuAnchor) || categoriesModalOpen() || !el("crop-modal").classList.contains("hidden") || Boolean(document.querySelector(".avg-backdrop"));
   const onSubmit = async (e) => {
     e.preventDefault();
+    if (ok.disabled) return;
     const value = name.value.normalize("NFC").trim();
     const problem = agentNameProblem(value);
     if (problem) {
@@ -11470,27 +11559,117 @@ function openNewAgentDialog() {
       return;
     }
     ok.disabled = true;
+    let agent;
     try {
-      const { agent } = await api("/api/agents", {
+      ({ agent } = await api("/api/agents", {
         method: "POST",
-        body: JSON.stringify({ name: value, description: description.value.trim(), categoryId: category.value || undefined }),
-      });
-      await loadAgents();
-      // The sidebar's lists repaint too (the owner saw a stale list, 2026-10-15).
-      renderSidebarPanels();
-      close();
-      selectAgent(agent.id);
-      showToast(t("agent.new.done", { name: agent.name }));
+        body: JSON.stringify({
+          name: value,
+          description: description.value.trim(),
+          categoryId: categoryId || undefined,
+          accountId: draft.accountId || undefined,
+        }),
+      }));
     } catch (err) {
       ok.disabled = false;
       setFieldError(name, err.message);
+      return;
     }
+    // The agent exists: what fails from here is said, and set on its page.
+    let failure = "";
+    // The server takes the three together, as the window of the model sends them.
+    const reasoning = { model: draft.model, effort: draft.effort, thinking: draft.thinking };
+    try {
+      if (Object.values(reasoning).some(Boolean)) await api(`/api/agents/${agent.id}`, { method: "PATCH", body: JSON.stringify(reasoning) });
+    } catch (err) {
+      failure = err.message;
+    }
+    try {
+      if (avatar) await uploadAgentAvatar(agent.id, avatar);
+    } catch (err) {
+      failure = err.message;
+    }
+    if (newAgentDraft === draft) close();
+    await loadAgents();
+    // The sidebar's lists repaint too (a stale list was seen, 2026-10-15).
+    renderSidebarPanels();
+    selectAgent(agent.id);
+    if (failure) showToast(t("common.notSaved", { error: failure }), "error");
+    else showToast(t("agent.new.done", { name: agent.name }));
   };
-  form.addEventListener("submit", onSubmit);
-  el("agent-new-cancel").addEventListener("click", close);
-  el("agent-new-close").addEventListener("click", close);
-  modal.addEventListener("mousedown", onBackdrop);
-  document.addEventListener("keydown", onKey, true);
+
+  const listeners = new AbortController();
+  const on = (target, type, handler, capture = false) => target.addEventListener(type, handler, { signal: listeners.signal, capture });
+  on(form, "submit", onSubmit);
+  on(el("agent-new-cancel"), "click", close);
+  on(el("agent-new-close"), "click", close);
+  on(name, "input", () => {
+    if (!avatar) showPicture();
+  });
+  on(description, "input", showCount);
+  // A press beside the window of the model closes that one alone.
+  on(modal, "mousedown", (e) => {
+    if (e.target === modal && !popOpen()) close();
+  });
+  on(
+    document,
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || covered()) return;
+      e.stopPropagation();
+      if (popOpen()) {
+        closeChatPopovers();
+        el("agent-new-model-btn").focus();
+      } else close();
+    },
+    true,
+  );
+  on(window, "resize", () => {
+    if (popOpen()) placeNewAgentModelPop(el("model-pop"));
+  });
+  on(form.querySelector(".modal-body"), "scroll", () => closeChatPopovers());
+  on(el("agent-new-category-btn"), "click", () =>
+    openCategoriesModal({
+      pick: {
+        current: categoryId,
+        label: name.value.trim() || t("agent.new.title"),
+        onPick: (id) => {
+          categoryId = id || null;
+          showCategory();
+        },
+      },
+    }),
+  );
+  on(el("agent-new-model-btn"), "click", () => openModelWindow("agent-new-model-btn"));
+  const take = (next) => {
+    touched = true;
+    setPicture(next);
+  };
+  on(el("agent-new-picture-btn"), "click", (e) => {
+    // The click would reach the document, which closes the menu it opened.
+    e.stopPropagation();
+    closeChatPopovers();
+    openHubMenu(
+      e.currentTarget,
+      [
+        { label: t("avatars.open"), icon: "users", onClick: () => openAvatarGallery(async (chosen) => take(chosen)) },
+        { label: t("agent.avatar.pick"), icon: "upload", onClick: () => file.click() },
+        ...(avatar ? [{ label: t("common.remove"), icon: "trash", danger: true, onClick: () => take(null) }] : []),
+      ],
+      { label: t("agent.avatar.edit") },
+    );
+  });
+  on(file, "change", async () => {
+    const [picked] = file.files || [];
+    file.value = "";
+    if (!picked) return;
+    try {
+      const cropped = await openImageCropper(picked);
+      if (cropped && newAgentDraft === draft) take(cropped);
+    } catch (err) {
+      showToast(err.message, "ko");
+    }
+  });
 }
 
 // ---- Image d'un agent : lecture, allègement, cadrage ----
@@ -12052,20 +12231,17 @@ function renderConfigDescriptionCount() {
 
 el("config-description-input").addEventListener("input", renderConfigDescriptionCount);
 
-// The picture's edit button: the picker at once, or — once the agent has a
-// picture of its own — a menu to choose another or remove it.
+// The picture's edit button: a menu — the gallery, a file, and remove the
+// agent's own picture when it has one.
 el("config-avatar-edit-btn").addEventListener("click", (e) => {
   const agent = state.agents.find((a) => a.id === configAgentId);
   if (!agent) return;
-  if (!agent.hasAvatar) {
-    el("config-avatar-input").click();
-    return;
-  }
   // The click would reach the document, which closes the menu it opened.
   e.stopPropagation();
   openHubMenu(e.currentTarget, [
+    { label: t("avatars.open"), icon: "users", onClick: () => openAvatarGallery((file) => saveConfigAvatar(agent.id, file)) },
     { label: t("agent.avatar.pick"), icon: "upload", onClick: () => el("config-avatar-input").click() },
-    { label: t("common.remove"), icon: "trash", danger: true, onClick: () => void removeConfigAvatar() },
+    ...(agent.hasAvatar ? [{ label: t("common.remove"), icon: "trash", danger: true, onClick: () => void removeConfigAvatar() }] : []),
   ], { label: t("agent.avatar.edit") });
 });
 
@@ -12084,19 +12260,23 @@ el("config-avatar-input").addEventListener("change", async () => {
   }
   if (!cropped) return;
   try {
-    await uploadAgentAvatar(configAgentId, cropped);
-    showToast(t("agent.avatar.saved"));
-    await loadAgents();
-    const agent = state.agents.find((a) => a.id === configAgentId);
-    if (agent) {
-      renderConfigAvatar(agent);
-      renderConfigHead();
-    }
+    await saveConfigAvatar(configAgentId, cropped);
   } catch (err) {
     errorEl.textContent = err.message;
     errorEl.classList.remove("hidden");
   }
 });
+
+async function saveConfigAvatar(agentId, file) {
+  await uploadAgentAvatar(agentId, file);
+  showToast(t("agent.avatar.saved"));
+  await loadAgents();
+  const agent = state.agents.find((a) => a.id === agentId);
+  if (agent && configAgentId === agentId) {
+    renderConfigAvatar(agent);
+    renderConfigHead();
+  }
+}
 
 async function removeConfigAvatar() {
   if (!configAgentId) return;
@@ -12269,8 +12449,8 @@ function applyRightsToForm(form, agent) {
   form.elements.canTalkToAgents.checked = agent.canTalkToAgents !== false;
   form.elements.canTalkToAllAgents.checked = agent.canTalkToAllAgents === true;
   form.elements.canManageAgents.checked = agent.canManageAgents ?? false;
-  form.elements.showAgentExchanges.checked = agent.showAgentExchanges ?? false;
-  form.elements.showServiceCalls.checked = agent.showServiceCalls ?? false;
+  form.elements.showAgentExchanges.checked = showsExchanges(agent);
+  form.elements.showServiceCalls.checked = showsServiceCalls(agent);
   form.elements.autoApproveAll.checked = agent.autoApproveAll ?? false;
   form.elements.canSchedule.checked = agent.canSchedule ?? false;
   form.elements.canBrowseWeb.checked = agent.canBrowseWeb ?? false;
@@ -12738,6 +12918,7 @@ function afterAgentSaved(agentId) {
     void renderComposerReasoning();
   }
   if (configModalOpen() && agentId === configAgentId) renderConfigHead();
+  if (agentId === profileState.agentId) refreshShownProfile();
 }
 
 /* ---- Relations, Services, Competences: lists with a + (2026-10-28) ----
@@ -14860,9 +15041,6 @@ async function createMissionAndOpen(fields = {}) {
   }
 }
 
-// The button of the tab bar opens the Missions bubble (web/bubbles.js).
-el("new-mission-btn").addEventListener("click", () => void createMissionAndOpen());
-
 // Ctrl+J : la page des missions, de n'importe où — sauf depuis un champ de
 // saisie, où l'utilisateur écrit autre chose.
 document.addEventListener("keydown", (event) => {
@@ -15008,7 +15186,7 @@ function missionPicture(agentIds, names, cls) {
 }
 
 /** The menu of a tile or of a line: the right click and the long press. */
-function bindMissionMenu(target, items) {
+function bindTileMenu(target, items) {
   target.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     openHubMenu(target, items(), { at: { x: e.clientX, y: e.clientY } });
@@ -15016,7 +15194,7 @@ function bindMissionMenu(target, items) {
   bindLongPress(target, (touch) => openHubMenu(target, items(), { at: { x: touch.clientX, y: touch.clientY } }));
 }
 
-function bindMissionOpen(target, go) {
+function bindTileOpen(target, go) {
   target.addEventListener("click", (e) => {
     // The menu of a group opens on this click: it must not close it.
     e.stopPropagation();
@@ -15033,38 +15211,38 @@ function bindMissionOpen(target, go) {
 /** A sheet not sent: a draft, or a permanent mission ready to leave again. */
 function buildMissionTile(m) {
   const tile = document.createElement("div");
-  tile.className = "mission-tile";
+  tile.className = "page-tile";
   tile.tabIndex = 0;
   tile.setAttribute("role", "button");
   const ids = missionAgentIds(m);
   const agents = ids.map((id) => missionAgent(id) ?? { id, name: id });
   const names = agents.map((a) => a.name);
   const text = document.createElement("span");
-  text.className = "mission-tile-text";
+  text.className = "page-tile-text";
   const title = document.createElement("span");
-  title.className = "mission-tile-title";
+  title.className = "page-tile-title";
   title.classList.toggle("is-untitled", !m.title?.trim());
   title.textContent = missionLabel(m);
   const who = document.createElement("span");
-  who.className = "mission-tile-names";
+  who.className = "page-tile-sub";
   who.classList.toggle("is-none", !ids.length);
   who.textContent = ids.length ? agentNamesList(agents) : t("mission.noRecipient");
   text.append(title, who);
-  tile.append(missionPicture(ids, names, "mission-tile-pic"), text);
+  tile.append(missionPicture(ids, names, "page-tile-pic"), text);
   // At its end, what says how it leaves: the clock of its actions, permanent.
   const marks = document.createElement("span");
-  marks.className = "mission-tile-marks";
+  marks.className = "page-tile-marks";
   const badge = missionScheduleBadge(m);
   if (badge) {
     const clock = document.createElement("span");
-    clock.className = "mission-tile-mark";
+    clock.className = "page-tile-mark";
     clock.innerHTML = badge.querySelector("svg").outerHTML;
     clock.title = `${badge.querySelector("span").textContent}\n${badge.title}`;
     marks.appendChild(clock);
   }
   if (m.permanent) {
     const permanent = document.createElement("span");
-    permanent.className = "mission-tile-mark";
+    permanent.className = "page-tile-mark";
     permanent.innerHTML = MISSION_PERMANENT_ICON;
     permanent.title = m.sentCount ? `${t("mission.permanent")} · ${tn("mission.sentTimes", m.sentCount, { when: formatRelativeTime(m.lastSentAt) })}` : t("mission.permanent");
     marks.appendChild(permanent);
@@ -15079,14 +15257,14 @@ function buildMissionTile(m) {
   ]
     .filter(Boolean)
     .join("\n");
-  bindMissionMenu(tile, () => [
+  bindTileMenu(tile, () => [
     { label: t("common.edit"), icon: "edit", onClick: () => openMissionTab(m) },
     { label: t("mission.schedule"), icon: "history", onClick: () => void openActionForMission(m) },
     "sep",
     { label: t("mission.delete"), icon: "trash", danger: true, onClick: () => void deleteMissionWithConfirm(m) },
   ]);
   // A click shows the sheet in a window; its Edit button opens the editor.
-  bindMissionOpen(tile, () => void openMissionPreview(m));
+  bindTileOpen(tile, () => void openMissionPreview(m));
   return tile;
 }
 
@@ -15168,10 +15346,12 @@ async function openMissionPreview(summary) {
   }
   const files = modal.querySelector(".mission-preview-files");
   for (const file of m.files ?? []) {
-    const chip = document.createElement("span");
-    chip.className = "mission-file";
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "mission-file mission-file-open";
     chip.textContent = file.filename;
     chip.title = `${file.filename} · ${formatSize(file.size)}`;
+    chip.addEventListener("click", () => openMissionFile(m.id, file));
     files.appendChild(chip);
   }
   files.classList.toggle("hidden", !(m.files?.length));
@@ -15182,7 +15362,8 @@ async function openMissionPreview(summary) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
   const onKey = (e) => {
-    if (e.key !== "Escape") return;
+    // One of its files is shown over it: the key is the viewer's.
+    if (e.key !== "Escape" || imageViewer) return;
     e.preventDefault();
     e.stopPropagation();
     close();
@@ -15203,44 +15384,107 @@ async function openMissionPreview(summary) {
   edit.focus();
 }
 
-/** A mission sent, one quiet line: its picture, its title, its agents, where
- *  its conversation stands, when it left. A click opens the conversation. */
-function buildSentMissionLine(entry) {
-  const line = document.createElement("div");
-  line.className = "mission-sent";
-  line.tabIndex = 0;
-  line.setAttribute("role", "button");
+/* The missions sent, a table by day (2026-12-21, style C « Grand titre »):
+   the mission, its agents, where its conversation stands, who sent it — you,
+   or the action that did —, when. A click opens the conversation; the menu,
+   at the end of the row or by a right click, the rest. */
+
+/** The day a mission left, as the table groups them. */
+function sentMissionDay(iso) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const when = new Date(iso).getTime();
+  if (when >= start.getTime()) return "today";
+  if (when >= start.getTime() - 86400000) return "yesterday";
+  if (when >= start.getTime() - 6 * 86400000) return "week";
+  return "older";
+}
+
+/** When it left, as short as its day allows: the time, the weekday and the
+ *  time, or the date. */
+function sentMissionWhen(iso, day) {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString(I18n.locale, { hour: "2-digit", minute: "2-digit" });
+  if (day === "today" || day === "yesterday") return time;
+  if (day === "week") return `${date.toLocaleDateString(I18n.locale, { weekday: "short" })} ${time}`;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(I18n.locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+/** A mission sent, one row of the table. */
+function buildSentMissionRow(entry) {
+  const row = document.createElement("tr");
+  row.className = "mission-sent";
+  row.tabIndex = 0;
   const status = sentMissionState(entry);
   const recipients = missionRecipients(entry);
   const group = recipients.length > 1;
   const agents = recipients.map((r) => missionAgent(r.agentId) ?? { id: r.agentId, name: r.agentName ?? r.agentId });
   const label =
     entry.title?.trim() || entry.content.split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "") || t("common.untitled");
+  const names = agentNamesList(agents);
+  const cell = (cls, ...children) => {
+    const td = document.createElement("td");
+    td.className = cls;
+    td.append(...children);
+    row.appendChild(td);
+    return td;
+  };
+
+  // The mission: its picture, its title — and, when the page is narrow, its agents under it.
+  const mission = document.createElement("span");
+  mission.className = "mission-sent-cell";
+  const text = document.createElement("span");
+  text.className = "mission-sent-text";
   const title = document.createElement("span");
   title.className = "mission-sent-title";
   title.textContent = label;
-  const who = document.createElement("span");
-  who.className = "mission-sent-names";
-  who.textContent = agentNamesList(agents);
-  const where = document.createElement("span");
-  where.className = `mission-sent-state is-${status}`;
-  where.textContent = t(`mission.state.${status}`);
-  const when = document.createElement("span");
-  when.className = "mission-sent-when";
-  when.textContent = formatRelativeTime(entry.sentAt);
-  line.append(
+  const sub = document.createElement("span");
+  sub.className = "mission-sent-sub";
+  sub.textContent = names;
+  text.append(title, sub);
+  mission.append(
     missionPicture(
       recipients.map((r) => r.agentId),
       agents.map((a) => a.name),
       "mission-sent-pic",
     ),
-    title,
-    who,
-    where,
-    when,
+    text,
   );
+  cell("mission-col-title", mission);
+  const who = document.createElement("span");
+  who.className = "mission-sent-names";
+  who.textContent = names;
+  cell("mission-col-agents", who);
+  const where = document.createElement("span");
+  where.className = `mission-sent-state is-${status}`;
+  where.textContent = t(`mission.state.${status}`);
+  cell("mission-col-state", where);
+  // Who sent it: you, or the action that did — its name while it is still there.
+  const by = document.createElement("span");
+  by.className = "mission-sent-by";
+  const byText = document.createElement("span");
+  if (entry.actionId) {
+    const action = (missions.list ?? []).flatMap((m) => m.actions ?? []).find((a) => a.id === entry.actionId);
+    by.innerHTML = MISSION_CLOCK_ICON;
+    byText.textContent = action?.label || t("mission.by.action");
+  } else byText.textContent = t("mission.by.you");
+  by.appendChild(byText);
+  cell("mission-col-by", by);
+  const when = document.createElement("span");
+  when.className = "mission-sent-when";
+  when.textContent = sentMissionWhen(entry.sentAt, sentMissionDay(entry.sentAt));
+  cell("mission-col-when", when);
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "mission-sent-menu";
+  more.innerHTML = hubSvg("more");
+  more.title = t("common.moreActions");
+  more.setAttribute("aria-label", t("common.moreActions"));
+  cell("mission-col-menu", more);
+
   // Each agent's own state, and the last words, in the tooltip.
-  line.title = [
+  row.title = [
     label,
     ...(group
       ? recipients.map((r, i) => `${agents[i].name} — ${t(`mission.state.${sentMissionState(r)}`)}`)
@@ -15252,25 +15496,108 @@ function buildSentMissionLine(entry) {
     .join("\n");
   const reachable = recipients.filter((r) => missionAgent(r.agentId));
   const openChatOf = (r) => openTab(r.agentId, "chat", r.sessionId ? { composeSessionId: r.sessionId } : {});
-  // One conversation each: a group's line asks which one.
+  // One conversation each: a group's row asks which one.
   const conversations = () =>
     reachable.map((r) => ({
       label: group ? t("mission.openConversationOf", { name: missionAgent(r.agentId).name }) : t("mission.openConversation"),
       icon: "chat",
       onClick: () => openChatOf(r),
     }));
-  bindMissionMenu(line, () => [
+  const menu = () => [
     ...conversations(),
     { label: t("mission.resumeInNew"), icon: "copy", onClick: () => void resumeSentMission(entry) },
     "sep",
     { label: t("mission.removeFromHistory"), icon: "trash", danger: true, onClick: () => void deleteSentMission(entry) },
-  ]);
-  bindMissionOpen(line, () => {
-    if (reachable.length > 1) openHubMenu(line, conversations());
+  ];
+  bindTileMenu(row, menu);
+  more.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openHubMenu(more, menu());
+  });
+  bindTileOpen(row, () => {
+    if (reachable.length > 1) openHubMenu(row, conversations());
     else if (reachable.length === 1) openChatOf(reachable[0]);
     else void resumeSentMission(entry);
   });
-  return line;
+  return row;
+}
+
+const SENT_MISSION_HEADS = {
+  "mission-col-title": "mission.col.mission",
+  "mission-col-agents": "mission.col.agents",
+  "mission-col-state": "mission.col.state",
+  "mission-col-by": "mission.col.by",
+  "mission-col-when": "mission.col.when",
+  "mission-col-menu": "",
+};
+const SENT_MISSION_COLUMNS = Object.keys(SENT_MISSION_HEADS);
+
+/** The table of the missions sent, a group per day. */
+function buildSentMissionsTable(entries) {
+  const wrap = document.createElement("div");
+  wrap.className = "hub-table-wrap";
+  const table = document.createElement("table");
+  table.className = "hub-table missions-sent-table";
+  const head = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const [cls, key] of SENT_MISSION_COLUMNS.map((c) => [c, SENT_MISSION_HEADS[c]])) {
+    const th = document.createElement("th");
+    th.className = cls;
+    th.scope = "col";
+    th.textContent = key ? t(key) : "";
+    headRow.appendChild(th);
+  }
+  head.appendChild(headRow);
+  table.appendChild(head);
+  let body = null;
+  let day = "";
+  for (const entry of entries) {
+    const its = sentMissionDay(entry.sentAt);
+    if (!body || its !== day) {
+      day = its;
+      body = document.createElement("tbody");
+      // One cell per column, never a span: a column the page hides must
+      // take its cell of this row with it.
+      const groupRow = document.createElement("tr");
+      groupRow.className = "hub-table-group";
+      for (const cls of SENT_MISSION_COLUMNS) {
+        const th = document.createElement("th");
+        th.className = cls;
+        if (cls === "mission-col-title") {
+          th.scope = "rowgroup";
+          th.textContent = t(`mission.day.${its}`);
+        }
+        groupRow.appendChild(th);
+      }
+      body.appendChild(groupRow);
+      table.appendChild(body);
+    }
+    body.appendChild(buildSentMissionRow(entry));
+  }
+  wrap.appendChild(table);
+  return wrap;
+}
+
+/** Empties the history of the missions sent, once asked: the sheets to send,
+ *  the permanent missions and the agents' conversations stay. */
+async function clearSentMissions() {
+  const count = missions.history.length;
+  const ok = await appConfirm({
+    title: t("mission.history.clear"),
+    text: `${tn("mission.history.clear.text", count)}\n\n${t("mission.history.clear.kept")}`,
+    okLabel: t("mission.history.clear"),
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api("/api/missions/history", { method: "DELETE" });
+    missions.history = [];
+    missions.sentExpanded = false;
+    renderMissionsList();
+    showToast(t("mission.history.cleared"));
+  } catch (err) {
+    showToast(err.message, "ko");
+  }
 }
 
 const MISSION_SENT_SHOWN = 8;
@@ -15318,10 +15645,8 @@ function renderMissionsList() {
     ),
   );
 
-  el("missions-count").innerHTML = [
-    `<b>${missions.list.length}</b> ${escapeHtml(tn("mission.countWord", missions.list.length))}`,
-    `<b>${missions.history.length}</b> ${escapeHtml(tn("mission.sentWord", missions.history.length))}`,
-  ].join(" · ");
+  // The head of the page: how many are in progress.
+  el("missions-head-count").innerHTML = tn("mission.head.count", missions.list.length, { count: `<b>${missions.list.length}</b>` });
 
   if (missions.list.length === 0 && missions.history.length === 0) {
     const empty = document.createElement("div");
@@ -15331,7 +15656,7 @@ function renderMissionsList() {
     create.type = "button";
     create.className = "secondary";
     create.textContent = t("mission.write");
-    create.addEventListener("click", () => void createMissionAndOpen());
+    create.addEventListener("click", openMissionAdd);
     empty.appendChild(create);
     root.appendChild(empty);
     return;
@@ -15346,22 +15671,23 @@ function renderMissionsList() {
 
   if (sheets.length) {
     const grid = document.createElement("div");
-    grid.className = "mission-tiles";
+    grid.className = "page-tiles";
     for (const m of sheets) grid.appendChild(buildMissionTile(m));
-    root.appendChild(grid);
+    root.append(pageSectionHead(t("mission.section.drafts")), grid);
   }
   if (sent.length) {
     const section = document.createElement("section");
     section.className = "missions-sent";
     section.id = "missions-sent";
-    const head = document.createElement("h2");
-    head.className = "missions-sent-head";
-    head.textContent = t("mission.filter.sent");
-    const lines = document.createElement("div");
-    lines.className = "missions-sent-lines list-zone";
+    const head = pageSectionHead(t("mission.section.sent"));
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "secondary missions-clear";
+    clear.innerHTML = `${hubSvg("broom")}<span>${escapeHtml(t("mission.history.clear"))}</span>`;
+    clear.addEventListener("click", () => void clearSentMissions());
+    head.appendChild(clear);
     const shown = missions.sentExpanded || query ? sent : sent.slice(0, MISSION_SENT_SHOWN);
-    for (const entry of shown) lines.appendChild(buildSentMissionLine(entry));
-    section.append(head, lines);
+    section.append(head, buildSentMissionsTable(shown));
     if (!query && sent.length > MISSION_SENT_SHOWN) {
       const toggle = document.createElement("button");
       toggle.type = "button";
@@ -15994,22 +16320,71 @@ async function loadMissionForms() {
 }
 const missionFormSchema = (kind) => missionFormSchemas?.forms.find((f) => f.kind === kind) ?? null;
 
-// The Models button of the Missions page: a new sheet, written by a form.
-el("mission-models-btn").addEventListener("click", async () => {
-  const button = el("mission-models-btn");
-  const schemas = missionFormSchemas ?? (await loadMissionForms());
-  if (!schemas) return;
-  openHubMenu(
-    button,
-    schemas.forms.map((form) => ({
-      label: form.name,
-      description: form.description,
-      iconHtml: missionFormIcon(form.kind),
-      onClick: () => void createMissionAndOpen({ title: form.title, form: { kind: form.kind } }),
-    })),
-    { label: t("mission.models") },
-  );
-});
+/** Add, on the Missions page (2026-12-22): the one window with what a mission
+ *  may start from — free text, or one of the forms. A click creates the sheet
+ *  and opens it. */
+function openMissionAdd() {
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop";
+  backdrop.innerHTML = '<div class="modal hw-picker" role="dialog" aria-modal="true" aria-labelledby="mission-add-title"><div class="modal-head"><span class="modal-icon" aria-hidden="true"></span><h2 class="modal-title" id="mission-add-title"></h2></div><div class="modal-body"><div class="hw-picker-list"></div></div></div>';
+  backdrop.querySelector(".modal-icon").innerHTML = objectIcon("tab:mission");
+  backdrop.querySelector(".modal-title").textContent = t("mission.new");
+  backdrop.querySelector(".modal-head").appendChild(modalCloseButton());
+  const list = backdrop.querySelector(".hw-picker-list");
+
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    backdrop.remove();
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  document.addEventListener("keydown", onKey, true);
+  backdrop.addEventListener("mousedown", (e) => {
+    if (e.target === backdrop) close();
+  });
+  onModalDismiss(backdrop, close);
+
+  const item = (iconHtml, name, description, fields) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "hw-picker-item";
+    row.innerHTML = `<span class="hw-picker-icon">${iconHtml}</span><span class="hw-picker-text"><span class="hw-picker-name">${escapeHtml(name)}</span><span class="hw-picker-desc">${escapeHtml(description)}</span></span>`;
+    row.addEventListener("click", () => {
+      close();
+      void createMissionAndOpen(fields);
+    });
+    list.appendChild(row);
+    return row;
+  };
+  const free = item(hubSvg("edit"), t("mission.add.free"), t("mission.add.free.note"), {});
+  const heading = document.createElement("h3");
+  heading.className = "hw-picker-section";
+  heading.textContent = t("mission.add.forms");
+  const note = document.createElement("p");
+  note.className = "hw-picker-none";
+  note.textContent = t("common.loading");
+  list.append(heading, note);
+  document.body.appendChild(backdrop);
+  free.focus();
+
+  // The forms come from the server, in the user's language: read at each
+  // opening. Without them, free text is still there.
+  void loadMissionForms().then((schemas) => {
+    if (!backdrop.isConnected) return;
+    if (!schemas) {
+      heading.remove();
+      note.remove();
+      return;
+    }
+    note.remove();
+    for (const form of schemas.forms) item(missionFormIcon(form.kind), form.name, form.description, { title: form.title, form: { kind: form.kind } });
+  });
+}
+el("mission-add-btn").addEventListener("click", openMissionAdd);
 
 /** A segmented control of the form: `options` [{ id, label, icon? }]. */
 function missionFormSeg(field, options, chosen, onPick) {
@@ -16243,6 +16618,11 @@ function showMissionFormError(field, message) {
 
 /* ---- Fichiers joints ---- */
 
+/** A file of a sheet, in the preview window: it waits in the mission's own folder. */
+function openMissionFile(missionId, file) {
+  openFilePreview({ name: file.filename, mimeType: file.mimeType, size: file.size, url: `/api/missions/${encodeURIComponent(missionId)}/files/${encodeURIComponent(file.id)}` });
+}
+
 function renderMissionFiles() {
   const doc = missionDoc;
   const list = el("mission-file-list");
@@ -16254,9 +16634,11 @@ function renderMissionFiles() {
     chip.title = `${file.filename} · ${formatSize(file.size)}`;
     chip.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="ph-light" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,83.76l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40V216a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V88A6,6,0,0,0,212.24,83.76ZM158,46.48,193.52,82H158ZM200,218H56a2,2,0,0,1-2-2V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50V216A2,2,0,0,1,200,218Z"/></g><g class="ph-duo" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,88H152V32Z" opacity="0.2"/><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216Z"/></g></svg>';
-    const name = document.createElement("span");
+    const name = document.createElement("button");
+    name.type = "button";
     name.className = "mission-file-name";
     name.textContent = file.filename;
+    name.addEventListener("click", () => openMissionFile(doc.id, file));
     const size = document.createElement("span");
     size.className = "mission-file-size";
     size.textContent = formatSize(file.size);
@@ -16524,14 +16906,14 @@ function openServicesView() {
    crontab) or when the journal writes a line it waits for
    (event-triggers.json; server/actions.ts runs both). No agent sets one but
    through its tool, and only on a schedule: this page is where they are read,
-   added, edited and revoked. One table, two views (2026-10-16): the current
-   actions and the finished ones (a past date, a deleted agent). The bar says
-   which one is shown, the chips switch, every column sorts, and the finished
-   ones go in one gesture. The code keeps its name: `cron` (the tab, the
-   routes, the keys). */
+   added, edited and revoked. A table for the current actions, another under it
+   for the finished ones (a past date, a deleted agent) while there are some
+   (2026-12-22; two views of one table before): every column sorts, and the
+   finished ones go in one gesture. The code keeps its name: `cron` (the tab,
+   the routes, the keys). */
 
 el("add-cron-btn").addEventListener("click", () => openActionPage());
-el("cron-purge-btn").addEventListener("click", () => deleteFinishedCronJobs());
+el("cron-search").addEventListener("input", () => renderCronJobs(cronJobsCache));
 
 function openCronView() {
   openTab(null, "cron");
@@ -16545,10 +16927,9 @@ let cronTimezoneNote = "";
  *  catalogue —; null until read, and from a server older than the events. */
 let cronEventTypes = null;
 
-/** The view shown and the sort of each, kept while the page lives: the
- *  reload every minute must not undo a click. */
+/** The sort of each table, kept while the page lives: the reload every
+ *  minute must not undo a click. */
 const cronPage = {
-  view: "current",
   sort: { current: { key: "nextRun", dir: 1 }, finished: { key: "createdAt", dir: -1 } },
 };
 
@@ -16713,7 +17094,7 @@ const CRON_COLUMNS = {
   reason: { heading: () => t("cron.col.reason"), sortValue: (job) => cronReason(job), compare: byText },
   createdAt: { heading: () => t("cron.col.created"), sortValue: (job) => (job.createdAt ? Date.parse(job.createdAt) : 0), compare: byNumber },
 };
-/** What each view shows: a finished action says why in place of its next run. */
+/** What each table shows: a finished action says why in place of its next run. */
 const CRON_VIEW_COLUMNS = {
   current: ["label", "origin", "schedule", "nextRun", "createdAt"],
   finished: ["label", "origin", "schedule", "reason", "createdAt"],
@@ -16747,36 +17128,56 @@ function openMachineTimeSettings() {
 function renderCronJobs(jobs) {
   const current = jobs.filter((job) => !job.expired);
   const finished = jobs.filter((job) => job.expired);
-  const finishedShown = cronPage.view === "finished";
-  el("cron-bar-title").textContent = finishedShown ? t("cron.view.finished") : t("cron.view.current");
-  renderHubChips(
-    el("cron-filters"),
-    [
-      { id: "current", label: t("cron.filter.current"), count: current.length },
-      { id: "finished", label: t("cron.filter.finished"), count: finished.length },
-    ],
-    cronPage.view,
-    (id) => {
-      cronPage.view = id;
-      renderCronJobs(cronJobsCache);
-    },
-  );
-  const purge = el("cron-purge-btn");
-  purge.classList.toggle("hidden", !finishedShown);
-  purge.disabled = finished.length === 0;
+  // The head of the page: how many are still to run.
+  el("cron-count").innerHTML = tn("cron.head.count", current.length, { count: `<b>${current.length}</b>` });
 
   const container = el("cron-list");
   container.replaceChildren();
-  const shown = finishedShown ? finished : current;
-  if (shown.length === 0) {
-    container.appendChild(finishedShown ? cronEmptyFinished() : cronEmptyCurrent());
+  if (jobs.length === 0) {
+    container.appendChild(cronEmpty());
     return;
   }
-  container.appendChild(buildCronTable(shown, cronPage.view));
+  const query = el("cron-search").value.trim();
+  const matches = (job) =>
+    hubMatches(query, job.label, cronOrigin(job).name, cronWhen(job), job.mission ? cronMissionLine(job) : job.agent ? job.agent.instruction : job.command, job.expired ? cronReason(job) : "");
+  const currentShown = current.filter(matches);
+  const finishedShown = finished.filter(matches);
+  if (query && currentShown.length === 0 && finishedShown.length === 0) {
+    container.appendChild(cronNote(t("cron.none.match")));
+    return;
+  }
+  // Nothing left to run is said, unless it is the search that found nothing there.
+  if (currentShown.length || !query) {
+    container.appendChild(cronSection(pageSectionHead(t("cron.view.current")), currentShown.length ? buildCronTable(currentShown, "current") : cronNote(t("cron.none"))));
+  }
+  if (finishedShown.length) {
+    const head = pageSectionHead(t("cron.view.finished"));
+    // They all go, whatever the search shows: the button is there without one only.
+    if (!query) {
+      const purge = document.createElement("button");
+      purge.type = "button";
+      purge.className = "secondary cron-purge";
+      purge.title = t("cron.deleteFinished");
+      purge.innerHTML = ICON_TRASH;
+      const label = document.createElement("span");
+      label.textContent = t("cron.deleteFinished.short");
+      purge.appendChild(label);
+      purge.addEventListener("click", () => void deleteFinishedCronJobs());
+      head.appendChild(purge);
+    }
+    container.appendChild(cronSection(head, buildCronTable(finishedShown, "finished")));
+  }
 }
 
-/** Nothing to run: the logo, large, and one line under it. */
-function cronEmptyCurrent() {
+/** One part of the page: its name, then what it holds. */
+function cronSection(head, content) {
+  const section = document.createElement("section");
+  section.append(head, content);
+  return section;
+}
+
+/** No action at all: the logo, large, and one line under it. */
+function cronEmpty() {
   const bloc = document.createElement("div");
   bloc.className = "cron-empty";
   const logo = document.createElement("img");
@@ -16790,14 +17191,14 @@ function cronEmptyCurrent() {
   return bloc;
 }
 
-function cronEmptyFinished() {
+function cronNote(text) {
   const note = document.createElement("p");
   note.className = "cron-empty-note";
-  note.textContent = t("cron.none.finished");
+  note.textContent = text;
   return note;
 }
 
-/** Sorts the view by `id`: a second pick of the same column turns the order round. */
+/** Sorts a table by `id`: a second pick of the same column turns the order round. */
 function pickCronSort(view, id) {
   const sort = cronPage.sort[view];
   if (sort.key === id) sort.dir = -sort.dir;
@@ -16805,7 +17206,7 @@ function pickCronSort(view, id) {
   renderCronJobs(cronJobsCache);
 }
 
-/** The table of a view, sorted as its headings say. A click on a heading
+/** The table of a part of the page, sorted as its headings say. A click on a heading
  *  sorts by that column, a second one turns the order round. A narrow page
  *  keeps two columns of it (the stylesheet decides): the action and its next
  *  run or reason. */
@@ -16859,7 +17260,7 @@ function buildCronTable(jobs, view) {
   return wrap;
 }
 
-/** A row opens the window of its action; a finished one carries its trash. */
+/** A row opens the page of its action; a finished one carries its trash. */
 function buildCronTableRow(job, columns, view) {
   const tr = document.createElement("tr");
   tr.className = "hub-row";
@@ -17099,6 +17500,23 @@ window.openActionForEvent = openActionForEvent;
 // pages themselves decide what to show; these only draw it.
 
 const HUB_ICONS = {
+  // The "+" of the send box (2026-12-20): its entries and its rights.
+  list: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M82,64a6,6,0,0,1,6-6H216a6,6,0,0,1,0,12H88A6,6,0,0,1,82,64Zm134,58H88a6,6,0,0,0,0,12H216a6,6,0,0,0,0-12Zm0,64H88a6,6,0,0,0,0,12H216a6,6,0,0,0,0-12ZM44,54A10,10,0,1,0,54,64,10,10,0,0,0,44,54Zm0,128a10,10,0,1,0,10,10A10,10,0,0,0,44,182Zm0-64a10,10,0,1,0,10,10A10,10,0,0,0,44,118Z"/></g>',
+  width: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M134,40V216a6,6,0,0,1-12,0V40a6,6,0,0,1,12,0ZM96,122H30.49l21.75-21.76a6,6,0,0,0-8.48-8.48l-32,32a6,6,0,0,0,0,8.48l32,32a6,6,0,0,0,8.48-8.48L30.49,134H96a6,6,0,0,0,0-12Zm148.24,1.76-32-32a6,6,0,0,0-8.48,8.48L225.51,122H160a6,6,0,0,0,0,12h65.51l-21.75,21.76a6,6,0,1,0,8.48,8.48l32-32A6,6,0,0,0,244.24,123.76Z"/></g>',
+  paperclip: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208.25,123.76a6,6,0,0,1,0,8.49l-82.06,82a54,54,0,0,1-76.36-76.39L149.1,37.14a38,38,0,1,1,53.77,53.72L103.59,191.54a22,22,0,1,1-31.15-31.09l83.28-84.67a6,6,0,0,1,8.56,8.42L81,168.91a10,10,0,1,0,14.11,14.18L194.35,82.4a26,26,0,1,0-36.74-36.8L58.33,146.28a42,42,0,1,0,59.37,59.44l82.06-82A6,6,0,0,1,208.25,123.76Z"/></g>',
+  shieldCheck: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,42H48A14,14,0,0,0,34,56v56c0,51.94,25.12,83.4,46.2,100.64,22.73,18.6,45.27,24.89,46.22,25.15a6,6,0,0,0,3.16,0c.95-.26,23.49-6.55,46.22-25.15C196.88,195.4,222,163.94,222,112V56A14,14,0,0,0,208,42Zm2,70c0,37.76-13.94,68.39-41.44,91.06A131.17,131.17,0,0,1,128,225.72a130.94,130.94,0,0,1-40.56-22.66C59.94,180.39,46,149.76,46,112V56a2,2,0,0,1,2-2H208a2,2,0,0,1,2,2ZM172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76Z"/></g>',
+  cap: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M250.82,90.71l-120-64a5.94,5.94,0,0,0-5.64,0l-120,64a6,6,0,0,0,0,10.58L34,116.67v49.62a14,14,0,0,0,3.55,9.32C50.42,189.94,79.29,214,128,214a127.21,127.21,0,0,0,50-9.73V240a6,6,0,0,0,12,0V198.35a113.18,113.18,0,0,0,28.45-22.75,13.91,13.91,0,0,0,3.55-9.31V116.67l28.82-15.38a6,6,0,0,0,0-10.58ZM128,202c-44,0-70-21.56-81.52-34.41a2,2,0,0,1-.48-1.3V123.07l79.18,42.22a6,6,0,0,0,5.64,0L178,140.13v51C165,197.35,148.45,202,128,202Zm82-35.71a2,2,0,0,1-.48,1.3A100.25,100.25,0,0,1,190,184.3V133.73l20-10.66Zm-22.15-45a6.27,6.27,0,0,0-1-.71l-56-29.86a6,6,0,0,0-5.64,10.58L175.25,128,128,153.2,20.75,96,128,38.8,235.25,96Z"/></g>',
+  chats: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M229.93,186.58A78,78,0,0,0,168.16,74.42,78,78,0,1,0,26.07,138.58L18.58,164A14,14,0,0,0,36,181.42l25.46-7.49a78,78,0,0,0,26.39,7.63,78,78,0,0,0,106.77,40.37L220,229.42A14,14,0,0,0,237.42,212ZM62,161.5a6.05,6.05,0,0,0-1.69.24l-27.77,8.17a2,2,0,0,1-2.48-2.48l8.17-27.77a6.05,6.05,0,0,0-.47-4.53,66,66,0,1,1,27.08,27.08A6,6,0,0,0,62,161.5Zm155.71,26.16,8.17,27.77a2,2,0,0,1-2.48,2.48l-27.77-8.17a6.06,6.06,0,0,0-4.53.47,66,66,0,0,1-90-28.4,77.92,77.92,0,0,0,71-94.68,66,66,0,0,1,46.07,96A6.05,6.05,0,0,0,217.74,187.66Z"/></g>',
+  compact: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M198,136a6,6,0,0,1-6,6H64a6,6,0,0,1,0-12H192A6,6,0,0,1,198,136Zm34-54H24a6,6,0,0,0,0,12H232a6,6,0,0,0,0-12Zm-80,96H104a6,6,0,0,0,0,12h48a6,6,0,0,0,0-12Z"/></g>',
+  terminal: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M126,128a6,6,0,0,1-2.25,4.69l-40,32a6,6,0,0,1-7.5-9.38L110.4,128,76.25,100.69a6,6,0,1,1,7.5-9.38l40,32A6,6,0,0,1,126,128Zm50,26H136a6,6,0,0,0,0,12h40a6,6,0,0,0,0-12Zm54-98V200a14,14,0,0,1-14,14H40a14,14,0,0,1-14-14V56A14,14,0,0,1,40,42H216A14,14,0,0,1,230,56Zm-12,0a2,2,0,0,0-2-2H40a2,2,0,0,0-2,2V200a2,2,0,0,0,2,2H216a2,2,0,0,0,2-2Z"/></g>',
+  browser: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM40,54H216a2,2,0,0,1,2,2V90H38V56A2,2,0,0,1,40,54ZM216,202H40a2,2,0,0,1-2-2V102H218v98A2,2,0,0,1,216,202Z"/></g>',
+  users: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M112.6,158.43a58,58,0,1,0-57.2,0A93.83,93.83,0,0,0,5.21,196.72a6,6,0,0,0,10.05,6.56,82,82,0,0,1,137.48,0,6,6,0,0,0,10-6.56A93.83,93.83,0,0,0,112.6,158.43ZM38,108a46,46,0,1,1,46,46A46.06,46.06,0,0,1,38,108Zm211,97a6,6,0,0,1-8.3-1.74A81.8,81.8,0,0,0,172,166a6,6,0,0,1,0-12,46,46,0,1,0-17.08-88.73,6,6,0,1,1-4.46-11.14,58,58,0,0,1,50.14,104.3,93.83,93.83,0,0,1,50.19,38.29A6,6,0,0,1,249,205Z"/></g>',
+  userPlus: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M254,136a6,6,0,0,1-6,6H230v18a6,6,0,0,1-12,0V142H200a6,6,0,0,1,0-12h18V112a6,6,0,0,1,12,0v18h18A6,6,0,0,1,254,136Zm-57.41,60.14a6,6,0,1,1-9.18,7.72C166.9,179.45,138.69,166,108,166s-58.89,13.45-79.41,37.86a6,6,0,0,1-9.18-7.72C35.14,177.41,55,164.48,77,158.25a66,66,0,1,1,62,0C161,164.48,180.86,177.41,196.59,196.14ZM108,154a54,54,0,1,0-54-54A54.06,54.06,0,0,0,108,154Z"/></g>',
+  tree: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M160,110h48a14,14,0,0,0,14-14V48a14,14,0,0,0-14-14H160a14,14,0,0,0-14,14V66H128a22,22,0,0,0-22,22v34H70V112A14,14,0,0,0,56,98H24a14,14,0,0,0-14,14v32a14,14,0,0,0,14,14H56a14,14,0,0,0,14-14V134h36v34a22,22,0,0,0,22,22h18v18a14,14,0,0,0,14,14h48a14,14,0,0,0,14-14V160a14,14,0,0,0-14-14H160a14,14,0,0,0-14,14v18H128a10,10,0,0,1-10-10V88a10,10,0,0,1,10-10h18V96A14,14,0,0,0,160,110ZM58,144a2,2,0,0,1-2,2H24a2,2,0,0,1-2-2V112a2,2,0,0,1,2-2H56a2,2,0,0,1,2,2Zm100,16a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2v48a2,2,0,0,1-2,2H160a2,2,0,0,1-2-2Zm0-112a2,2,0,0,1,2-2h48a2,2,0,0,1,2,2V96a2,2,0,0,1-2,2H160a2,2,0,0,1-2-2Z"/></g>',
+  clock: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm62-90a6,6,0,0,1-6,6H128a6,6,0,0,1-6-6V72a6,6,0,0,1,12,0v50h50A6,6,0,0,1,190,128Z"/></g>',
+  memory: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M174,232a6,6,0,0,1-6,6H88a6,6,0,0,1,0-12h80A6,6,0,0,1,174,232Zm40-128a85.56,85.56,0,0,1-32.88,67.64A18.23,18.23,0,0,0,174,186v6a14,14,0,0,1-14,14H96a14,14,0,0,1-14-14v-6a18,18,0,0,0-7-14.23h0a85.59,85.59,0,0,1-33-67.24C41.74,57.91,79.39,19.12,125.93,18A86,86,0,0,1,214,104Zm-12,0a74,74,0,0,0-75.79-74C86.17,31,53.78,64.34,54,104.42a73.67,73.67,0,0,0,28.4,57.87A29.92,29.92,0,0,1,94,186v6a2,2,0,0,0,2,2h64a2,2,0,0,0,2-2v-6a30.18,30.18,0,0,1,11.7-23.78A73.59,73.59,0,0,0,202,104Zm-20.08-9A55.58,55.58,0,0,0,137,50.08a6,6,0,1,0-2,11.84C152.38,64.84,167.13,79.6,170.08,97a6,6,0,0,0,5.91,5,6.87,6.87,0,0,0,1-.08A6,6,0,0,0,181.92,95Z"/></g>',
+  desktop: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,42H48A22,22,0,0,0,26,64V176a22,22,0,0,0,22,22h74v20H96a6,6,0,0,0,0,12h64a6,6,0,0,0,0-12H134V198h74a22,22,0,0,0,22-22V64A22,22,0,0,0,208,42ZM48,54H208a10,10,0,0,1,10,10v82H38V64A10,10,0,0,1,48,54ZM208,186H48a10,10,0,0,1-10-10V158H218v18A10,10,0,0,1,208,186Z"/></g>',
+  plugs: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M148.24,139.76a6,6,0,0,0-8.48,0L120,159.51,96.49,136l19.75-19.76a6,6,0,0,0-8.48-8.48L88,127.51,68.24,107.76a6,6,0,0,0-8.48,8.48L67.51,124,42.79,148.73a30,30,0,0,0,0,42.42l6.78,6.79L19.76,227.76a6,6,0,1,0,8.48,8.48l29.82-29.81,6.79,6.78a30,30,0,0,0,42.42,0L132,188.49l7.76,7.75a6,6,0,0,0,8.48-8.48L128.49,168l19.75-19.76A6,6,0,0,0,148.24,139.76Zm-49.45,65a18,18,0,0,1-25.46,0L51.27,182.67a18,18,0,0,1,0-25.46L76,132.49,123.51,180Zm137.45-185a6,6,0,0,0-8.48,0L197.94,49.57l-6.79-6.78a30,30,0,0,0-42.42,0L124,67.51l-7.76-7.75a6,6,0,0,0-8.48,8.48l80,80a6,6,0,0,0,8.48-8.48L188.49,132l24.72-24.73a30,30,0,0,0,0-42.42l-6.78-6.79,29.81-29.82A6,6,0,0,0,236.24,19.76Zm-31.51,79L180,123.51,132.49,76l24.72-24.73a18,18,0,0,1,25.46,0l22.06,22.06a18,18,0,0,1,0,25.46Z"/></g>',
   chat: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,0,0,38.35,176.69L26.73,211.56a14,14,0,0,0,17.71,17.71l34.87-11.62A102,102,0,1,0,128,26Zm0,192a90,90,0,0,1-45.06-12.08,6.09,6.09,0,0,0-3-.81,6.2,6.2,0,0,0-1.9.31L40.65,217.88a2,2,0,0,1-2.53-2.53L50.58,178a6,6,0,0,0-.5-4.91A90,90,0,1,1,128,218Z"/></g>',
   upload: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g>',
   crop: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,192a6,6,0,0,1-6,6H198v34a6,6,0,0,1-12,0V198H64a6,6,0,0,1-6-6V70H24a6,6,0,0,1,0-12H58V24a6,6,0,0,1,12,0V186H232A6,6,0,0,1,238,192ZM96,70h90v90a6,6,0,0,0,12,0V64a6,6,0,0,0-6-6H96a6,6,0,0,0,0,12Z"/></g>',
@@ -17132,6 +17550,8 @@ const HUB_ICONS = {
   bolt: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M213.84,118.63a6,6,0,0,0-3.73-4.25L150.88,92.17l15-75a6,6,0,0,0-10.27-5.27l-112,120a6,6,0,0,0,2.28,9.71l59.23,22.21-15,75a6,6,0,0,0,3.14,6.52A6.07,6.07,0,0,0,96,246a6,6,0,0,0,4.39-1.91l112-120A6,6,0,0,0,213.84,118.63ZM106,220.46l11.85-59.28a6,6,0,0,0-3.77-6.8l-55.6-20.85,91.46-98L138.12,94.82a6,6,0,0,0,3.77,6.8l55.6,20.85Z"/></g>',
   gear: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,82a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162ZM214,130.84c.06-1.89.06-3.79,0-5.68L229.33,106a6,6,0,0,0,1.11-5.29A105.34,105.34,0,0,0,219.76,74.9a6,6,0,0,0-4.53-3l-24.45-2.71q-1.93-2.07-4-4l-2.72-24.46a6,6,0,0,0-3-4.53,105.65,105.65,0,0,0-25.77-10.66A6,6,0,0,0,150,26.68l-19.2,15.37c-1.89-.06-3.79-.06-5.68,0L106,26.67a6,6,0,0,0-5.29-1.11A105.34,105.34,0,0,0,74.9,36.24a6,6,0,0,0-3,4.53L69.23,65.22q-2.07,1.94-4,4L40.76,72a6,6,0,0,0-4.53,3,105.65,105.65,0,0,0-10.66,25.77A6,6,0,0,0,26.68,106l15.37,19.2c-.06,1.89-.06,3.79,0,5.68L26.67,150.05a6,6,0,0,0-1.11,5.29A105.34,105.34,0,0,0,36.24,181.1a6,6,0,0,0,4.53,3l24.45,2.71q1.94,2.07,4,4L72,215.24a6,6,0,0,0,3,4.53,105.65,105.65,0,0,0,25.77,10.66,6,6,0,0,0,5.29-1.11L125.16,214c1.89.06,3.79.06,5.68,0l19.21,15.38a6,6,0,0,0,3.75,1.31,6.2,6.2,0,0,0,1.54-.2,105.34,105.34,0,0,0,25.76-10.68,6,6,0,0,0,3-4.53l2.71-24.45q2.07-1.93,4-4l24.46-2.72a6,6,0,0,0,4.53-3,105.49,105.49,0,0,0,10.66-25.77,6,6,0,0,0-1.11-5.29Zm-3.1,41.63-23.64,2.63a6,6,0,0,0-3.82,2,75.14,75.14,0,0,1-6.31,6.31,6,6,0,0,0-2,3.82l-2.63,23.63A94.28,94.28,0,0,1,155.14,218l-18.57-14.86a6,6,0,0,0-3.75-1.31h-.36a78.07,78.07,0,0,1-8.92,0,6,6,0,0,0-4.11,1.3L100.87,218a94.13,94.13,0,0,1-17.34-7.17L80.9,187.21a6,6,0,0,0-2-3.82,75.14,75.14,0,0,1-6.31-6.31,6,6,0,0,0-3.82-2l-23.63-2.63A94.28,94.28,0,0,1,38,155.14l14.86-18.57a6,6,0,0,0,1.3-4.11,78.07,78.07,0,0,1,0-8.92,6,6,0,0,0-1.3-4.11L38,100.87a94.13,94.13,0,0,1,7.17-17.34L68.79,80.9a6,6,0,0,0,3.82-2,75.14,75.14,0,0,1,6.31-6.31,6,6,0,0,0,2-3.82l2.63-23.63A94.28,94.28,0,0,1,100.86,38l18.57,14.86a6,6,0,0,0,4.11,1.3,78.07,78.07,0,0,1,8.92,0,6,6,0,0,0,4.11-1.3L155.13,38a94.13,94.13,0,0,1,17.34,7.17l2.63,23.64a6,6,0,0,0,2,3.82,75.14,75.14,0,0,1,6.31,6.31,6,6,0,0,0,3.82,2l23.63,2.63A94.28,94.28,0,0,1,218,100.86l-14.86,18.57a6,6,0,0,0-1.3,4.11,78.07,78.07,0,0,1,0,8.92,6,6,0,0,0,1.3,4.11L218,155.13A94.13,94.13,0,0,1,210.85,172.47Z"/></g>',
   agent: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M229.19,213c-15.81-27.32-40.63-46.49-69.47-54.62a70,70,0,1,0-63.44,0C67.44,166.5,42.62,185.67,26.81,213a6,6,0,1,0,10.38,6C56.4,185.81,90.34,166,128,166s71.6,19.81,90.81,53a6,6,0,1,0,10.38-6ZM70,96a58,58,0,1,1,58,58A58.07,58.07,0,0,1,70,96Z"/></g>',
+  broom: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M234.62,218.6C211.35,207.29,198,183,198,152V134.7a14,14,0,0,0-8.82-13l-24.89-9.83a10,10,0,0,1-5.59-13L180,45.9a26,26,0,0,0-15-34.33c-12.95-4.83-27.88,1.84-33.31,15l-21,53.11a10,10,0,0,1-13,5.61L72.37,75a13.9,13.9,0,0,0-15.2,3.19C36.49,99.42,26,124.26,26,152a109.53,109.53,0,0,0,30.62,76.16A6,6,0,0,0,61,230H232a6,6,0,0,0,2.62-11.4ZM65.77,86.52a2,2,0,0,1,2.12-.43l25.4,10.29a22,22,0,0,0,28.63-12.32l21-53c3-7.13,11-10.81,18-8.21a14,14,0,0,1,8,18.54l-21.36,53.1A22.05,22.05,0,0,0,159.86,123l24.88,9.83A2,2,0,0,1,186,134.7V152c0,1.34,0,2.65.08,4L52.74,102.61A110.07,110.07,0,0,1,65.77,86.52ZM114.33,218a89.6,89.6,0,0,1-25.5-43.5,6,6,0,1,0-11.62,3A102.87,102.87,0,0,0,97.81,218H63.56A97.56,97.56,0,0,1,38,152a87.42,87.42,0,0,1,8.71-38.86L187.35,169.4c3.15,19.92,11.77,36.66,25,48.6Z"/></g>',
+  archive: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M224,50H32A14,14,0,0,0,18,64V88a14,14,0,0,0,14,14h2v90a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V102h2a14,14,0,0,0,14-14V64A14,14,0,0,0,224,50ZM210,192a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V102H210ZM226,88a2,2,0,0,1-2,2H32a2,2,0,0,1-2-2V64a2,2,0,0,1,2-2H224a2,2,0,0,1,2,2ZM98,136a6,6,0,0,1,6-6h48a6,6,0,0,1,0,12H104A6,6,0,0,1,98,136Z"/></g>',
   search: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g>',
   ui: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42ZM38,200V150H56a6,6,0,0,0,0-12H38V118H56a6,6,0,0,0,0-12H38V86H56a6,6,0,0,0,0-12H38V56a2,2,0,0,1,2-2H82V202H40A2,2,0,0,1,38,200Zm180,0a2,2,0,0,1-2,2H94V54H216a2,2,0,0,1,2,2Z"/></g>',
   plus: '<g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g>',
@@ -17239,95 +17659,6 @@ function hubSkeletons(container, count = 3) {
       return s;
     }),
   );
-}
-
-/* ---- Bands and pills (2026-11-18, style H) ----
-   The Competences, Services and Shortcuts pages: one band per group across the
-   page, its name and count at the left, its things as pills — the icon and
-   the name, nothing else — that flow onto the next line. What a pill does not
-   say is in its tooltip, its menu and the page it opens. */
-
-/** A band: its head (none for a list in one set) and the box of its pills. */
-function buildPillBand(title, count) {
-  const band = document.createElement("section");
-  band.className = "pill-band";
-  if (title) {
-    const head = document.createElement("h3");
-    head.className = "pill-band-head";
-    const name = document.createElement("span");
-    name.className = "pill-band-title";
-    name.textContent = title;
-    const number = document.createElement("span");
-    number.className = "pill-band-count";
-    number.textContent = String(count);
-    head.append(name, number);
-    band.appendChild(head);
-  } else band.classList.add("is-headless");
-  const pills = document.createElement("div");
-  pills.className = "pill-band-pills";
-  band.appendChild(pills);
-  return { band, pills };
-}
-
-/** A pill: `fillIcon(span)` draws its picture, `name` its one text, `title`
- *  its tooltip, `onOpen` what a click or Enter does, `menu()` the items of its
- *  right click and long press; `count` a number at its end (how many agents
- *  use a competence, 2026-11-23 — nothing at zero), `dot` an element at its
- *  end (a state that needs the eye), `dimmed` for one that cannot be used now;
- *  `edit` ({ label, onClick }) a pencil at its right end that opens the editor
- *  of the thing (the shortcuts, 2026-11-23, the owner's request). */
-function buildBandPill({ fillIcon, name, title = "", onOpen, menu = null, count = 0, dot = null, dimmed = false, edit = null }) {
-  const pill = document.createElement("div");
-  pill.className = "band-pill";
-  pill.tabIndex = 0;
-  pill.setAttribute("role", "button");
-  pill.setAttribute("aria-label", name);
-  pill.classList.toggle("is-dimmed", dimmed);
-  if (title) pill.title = title;
-  pill.addEventListener("click", () => onOpen());
-  pill.addEventListener("keydown", (e) => {
-    if (e.target !== pill || (e.key !== "Enter" && e.key !== " ")) return;
-    e.preventDefault();
-    onOpen();
-  });
-  if (menu) {
-    const open = (at) => openHubMenu(pill, menu(), { at });
-    pill.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      open({ x: e.clientX, y: e.clientY });
-    });
-    bindLongPress(pill, (touch) => open({ x: touch.clientX, y: touch.clientY }));
-  }
-  const icon = document.createElement("span");
-  icon.className = "band-pill-icon";
-  fillIcon(icon);
-  const label = document.createElement("span");
-  label.className = "band-pill-name";
-  label.textContent = name;
-  pill.append(icon, label);
-  if (count > 0) {
-    const number = document.createElement("span");
-    number.className = "band-pill-count";
-    number.textContent = String(count);
-    number.setAttribute("aria-hidden", "true"); // the tooltip says it in words
-    pill.appendChild(number);
-  }
-  if (dot) pill.appendChild(dot);
-  if (edit) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "band-pill-edit";
-    button.title = edit.label;
-    button.setAttribute("aria-label", `${edit.label} — ${name}`);
-    button.innerHTML = hubSvg("edit");
-    // The pencil is not the pill: its click opens the editor, never the thing.
-    button.addEventListener("click", (e) => {
-      e.stopPropagation();
-      edit.onClick();
-    });
-    pill.appendChild(button);
-  }
-  return pill;
 }
 
 function hubPill(state, text, live = false) {
@@ -17438,8 +17769,11 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
   b.className = `tl-menu-item has-icon${item.danger ? " is-danger" : ""}${item.active ? " is-current" : ""}${item.warn ? " is-warn" : ""}`;
   b.setAttribute("role", "menuitem");
   b.disabled = Boolean(item.disabled);
-  // A coloured dot (a state) in place of an icon, or the icon.
-  if (item.dot) b.innerHTML = `<span class="hub-menu-dot" data-state="${item.dot}"></span>`;
+  // A coloured dot (a state) in place of an icon, or the icon. `plain`: an
+  // entry of a list that has no icons — its words begin at the edge, its dot
+  // goes to its end.
+  if (item.plain) b.classList.add("is-plain");
+  else if (item.dot) b.innerHTML = `<span class="hub-menu-dot" data-state="${item.dot}"></span>`;
   else if (item.categoryIcon) b.innerHTML = categoryIconSvg(item.categoryIcon, "");
   else if (item.plugin || item.iconHtml || item.tab) {
     const icon = document.createElement("span");
@@ -17465,6 +17799,7 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
     lines.append(span, description);
     b.appendChild(lines);
   } else b.appendChild(span);
+  if (item.plain && item.dot) b.insertAdjacentHTML("beforeend", `<span class="hub-menu-dot" data-state="${item.dot}"></span>`);
   if (item.meta) {
     const meta = document.createElement("span");
     meta.className = "hub-menu-meta";
@@ -17473,6 +17808,7 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
   }
   if (searchable) b.dataset.search = hubMenuSearchText(item.search ?? [item.label, item.meta, item.description].filter(Boolean).join(" "));
   if (item.value !== undefined) b.dataset.value = item.value;
+  if (item.segments) return hubMenuSegments(b, item.segments);
   if (item.submenu) {
     b.classList.add("has-submenu");
     b.setAttribute("aria-haspopup", "menu");
@@ -17484,9 +17820,10 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
       if (isMobileLayout()) {
         // A phone: the sheet shows the sub-menu, with the way back.
         const parent = hubMenuParentItems ?? [];
-        const back = { label: item.label, iconHtml: hubSvg("caretLeft"), onClick: () => openHubMenu(anchor, parent) };
+        const options = hubMenuOptions;
+        const back = { label: item.label, iconHtml: hubSvg("caretLeft"), onClick: () => openHubMenu(anchor, parent, options) };
         closeHubMenu();
-        openHubMenu(anchor, [back, "sep", ...entries()]);
+        openHubMenu(anchor, [back, "sep", ...entries()], options);
         hubMenuParentItems = parent;
       } else openHubSubmenu(b, entries());
     });
@@ -17495,6 +17832,10 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
   }
   // Another entry of the menu pointed at: the sub-menu open beside it goes.
   if (!sub) b.addEventListener("pointerenter", () => closeHubSubmenu());
+  if (item.title) b.title = item.title;
+  // An entry of the head of a menu, on a ground of its own (the send box's "+").
+  if (item.headline) b.classList.add("is-headline");
+  if (item.toggle) return hubMenuToggle(b, item.toggle);
   b.addEventListener("click", (e) => {
     // The click reaches the document after the item is gone from the page
     // (or after it opened another menu): it must not close that one.
@@ -17502,7 +17843,129 @@ function hubMenuItem(item, { choice = false, searchable = false, anchor = null, 
     closeHubMenu();
     item.onClick();
   });
+  if (item.close) return hubMenuClosable(b, item.close);
+  return item.tools ? hubMenuTools(b, item.tools) : b;
+}
+
+/* An entry with `close` (2026-12-22, the tabs of a « +N » menu): that button
+   laid over its end, shown under the pointer or with the focus; what it does
+   to the menu is its own affair. */
+function hubMenuClosable(b, close) {
+  const row = document.createElement("div");
+  row.className = "hub-menu-closable";
+  row.setAttribute("role", "none");
+  close.setAttribute("role", "menuitem");
+  row.append(b, close);
+  row.addEventListener("pointerenter", () => closeHubSubmenu());
+  return row;
+}
+
+/* An entry with `tools` (2026-12-21, the agent at the head of the send box's
+   "+"): at its right, buttons of a glyph each — { label, icon, onClick } —,
+   the entry itself keeping its own click. */
+function hubMenuTools(b, tools) {
+  const row = document.createElement("div");
+  row.className = "hub-menu-row";
+  row.setAttribute("role", "none");
+  row.append(b);
+  for (const tool of tools) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost hub-menu-tool";
+    button.setAttribute("role", "menuitem");
+    button.title = tool.label;
+    button.setAttribute("aria-label", tool.label);
+    button.innerHTML = hubSvg(tool.icon);
+    button.addEventListener("click", (e) => {
+      hubMenuSkipClick = e;
+      closeHubMenu();
+      tool.onClick();
+    });
+    row.append(button);
+  }
+  row.addEventListener("pointerenter", () => closeHubSubmenu());
+  return row;
+}
+
+/* An entry that holds a setting (2026-12-20, the rights of the send box's
+   "+"): `toggle` ({ on, danger, onChange(next) }) draws a switch at its
+   right, `segments` ({ value, options: [{ value, label }], onChange(next) })
+   a double button. Neither closes the menu: one often comes to change two.
+   `onChange` answers false when the change did not hold — the entry goes
+   back. */
+function hubMenuToggle(b, toggle) {
+  b.classList.add("is-toggle");
+  if (toggle.danger) b.classList.add("is-toggle-danger");
+  b.setAttribute("role", "menuitemcheckbox");
+  b.setAttribute("aria-checked", toggle.on ? "true" : "false");
+  b.insertAdjacentHTML("beforeend", '<span class="switch" aria-hidden="true"></span>');
+  b.addEventListener("click", async (e) => {
+    hubMenuSkipClick = e;
+    const next = b.getAttribute("aria-checked") !== "true";
+    b.setAttribute("aria-checked", next ? "true" : "false");
+    b.disabled = true;
+    let held = true;
+    try {
+      held = (await toggle.onChange(next)) !== false;
+    } catch {
+      held = false;
+    }
+    b.disabled = false;
+    if (!held) b.setAttribute("aria-checked", next ? "false" : "true");
+    // The entry itself follows: a phone draws it again on the way back from a sub-menu.
+    else toggle.on = next;
+  });
   return b;
+}
+
+function hubMenuSegments(b, segments) {
+  const row = document.createElement("div");
+  row.className = `${b.className} is-segments`;
+  row.setAttribute("role", "group");
+  row.append(...b.childNodes);
+  row.setAttribute("aria-label", row.querySelector(".hub-menu-label")?.textContent ?? "");
+  const track = document.createElement("div");
+  track.className = "seg-switch";
+  let value = segments.value;
+  const paint = () => {
+    for (const button of track.children) {
+      const on = button.dataset.value === value;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-checked", on ? "true" : "false");
+    }
+  };
+  for (const option of segments.options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "seg-switch-btn";
+    button.setAttribute("role", "radio");
+    button.dataset.value = option.value;
+    button.textContent = option.label;
+    if (option.title) button.title = option.title;
+    button.addEventListener("click", async (e) => {
+      hubMenuSkipClick = e;
+      if (option.value === value || track.dataset.busy) return;
+      const before = value;
+      value = option.value;
+      paint();
+      track.dataset.busy = "1";
+      let held = true;
+      try {
+        held = (await segments.onChange(option.value)) !== false;
+      } catch {
+        held = false;
+      }
+      delete track.dataset.busy;
+      if (!held) {
+        value = before;
+        paint();
+      }
+    });
+    track.appendChild(button);
+  }
+  paint();
+  row.appendChild(track);
+  return row;
 }
 
 /** The entries of the menu shown, for the way back of a sub-menu on a phone. */
@@ -17523,7 +17986,7 @@ function openHubSubmenu(entry, items) {
       sep.className = "tl-menu-sep";
       sep.setAttribute("role", "separator");
       sub.appendChild(sep);
-    } else if (item.title) {
+    } else if (item.title && !item.label) {
       const head = document.createElement("div");
       head.className = "hub-submenu-title";
       head.textContent = item.title;
@@ -17551,7 +18014,15 @@ function closeHubSubmenu() {
   }
 }
 
-function openHubMenu(anchor, items, { at = null, label = "", expands = true, search = null, content = null, choice = false, fit = false } = {}) {
+/* `align: "start"`: the menu's left edge on its button's (a button at the
+   left of what it serves, the send box's "+"); its right edge otherwise.
+   `onClose`: called once the menu is gone — not when it only gives its
+   place to one of its sub-menus on a phone, or comes back from one. */
+let hubMenuOptions = {};
+let hubMenuOnClose = null;
+
+function openHubMenu(anchor, items, options = {}) {
+  let { at = null, label = "", expands = true, search = null, content = null, choice = false, fit = false, align = "end", minWidth = 0, onClose = null } = options;
   if (choice && !search && items.filter((item) => item && item !== "sep" && !item.note).length > CHOICE_SEARCH_FROM) {
     search = { placeholder: t("common.search"), empty: t("common.noMatch") };
   }
@@ -17561,6 +18032,8 @@ function openHubMenu(anchor, items, { at = null, label = "", expands = true, sea
   closeAgentCategoryMenu();
   if (wasOpen) return;
   hubMenuParentItems = items;
+  hubMenuOptions = options;
+  hubMenuOnClose = onClose;
   const menu = el("hub-menu");
   // Before the app's screen shows (the first steps), the menu leaves it.
   if (menu.parentElement !== document.body && el("app-screen").classList.contains("hidden")) document.body.append(el("hub-menu-backdrop"), menu);
@@ -17690,6 +18163,7 @@ function openHubMenu(anchor, items, { at = null, label = "", expands = true, sea
   const fitted = fit && !sheet && !at;
   menu.classList.toggle("is-fit", fitted);
   menu.style.width = fitted ? `${Math.round(anchor.getBoundingClientRect().width)}px` : "";
+  menu.style.minWidth = minWidth ? `${minWidth}px` : "";
   menu.style.maxHeight = "";
   el("hub-menu-backdrop").classList.toggle("hidden", !sheet);
   if (label) menu.setAttribute("aria-label", label);
@@ -17708,7 +18182,7 @@ function openHubMenu(anchor, items, { at = null, label = "", expands = true, sea
     const box = anchor.getBoundingClientRect();
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
-    const left = Math.min(Math.max(8, box.right - width), window.innerWidth - width - 8);
+    const left = Math.min(Math.max(8, align === "start" ? box.left : box.right - width), window.innerWidth - width - 8);
     let below = box.bottom + 6 + height <= window.innerHeight - 8;
     let top = below ? box.bottom + 6 : Math.max(8, box.top - 6 - height);
     if (fitted && !below && box.top - 6 - height < 8) {
@@ -17739,7 +18213,17 @@ function closeHubMenu() {
   el("hub-menu").classList.add("hidden");
   el("hub-menu-backdrop").classList.add("hidden");
   if (hubMenuExpands) hubMenuAnchor?.setAttribute("aria-expanded", "false");
+  const anchor = hubMenuAnchor;
   hubMenuAnchor = null;
+  const onClose = hubMenuOnClose;
+  hubMenuOnClose = null;
+  if (!onClose) return;
+  // A sub-menu shown in its place on a phone, or the way back from it, opens
+  // a menu again at once on the same button: that one carries the call on.
+  queueMicrotask(() => {
+    if (hubMenuAnchor === anchor && anchor) hubMenuOnClose = onClose;
+    else onClose();
+  });
 }
 
 document.addEventListener("click", (e) => {
@@ -17759,6 +18243,9 @@ document.addEventListener(
   (e) => {
     if (!hubMenuAnchor || isMobileLayout()) return;
     if (e.target instanceof Node && (el("hub-menu").contains(e.target) || el("hub-submenu").contains(e.target))) return;
+    // Something else scrolled, the button stayed: the thread under the "+" of
+    // the send box, which a switch of that very menu shortens (2026-12-21).
+    if (e.target instanceof Element && hubMenuAnchor.isConnected && !e.target.contains(hubMenuAnchor)) return;
     closeHubMenu();
   },
   true
@@ -17837,7 +18324,7 @@ function poserVignette(element, preset) {
 // much it is used, and its actions — the most useful one on the tile, the
 // others in its "⋯" menu. The whole tile opens the service's page.
 
-const servicesState = { filter: "all", query: "", usage: {}, loaded: false };
+const servicesState = { query: "", usage: {}, loaded: false };
 
 function serviceStatusLabel(status) {
   return { connected: t("services.status.connected"), pending: t("services.status.pending"), error: t("services.status.error") }[status] ?? status;
@@ -17904,27 +18391,19 @@ async function loadServices() {
   }
 }
 
-const SERVICE_FILTERS = ["all", "connected", "pending", "error", "paused"];
-
-function serviceFilterLabel(id) {
-  return t(`services.filter.${id}`);
+/** The name of a section of a page of tiles (Services, Integrations, Competences, Shortcuts). */
+function pageSectionHead(text) {
+  const head = document.createElement("div");
+  head.className = "page-section-head";
+  const title = document.createElement("h2");
+  title.className = "page-section-title";
+  title.textContent = text;
+  head.appendChild(title);
+  return head;
 }
 
 function renderServicesList() {
-  const counts = { all: servicesCache.length, connected: 0, pending: 0, error: 0, paused: 0 };
-  for (const s of servicesCache) counts[serviceState(s)] = (counts[serviceState(s)] ?? 0) + 1;
-  const pick = (id) => {
-    servicesState.filter = servicesState.filter === id && id !== "all" ? "all" : id;
-    renderServicesList();
-  };
-  el("services-count").textContent = tn("services.count", servicesCache.length);
-  // No "all" chip: clicking the active chip again lifts the filter.
-  renderHubChips(
-    el("services-filters"),
-    SERVICE_FILTERS.filter((id) => id !== "all" && (counts[id] > 0 || servicesState.filter === id)).map((id) => ({ id, label: serviceFilterLabel(id), count: counts[id] })),
-    servicesState.filter,
-    pick,
-  );
+  el("services-count").innerHTML = tn("services.count", servicesCache.length, { count: `<b>${servicesCache.length}</b>` });
 
   const container = el("services-list");
   container.replaceChildren();
@@ -17939,26 +18418,24 @@ function renderServicesList() {
     );
     return;
   }
-  const shown = servicesCache.filter(
-    (s) =>
-      (servicesState.filter === "all" || serviceState(s) === servicesState.filter) &&
-      hubMatches(servicesState.query, s.label, providerLabel(s.provider), s.provider, serviceHost(s)),
+  const shown = servicesCache.filter((s) =>
+    hubMatches(servicesState.query, s.label, providerLabel(s.provider), s.provider, serviceHost(s), serviceCategoryLabel(s), serviceStateLabel(s)),
   );
   if (shown.length === 0) {
     container.appendChild(hubEmpty({ icon: hubSvg("link"), title: t("services.none.match") }));
     return;
   }
-  // One band per category of the catalogue, the services as pills — the
-  // icon and the name (2026-11-18, the Competences page's bands). The state
-  // that needs the eye is a dot; the rest is in the tooltip, the menu and
-  // the service's page.
+  // A section per category of the catalogue, the services as tiles, by name.
   for (const category of SERVICE_CATEGORY_ORDER) {
     const items = shown.filter((service) => serviceCategory(service) === category);
     if (!items.length) continue;
     items.sort((a, b) => a.label.localeCompare(b.label, I18n.locale, { sensitivity: "base" }));
-    const { band, pills } = buildPillBand(t(`services.category.${category}`), items.length);
-    for (const service of items) pills.appendChild(buildServicePill(service));
-    container.appendChild(band);
+    const section = document.createElement("section");
+    const grid = document.createElement("div");
+    grid.className = "page-tiles";
+    for (const service of items) grid.appendChild(buildServiceTile(service));
+    section.append(pageSectionHead(t(`services.category.${category}`)), grid);
+    container.appendChild(section);
   }
 }
 
@@ -17972,10 +18449,15 @@ function serviceCategory(service) {
   return SERVICE_CATEGORY_ORDER.includes(category) ? category : "generic";
 }
 
-/** One service: its tile and its name. Its provider, its state, its use and
- *  what lifts a safeguard are in its tooltip; its page opens on a click, its
- *  menu on a right click — the connection to authorise first when it waits. */
-function buildServicePill(service) {
+function serviceCategoryLabel(service) {
+  return t(`services.category.${serviceCategory(service)}`);
+}
+
+/** One service: its picture, its name and, under it, its provider — or its
+ *  state, behind a dot, when it is not connected. Its use and what lifts a
+ *  safeguard are in its tooltip; its page opens on a click, its menu on a
+ *  right click — the connection to authorise first when it waits. */
+function buildServiceTile(service) {
   const state = serviceState(service);
   const usage = servicesState.usage[service.id];
   const consent = !service.paused && serviceNeedsConsent(service);
@@ -17987,33 +18469,44 @@ function buildServicePill(service) {
     service.autoApprove ? t("services.tag.noApproval") : "",
     service.exposeSecret ? t("services.tag.keyVisible") : "",
   ];
-  let dot = null;
-  if (state !== "connected") {
-    dot = document.createElement("span");
-    dot.className = "band-pill-dot";
-    dot.dataset.state = SERVICE_STATE_STYLE[state];
-    dot.setAttribute("aria-label", serviceStateLabel(service));
+  const tile = document.createElement("div");
+  tile.className = "page-tile";
+  tile.tabIndex = 0;
+  tile.setAttribute("role", "button");
+  tile.classList.toggle("is-dimmed", Boolean(service.paused));
+  tile.title = lines.filter(Boolean).join("\n");
+  const picture = document.createElement("span");
+  picture.className = "page-tile-pic service-tile";
+  poserVignette(picture, presetDe(service.provider));
+  const text = document.createElement("span");
+  text.className = "page-tile-text";
+  const name = document.createElement("span");
+  name.className = "page-tile-title";
+  name.textContent = service.label;
+  const sub = document.createElement("span");
+  sub.className = "page-tile-sub";
+  // The section says the category: here the provider, or its address when the
+  // service bears the provider's name; the state when it is not connected.
+  if (state === "connected") {
+    const provider = providerLabel(service.provider);
+    sub.textContent = provider === service.label ? serviceHost(service) || provider : provider;
+  } else {
+    sub.dataset.state = SERVICE_STATE_STYLE[state] ?? "warn";
+    sub.textContent = (state === "error" && service.lastError) || serviceStateLabel(service);
   }
-  return buildBandPill({
-    fillIcon: (icon) => {
-      icon.classList.add("service-tile");
-      poserVignette(icon, presetDe(service.provider));
+  text.append(name, sub);
+  tile.append(picture, text);
+  bindTileMenu(tile, () => [
+    consent && {
+      label: service.status === "error" ? t("services.reconnect") : t("services.connect"),
+      icon: "open",
+      onClick: () => (window.location.href = `/api/services/${service.id}/oauth/start`),
     },
-    name: service.label,
-    title: lines.filter(Boolean).join("\n"),
-    onOpen: () => openServiceDialog(service),
-    menu: () => [
-      consent && {
-        label: service.status === "error" ? t("services.reconnect") : t("services.connect"),
-        icon: "open",
-        onClick: () => (window.location.href = `/api/services/${service.id}/oauth/start`),
-      },
-      consent && "sep",
-      ...serviceMenuItems(service),
-    ],
-    dot,
-    dimmed: Boolean(service.paused),
-  });
+    consent && "sep",
+    ...serviceMenuItems(service),
+  ]);
+  bindTileOpen(tile, () => openServiceDialog(service));
+  return tile;
 }
 
 function serviceMenuItems(service) {
@@ -19437,7 +19930,7 @@ function renderHomeStats(stats, usage) {
 }
 
 el("home-profile-engine").addEventListener("click", () => {
-  openSettingsView("agents", "settings-provider-group");
+  openSettingsView("provider", "settings-provider-group");
 });
 
 // The other tiles of the page — the day, the agents, the conversations to
@@ -20750,10 +21243,11 @@ el("history-show-all-btn").addEventListener("click", () => {
   if (historyState.selectedId && historyState.selectedId !== DELEGATIONS_OPTION_VALUE) renderHistoryEntries();
 });
 
-function historyAvatar(role) {
+function historyAvatar(role, writer = null) {
   const span = document.createElement("span");
   span.className = "hist-entry-avatar";
-  if (role === "user") renderUserAvatar(span);
+  if (writer) renderAvatar(span, writer);
+  else if (role === "user") renderUserAvatar(span);
   else {
     const agent = state.agents.find((a) => a.id === historyState.agentId) ?? { id: historyState.agentId, name: historyState.agent?.name ?? "?" };
     renderAvatar(span, agent);
@@ -20776,8 +21270,8 @@ function historyTimeline(events) {
       e.type === "user_message" ||
       e.type === "assistant_message" ||
       e.type === "form" ||
-      (agent?.showAgentExchanges && ((e.type === "command" && e.status === "validated") || (e.type === "agent_exchange" && e.exchange))) ||
-      (agent?.showServiceCalls && e.type === "service_call" && e.service),
+      (showsExchanges(agent) && ((e.type === "command" && e.status === "validated") || (e.type === "agent_exchange" && e.exchange))) ||
+      (showsServiceCalls(agent) && e.type === "service_call" && e.service),
   );
 }
 
@@ -20900,19 +21394,20 @@ function renderHistoryEntries() {
     } else if (!historyState.showAll && !isFlagged(event)) continue;
     shown++;
     const isAgent = event.type === "assistant_message";
+    const request = isAgent ? null : agentRequestOf(event.text);
     const entry = document.createElement("article");
-    entry.className = `history-entry ${isAgent ? "agent" : "user"}`;
+    entry.className = `history-entry ${isAgent ? "agent" : "user"}${request ? " from-agent" : ""}`;
     entry.id = historyAnchorId(historyState.selectedId, event.timestamp);
     if (isFlagged(event)) entry.classList.add("flagged");
 
-    const side = historyAvatar(isAgent ? "agent" : "user");
+    const side = historyAvatar(isAgent ? "agent" : "user", request?.agent);
     const main = document.createElement("div");
     main.className = "hist-entry-main";
     const metaRow = document.createElement("div");
     metaRow.className = "history-entry-meta";
     const author = document.createElement("span");
     author.className = "hist-entry-author";
-    author.textContent = isAgent ? agentName : t("chat.you");
+    author.textContent = request ? request.agent.name : isAgent ? agentName : t("chat.you");
     const time = document.createElement("time");
     time.className = "hist-entry-time";
     time.dateTime = event.timestamp;
@@ -20936,6 +21431,7 @@ function renderHistoryEntries() {
     const body = document.createElement("div");
     body.className = "history-entry-body";
     if (isAgent && window.renderMarkdown) body.innerHTML = window.renderMarkdown(event.text, { agentFiles: historyState.agentId });
+    else if (request) fillAgentRequest(body, request.text);
     else body.textContent = event.text;
 
     main.append(metaRow, body);
@@ -21012,7 +21508,7 @@ function renderDelegations() {
     meta.textContent = t("history.delegation.meta", { agent: record.originAgentId, date: new Date(record.requestedAt).toLocaleString(I18n.locale) });
     const req = document.createElement("div");
     req.className = "history-entry-body history-delegation-request";
-    req.textContent = record.request;
+    fillAgentRequest(req, record.request);
     const resp = document.createElement("div");
     resp.className = "history-entry-body";
     if (window.renderMarkdown) resp.innerHTML = window.renderMarkdown(record.response);
@@ -21217,8 +21713,8 @@ el("history-delete-session-btn").addEventListener("click", async () => {
   if (!id || id === DELEGATIONS_OPTION_VALUE) return;
   const session = historyState.sessions.find((s) => s.id === id);
   const ok = await appConfirm({
-    title: t("history.deleteSession.title"),
-    text: t("history.deleteSession.named", { title: session?.title || t("sessions.emptyTitle") }),
+    title: t("common.confirmation"),
+    text: t("history.deleteSession.text"),
     okLabel: t("common.delete"),
     danger: true,
   });
@@ -21307,32 +21803,113 @@ function clearChat() {
   updateChatScrollArrows();
 }
 
-// Un message est une carte pleine colonne — avatar, « auteur + heure », corps —
-// et non une bulle alternée gauche-droite : c'est ce qui fait lire Allkin
-// comme un outil de travail et non comme une messagerie.
+/** The agent of the thread drawn into — the home page in front unsets the current one. */
+function threadAgent() {
+  return state.agents.find((a) => a.id === renderedChat?.agentId) ?? currentAgent();
+}
+
+/* ---- A message written by another agent ----
+   A delegation arrives where the user's words do. The server heads it with one
+   line for the model (supervisor.ts, handleDelegateRequest), a fixed format and
+   never a translated text; the page reads who wrote it there and shows the
+   request under that agent's picture and name (2026-12-21). */
+const AGENT_ENVELOPE_RE = /^\[Message from the agent "([^"\n]*)" \(([^()\n]+)\), not from the user\]\n+/;
+
+/** Who wrote a message that is not the user's, and its words; null otherwise. */
+function agentRequestOf(text) {
+  const found = AGENT_ENVELOPE_RE.exec(text ?? "");
+  if (!found) return null;
+  const agent = state.agents.find((a) => a.id === found[2]);
+  // An agent deleted since keeps the name it wrote under.
+  return { agent: agent ?? { id: found[2], name: found[1] || found[2] }, known: Boolean(agent), text: text.slice(found[0].length) };
+}
+
+/** Two lines or more of settings that follow each other (`key = value`): a
+ *  block of code, as they would be in the file they come from. */
+function fenceSettings(text) {
+  const setting = /^[A-Za-z_][\w.-]*\s*=\s*\S.*$/;
+  const out = [];
+  let run = [];
+  let fenced = false;
+  const flush = () => {
+    out.push(...(run.length > 1 ? ["```", ...run, "```"] : run));
+    run = [];
+  };
+  for (const line of text.split("\n")) {
+    const fence = /^\s*(?:```|~~~)/.test(line);
+    if (!fence && !fenced && setting.test(line)) {
+      run.push(line);
+      continue;
+    }
+    flush();
+    if (fence) fenced = !fenced;
+    out.push(line);
+  }
+  flush();
+  return out.join("\n");
+}
+
+/** What an agent asks of another, drawn like what agents write: renderMarkdown
+ *  escapes every tag before it builds its own. No picture of a folder: the
+ *  request names the asking agent's files, not this one's. */
+function fillAgentRequest(target, text) {
+  if (window.renderMarkdown) target.innerHTML = window.renderMarkdown(fenceSettings(text ?? ""));
+  else target.textContent = text ?? "";
+}
+
+/** The head of such a message: the picture and the name, which open the profile. */
+function agentRequestHead(request) {
+  const head = document.createElement("div");
+  head.className = "msg-from";
+  const who = document.createElement(request.known ? "button" : "span");
+  who.className = "msg-from-agent";
+  if (request.known) {
+    who.type = "button";
+    who.title = t("chat.fromAgent.open", { name: request.agent.name });
+    who.addEventListener("click", () => openTab(request.agent.id, "profile"));
+  }
+  const picture = document.createElement("span");
+  picture.className = "msg-from-pic";
+  renderAvatar(picture, request.agent);
+  const name = document.createElement("span");
+  name.className = "msg-from-name";
+  name.textContent = request.agent.name;
+  who.append(picture, name);
+  const note = document.createElement("span");
+  note.className = "msg-from-note";
+  note.textContent = t("chat.fromAgent.note");
+  head.append(who, note);
+  return head;
+}
+
+/** A message of the thread (2026-12-21, style « Page »): the agent's words are
+ *  the page itself, the user's a soft block at the right; no picture, no name
+ *  drawn. Under it, one quiet foot: the actions, what the turn took, the time
+ *  — always there under an answer, under the pointer (a tap on a touch
+ *  screen) for a message of the user's. */
 function appendMessage(role, text, timestamp, sessionId, files) {
   const container = el("chat-messages");
   const wrap = document.createElement("div");
   wrap.className = `msg ${role}`;
+  const agent = threadAgent();
+  // Another agent's request: its picture and its name head the block.
+  const request = role === "user" ? agentRequestOf(text) : null;
+  if (request) {
+    wrap.classList.add("from-agent");
+    text = request.text;
+  }
 
-  const meta = document.createElement("div");
-  meta.className = "msg-meta";
+  // Who speaks is told by the place of the words; said for a screen reader.
   const author = document.createElement("span");
-  author.className = "msg-author";
-  // The agent of the thread drawn into — the home page in front unsets the current one.
-  const threadAgent = state.agents.find((a) => a.id === renderedChat?.agentId) ?? currentAgent();
-  author.textContent = role === "user" ? t("chat.you") : threadAgent?.name || t("agent.title");
+  author.className = "visually-hidden";
+  author.textContent = request ? request.agent.name : role === "user" ? t("chat.you") : agent?.name || t("agent.title");
+
   const time = document.createElement("time");
   time.className = "msg-time";
-  time.textContent = new Date(timestamp || Date.now()).toLocaleTimeString(I18n.locale, { hour: "2-digit", minute: "2-digit" });
-  meta.append(author, time);
+  time.textContent = threadTime(timestamp);
 
-  // Actions du message : groupées à droite de la ligne de méta, donc en haut
-  // à droite du message — jamais dans le corps, qui doit rester lisible sans
-  // rien par-dessus le texte.
   const actions = document.createElement("div");
   actions.className = "msg-actions";
-
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
   copyBtn.className = "msg-action-btn";
@@ -21342,14 +21919,10 @@ function appendMessage(role, text, timestamp, sessionId, files) {
   copyBtn.addEventListener("click", () => copyToClipboard(copyBtn, text ?? ""));
   actions.appendChild(copyBtn);
 
-  // Drapeau : sur tout message (agent ou utilisateur), seulement si horodaté
-  // — c'est l'horodatage qui l'identifie côté serveur (les événements
-  // d'historique n'ont pas d'id propre ; les messages tout juste envoyés,
-  // pas encore horodatés, ne l'ont donc pas non plus). Le fil affiché
-  // fusionnant désormais plusieurs sessions, le drapeau doit être posé sur la
-  // session d'origine du message, pas sur celle où on compose — sans quoi
-  // marquer un message venu d'une autre session (terminal, cron)
-  // l'attribuerait à tort à la conversation en cours.
+  // The flag, only on a message with its time — what identifies it on the
+  // server (the events of the history have no id; a message just sent has no
+  // time of the server yet). Set on the session the message comes from, not
+  // on the one being written in.
   if (timestamp) {
     const flagBtn = document.createElement("button");
     flagBtn.type = "button";
@@ -21365,60 +21938,43 @@ function appendMessage(role, text, timestamp, sessionId, files) {
     actions.appendChild(flagBtn);
   }
 
-  meta.appendChild(actions);
-
   const body = document.createElement("div");
   body.className = "msg-body";
   if (role === "agent" && window.renderMarkdown) {
-    // Les agents répondent en Markdown : on le formate pour la lisibilité.
-    // renderMarkdown échappe intégralement le HTML avant de reconstruire des
-    // balises connues — voir l'en-tête de markdown.js. Ne jamais remplacer cet
-    // appel par une insertion directe du texte de l'agent.
-    // Seule ouverture aux images : celles du dossier de CET agent, par chemin
-    // relatif (voir mdAgentFiles dans markdown.js).
+    // renderMarkdown escapes the whole text before it builds the tags it
+    // knows (see the head of markdown.js): never replace this call by a
+    // direct insertion of the agent's text. The one opening to images: those
+    // of THIS agent's folder, by a relative path (mdAgentFiles).
     body.innerHTML = window.renderMarkdown(text, { agentFiles: state.currentAgentId });
+  } else if (request) {
+    const words = document.createElement("div");
+    fillAgentRequest(words, text);
+    body.append(agentRequestHead(request), words);
   } else {
-    // Repli en texte brut : si markdown.js n'a pas pu être chargé, mieux vaut
-    // un message non formaté qu'une conversation cassée.
+    // Plain text, also when markdown.js could not be loaded: a message
+    // without its formatting rather than a broken conversation.
     body.textContent = text;
   }
   // The files sent with it, from its copies in the agent's Upload/.
-  if (role === "user" && Array.isArray(files) && files.length) renderMessageFiles(body, files, threadAgent?.id ?? state.currentAgentId);
+  if (role === "user" && Array.isArray(files) && files.length) renderMessageFiles(body, files, agent?.id ?? state.currentAgentId);
 
-  // Carte : l'image de qui parle, en marge du message.
-  const avatar = document.createElement("span");
-  avatar.className = "msg-avatar";
-  avatar.setAttribute("aria-hidden", "true");
-  renderMessageAvatar(avatar, role);
+  const foot = document.createElement("div");
+  foot.className = "msg-foot";
+  if (role === "user") {
+    foot.append(time, actions);
+    // No pointer to rest on a touch screen: a tap on the message shows its foot.
+    body.addEventListener("click", (e) => {
+      if (e.target.closest("a, button") || !window.matchMedia("(hover: none)").matches) return;
+      wrap.classList.toggle("show-foot");
+    });
+  } else {
+    foot.append(actions, time);
+  }
 
-  wrap.append(avatar, meta, body);
+  wrap.append(author, body, foot);
   container.appendChild(wrap);
   container.scrollTop = container.scrollHeight;
   return wrap;
-}
-
-/* Une même image revient à chaque message : l'adresse doit rester la même
-   d'un message à l'autre pour que le navigateur ne la redemande pas. Le repère
-   est pris une fois, au chargement de la page. */
-const MESSAGE_AVATAR_STAMP = Date.now();
-
-function renderMessageAvatar(target, role) {
-  if (role === "user") {
-    renderUserAvatar(target);
-    return;
-  }
-  const agent = currentAgent();
-  if (!agent) return;
-  if (!agent.hasAvatar) {
-    if (agent.pluginIcon) renderAvatarGlyph(target, agent);
-    else renderAvatarLetter(target, agent);
-    return;
-  }
-  const img = document.createElement("img");
-  img.src = `/api/agents/${agent.id}/avatar?t=${MESSAGE_AVATAR_STAMP}`;
-  img.alt = "";
-  img.addEventListener("error", () => renderAvatarLetter(target, agent), { once: true });
-  target.appendChild(img);
 }
 
 /* ---- The quiet lines of a thread ----
@@ -21565,7 +22121,7 @@ function fillExchange(body, exchange) {
   request.innerHTML = `<span class="exchange-label">${escapeHtml(t("chat.exchange.request", { name: exchange.originAgentName }))}</span>`;
   const requestText = document.createElement("div");
   requestText.className = "exchange-text";
-  requestText.textContent = exchange.request;
+  fillAgentRequest(requestText, exchange.request);
   request.appendChild(requestText);
 
   const response = document.createElement("div");
@@ -21717,17 +22273,13 @@ function appendTurnUsage(usage) {
   line.textContent = parts.join(" · ");
   line.title = models.map(([model, counters]) => modelDetail(model, counters)).join("\n");
 
-  // Rattachée au bloc du message, pas posée à côté : elle hérite ainsi de sa
-  // largeur et de son alignement. Posée en enfant direct de la conversation,
-  // elle calculerait sa propre colonne de lecture — `--measure` est en `ch`,
-  // donc relatif à la taille de police, et cette ligne est plus petite.
-  // Les blocs d'échange entre agents sont écartés : la note de bas de page
-  // appartient au tour de l'agent, pas à une conversation entre deux tiers
-  // (et elle serait invisible, repliée dans le bloc).
+  // In the foot of the answer it belongs to, before its time. The records of
+  // the thread (an exchange between agents, a command) are not that answer; a
+  // turn that ended without words leaves its line alone.
   const container = el("chat-messages");
-  const messages = container.querySelectorAll(".msg:not(.thread-record)");
-  const lastMessage = messages[messages.length - 1];
-  if (lastMessage) lastMessage.appendChild(line);
+  const lastMessage = [...container.querySelectorAll(".msg:not(.thread-record)")].at(-1);
+  const foot = lastMessage?.matches(".agent") ? lastMessage.querySelector(".msg-foot") : null;
+  if (foot) foot.insertBefore(line, foot.querySelector(".msg-time"));
   else container.appendChild(line);
   container.scrollTop = container.scrollHeight;
 }
@@ -22147,8 +22699,6 @@ function renderWork() {
  */
 function setThinking(on, work = null) {
   state.turnInFlight = on;
-  el("send-btn").disabled = on;
-  el("send-btn").classList.toggle("hidden", on);
   el("stop-btn").classList.toggle("hidden", !on);
   let indicator = document.getElementById("thinking-indicator");
   if (!on) {
@@ -22216,6 +22766,14 @@ function suggestApprovalPattern(command, riskLevel) {
 /** The tool whose proposals are facts about the user (memory-tool.ts). */
 const PROPOSE_USER_FACT_TOOL = "mcp__allkin-memory__propose_user_fact";
 
+/** An answered card: its buttons go, its head says the answer. */
+function closeProposalCard(card, approved) {
+  card.classList.add("resolved");
+  for (const part of card.querySelectorAll(".proposal-actions, .proposal-always")) part.remove();
+  const title = card.querySelector(".proposal-title");
+  if (title) title.textContent = t(approved ? "chat.proposal.approved" : "chat.proposal.refused");
+}
+
 function renderCommandProposal(proposal) {
   const container = el("chat-messages");
   const card = document.createElement("div");
@@ -22225,8 +22783,7 @@ function renderCommandProposal(proposal) {
     renderUserFactProposal(proposal, card);
     const answer = (approved) => {
       sendWs({ type: "approval_response", sessionId: proposal.sessionId, requestId: proposal.requestId, approved });
-      card.classList.add("resolved");
-      card.querySelector(".proposal-actions").remove();
+      closeProposalCard(card, approved);
     };
     card.querySelector(".approve").addEventListener("click", () => answer(true));
     card.querySelector(".deny").addEventListener("click", () => answer(false));
@@ -22252,15 +22809,18 @@ function renderCommandProposal(proposal) {
             ? `<div class="proposal-computer">${escapeHtml(t("chat.proposal.browser", { site: proposal.browser.site }))}</div>`
             : "";
   card.innerHTML = `
+    <div class="proposal-head">
+      <b class="proposal-title">${escapeHtml(t("notifications.pending.approval", { name: threadAgent()?.name || t("agent.title") }))}</b>
+      <span class="risk ${risk}">${escapeHtml(t("chat.proposal.risk", { risk: riskLabel(proposal.riskLevel) }))}</span>
+    </div>
     ${onComputer}
+    <div class="proposal-why">${escapeHtml(proposal.explanation)}</div>
     <div class="command">${escapeHtml(proposal.command)}</div>
-    <div>${escapeHtml(proposal.explanation)}</div>
-    <div class="risk ${risk}">${escapeHtml(t("chat.proposal.risk", { risk: riskLabel(proposal.riskLevel) }))}</div>
     <div class="proposal-actions">
-      <button type="button" class="approve">${escapeHtml(t("chat.proposal.approve"))}</button>
+      <button type="button" class="deny">${escapeHtml(t("chat.proposal.deny"))}</button>
       <button type="button" class="secondary approve-session hidden">${escapeHtml(t("chat.proposal.approveSession"))}</button>
       <button type="button" class="secondary approve-always hidden" aria-expanded="false">${escapeHtml(t("chat.proposal.always"))}</button>
-      <button type="button" class="deny">${escapeHtml(t("chat.proposal.deny"))}</button>
+      <button type="button" class="approve">${escapeHtml(t("chat.proposal.approve"))}</button>
     </div>
     <form class="proposal-always hidden" novalidate>
       <label class="proposal-always-label">
@@ -22289,9 +22849,7 @@ function renderCommandProposal(proposal) {
     // A computer's card approved in this window: the PC and Allkin are the
     // same device, the client need not ask again (approvedHere, below).
     if (approved && proposal.computer) noteComputerApproval(proposal, remember);
-    card.classList.add("resolved");
-    card.querySelector(".proposal-actions").remove();
-    card.querySelector(".proposal-always").remove();
+    closeProposalCard(card, approved);
   };
   card.querySelector(".approve").addEventListener("click", () => answer(true));
   card.querySelector(".deny").addEventListener("click", () => answer(false));
@@ -22403,6 +22961,8 @@ function renderFormRequest(request) {
   const controls = new Map(); // name -> { field, input }
   for (const field of fields) {
     const { wrap, input } = buildFormField(field);
+    // An id of its own: a refusal is tied to its field by it (setFieldError).
+    input.id = `form-${request.requestId}-${field.name}`;
     controls.set(field.name, { field, input });
     card.appendChild(wrap);
   }
@@ -22416,19 +22976,8 @@ function renderFormRequest(request) {
   cancel.type = "button";
   cancel.className = "cancel";
   cancel.textContent = t("common.cancel");
-  actions.append(submit, cancel);
+  actions.append(cancel, submit);
   card.appendChild(actions);
-
-  const error = document.createElement("div");
-  error.className = "form-error hidden";
-  card.appendChild(error);
-
-  // Le message d'erreur disparaît dès la première correction : le laisser
-  // sous un champ qu'on vient de remplir le fait passer pour un refus figé.
-  for (const { input } of controls.values()) {
-    input.addEventListener("input", () => error.classList.add("hidden"));
-    input.addEventListener("change", () => error.classList.add("hidden"));
-  }
 
   // Réponse jouée une seule fois : après elle, la carte devient une trace en
   // lecture seule (l'historique la redessinera pareillement au rechargement).
@@ -22436,7 +22985,6 @@ function renderFormRequest(request) {
     sendWs({ type: "form_response", sessionId: request.sessionId, requestId: request.requestId, values });
     card.classList.add("resolved");
     actions.remove();
-    error.classList.add("hidden");
     for (const { input } of controls.values()) input.disabled = true;
     const note = document.createElement("div");
     note.className = "form-note";
@@ -22453,8 +23001,7 @@ function renderFormRequest(request) {
       // navigateur : le message natif se place mal dans une carte du fil, et
       // « obligatoire » doit valoir aussi pour une case à cocher.
       if (field.required && (value === "" || value === false)) {
-        error.textContent = t("chat.form.required", { label: field.label });
-        error.classList.remove("hidden");
+        setFieldError(input, t("chat.form.required", { label: field.label }));
         input.focus();
         return;
       }
@@ -22718,7 +23265,7 @@ function connectWebSocket(agentId, sessionId) {
         stashTurnStarted(msg.sessionId);
       }
       // A turn starts in one of the agent's sessions: the Sessions menu's dots.
-      void renderStripSessions();
+      void refreshAgentSessions();
       return;
     }
 
@@ -22812,7 +23359,7 @@ function connectWebSocket(agentId, sessionId) {
       // Le titre d'une session vient de son premier message : le bandeau le
       // prend dès la fin du tour, sans attendre un rechargement. Every session
       // of the agent: the menu shows which ones work (2026-11-02).
-      void renderStripSessions();
+      void refreshAgentSessions();
     } else if (msg.type === "error") {
       expireFormCards(msg.sessionId);
       if (own) setThinking(false);
@@ -23128,6 +23675,11 @@ function connectActivitySocket() {
       if (state.view === "missions") renderMissionsList();
       return;
     }
+    if (msg.type === "mission_history_cleared") {
+      missions.history = [];
+      if (state.view === "missions") renderMissionsList();
+      return;
+    }
     if (msg.type === "notifications") {
       handleNotificationPush(msg);
       return;
@@ -23269,14 +23821,24 @@ function connectActivitySocket() {
   });
 }
 
-el("auto-approve-checkbox").addEventListener("change", (e) => {
+/** Auto-approval of the agent's commands, on or off (the "+" of the send box
+ *  and the thread's banner). The server keeps it on the agent: its next
+ *  sessions have it too. False when the conversation is not connected. */
+function setAutoApprove(value) {
   const agent = currentAgent();
-  if (agent) agent.autoApproveAll = e.target.checked;
-  sendWs({ type: "set_auto_approve", value: e.target.checked });
-  // Le bandeau suit immédiatement : le serveur enregistrera de son côté, mais
-  // l'utilisateur doit voir le changement au moment où il le fait.
+  // On a profile no socket is this agent's for sure: saved as its other rights.
+  if (agent && composerOnProfile()) return patchAgentFromPlus(agent.id, { autoApproveAll: value });
+  if (state.ws?.readyState !== WebSocket.OPEN) {
+    showToast(t("common.notSaved", { error: t("connection.lost") }), "error");
+    return false;
+  }
+  if (agent) agent.autoApproveAll = value;
+  sendWs({ type: "set_auto_approve", value });
+  // The banner follows at once: the server records it on its side, but the
+  // user must see the change when they make it.
   applyAutoApprove();
-});
+  return true;
+}
 
 // ---- Up and down the thread (2026-10-16) ----
 // Two round buttons floating at the left of the send box: each shows only
@@ -23417,7 +23979,7 @@ function modeleDuCompte(catalogue) {
 }
 
 /** Le modèle qui répondra : celui de l'agent, sinon celui de son compte. */
-function modeleApplique(catalogue, agent = currentAgent()) {
+function modeleApplique(catalogue, agent = modelAgent()) {
   const choisi = (agent?.model ?? "").trim() || modeleDuCompte(catalogue);
   if (catalogue.freeform) return choisi;
   const connu = catalogue.models.find((m) => m.value === choisi || m.resolvedModel === choisi);
@@ -23440,27 +24002,29 @@ function nomCourtModele(catalogue, identifiant) {
   return identifiant.includes("/") ? identifiant.slice(identifiant.lastIndexOf("/") + 1) : identifiant;
 }
 
-/** Un choix parmi quelques valeurs. La valeur d'origine du SDK est signalée :
- *  on sait toujours à quoi revenir. */
-function renderSegment(conteneur, valeurs, courante, origine, onChoose) {
+/** The name of an effort or thinking value, in the user's language; a value
+ *  the dictionaries do not know stays as the engine says it. */
+function reasoningLabel(kind, value) {
+  const key = `chat.${kind}.value.${value}`;
+  const label = t(key);
+  return label === key ? value : label;
+}
+
+/** A choice among a few values (2026-12-20: a double button in the model's
+ *  window). The SDK's own value is said in its tooltip: one always knows
+ *  what to go back to. */
+function renderSegment(conteneur, kind, valeurs, courante, origine, onChoose) {
   conteneur.replaceChildren(
     ...valeurs.map((valeur) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "pop-choice";
+      b.className = "seg-switch-btn" + (valeur === courante ? " active" : "");
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", valeur === courante ? "true" : "false");
-      const nom = document.createElement("span");
-      nom.textContent = valeur;
-      b.appendChild(nom);
-      if (valeur === origine) {
-        const note = document.createElement("small");
-        note.textContent = t("model.original");
-        b.appendChild(note);
-      }
+      b.textContent = reasoningLabel(kind, valeur);
+      b.title = [valeur, valeur === origine ? t("model.original") : ""].filter(Boolean).join(" — ");
       b.addEventListener("click", () => {
         if (valeur !== courante) onChoose(valeur);
-        else closeChatPopovers();
       });
       return b;
     })
@@ -23468,10 +24032,14 @@ function renderSegment(conteneur, valeurs, courante, origine, onChoose) {
 }
 
 async function renderComposerReasoning() {
-  const agent = currentAgent();
-  for (const id of ["model-picker-btn", "effort-btn", "thinking-btn"]) el(id).disabled = !agent;
+  // While a new agent is being made, the window of the model is its own, and so
+  // is the button it is shown on; the send box follows when it closes.
+  const agent = modelAgent();
+  const draft = agent !== null && agent === newAgentDraft;
+  const boutonId = draft ? "agent-new-model-btn" : "model-picker-btn";
+  el(boutonId).disabled = !agent;
   if (!agent) {
-    el("model-picker-provider").textContent = "";
+    el("model-picker-settings").textContent = "";
     el("model-picker-label").textContent = t("chat.model");
     closeChatPopovers();
     return;
@@ -23479,7 +24047,7 @@ async function renderComposerReasoning() {
 
   const catalogue = await loadModelCatalog(agent.accountId);
   // Un autre agent a pu être ouvert pendant que la liste chargeait.
-  if (currentAgent() !== agent) return;
+  if (modelAgent() !== agent) return;
   catalogueCourant = catalogue;
 
   const identifiant = modeleApplique(catalogue);
@@ -23487,50 +24055,56 @@ async function renderComposerReasoning() {
 
   const fournisseur = PROVIDERS[catalogue.provider];
 
-  // In the band: "provider — model". Short name: "anthropic/claude-sonnet-4.5"
-  // takes too much room, and its end is what tells one model from another. The
-  // whole identifier is in the tooltip and in the list.
-  const bouton = el("model-picker-btn");
-  el("model-picker-provider").textContent = fournisseur?.label ?? "";
-  el("model-picker-label").textContent = nomCourtModele(catalogue, identifiant);
-  bouton.title = [tiers ? identifiant : info?.description || identifiant, estModeleGeneral(catalogue, identifiant) ? t("model.generalSetting") : ""]
-    .filter(Boolean)
-    .join(" — ");
+  // Under the box (2026-12-21): the model in bold, its effort after it, beside
+  // the context gauge. Short name: "anthropic/claude-sonnet-4.5" takes too much
+  // room, and its end is what tells one model from another. The whole
+  // identifier, the AI account and the thinking are in the tooltip.
+  const bouton = el(boutonId);
+  const compte = await accountLabelOf(agent);
+  if (modelAgent() !== agent) return;
+  el(draft ? "agent-new-model-name" : "model-picker-label").textContent = nomCourtModele(catalogue, identifiant);
 
-  /* Effort et réflexion : la liste vient du modèle, pas d'une constante. Une
-     pastille sans objet disparaît, et la note de la liste des modèles dit
-     pourquoi — un champ grisé sans explication passe pour une panne. */
+  /* Effort and thinking: the values come from the model, never from a
+     constant. A control without an object goes, and the tooltip of the model's
+     button says why. */
   const effort = niveaux.includes((agent.effort ?? "").trim())
     ? agent.effort.trim()
     : niveaux.includes(RAISONNEMENT_ORIGINE.effort)
       ? RAISONNEMENT_ORIGINE.effort
       : (niveaux[0] ?? "");
   el("reasoning-row-effort").classList.toggle("hidden", niveaux.length === 0);
-  el("effort-value").textContent = effort;
-  renderSegment(el("effort-choices"), niveaux, effort, RAISONNEMENT_ORIGINE.effort, (valeur) => {
-    closeChatPopovers();
-    envoyerRaisonnement({ effort: valeur });
-  });
+  renderSegment(el("effort-choices"), "effort", niveaux, effort, RAISONNEMENT_ORIGINE.effort, (valeur) => envoyerRaisonnement({ effort: valeur }));
 
   const thinking = reflexions.includes((agent.thinking ?? "").trim()) ? agent.thinking.trim() : (reflexions[0] ?? "");
   el("reasoning-row-thinking").classList.toggle("hidden", reflexions.length === 0);
-  el("thinking-value").textContent = thinking;
-  renderSegment(el("thinking-choices"), reflexions, thinking, RAISONNEMENT_ORIGINE.thinking, (valeur) => {
-    closeChatPopovers();
-    envoyerRaisonnement({ thinking: valeur });
-  });
+  renderSegment(el("thinking-choices"), "thinking", reflexions, thinking, RAISONNEMENT_ORIGINE.thinking, (valeur) => envoyerRaisonnement({ thinking: valeur }));
+  el("model-reasoning").classList.toggle("hidden", niveaux.length === 0 && reflexions.length === 0);
+  const effortDit = niveaux.length ? reasoningLabel("effort", effort) : "";
+  if (draft) {
+    el("agent-new-model-logo").innerHTML = providerLogoHtml(catalogue.provider);
+    el("agent-new-model-meta").textContent = [compte, effortDit].filter(Boolean).join(" · ");
+  } else el("model-picker-settings").textContent = effortDit;
 
-  const notes = [];
-  if (tiers) {
-    if (catalogue.error) {
-      notes.push(t("model.catalogue.unreadable", { provider: fournisseur?.label ?? t("model.thisProvider"), error: catalogue.error }));
-    }
-    notes.push(niveaux.length > 0 ? t("model.note.translatedEffort") : t("model.note.thirdParty"));
-  } else if (niveaux.length === 0 && reflexions.length === 0) {
-    notes.push(t("model.note.noReasoning"));
-  }
-  notes.push(t("model.note.scope"));
-  el("model-note").textContent = notes.join(" ");
+  // What explains goes in the tooltips: the window holds the controls alone.
+  const portee = draft ? "" : t("model.note.scope");
+  el("reasoning-row-effort").title = `${tiers ? t("model.note.translatedEffort") : t("chat.effort.tip")}\n${portee}`.trim();
+  el("reasoning-row-thinking").title = `${t("chat.thinking.tip")}\n${portee}`.trim();
+  const sansReglage = niveaux.length === 0 && reflexions.length === 0;
+  bouton.title = [
+    [tiers ? identifiant : info?.description || identifiant, estModeleGeneral(catalogue, identifiant) ? t("model.generalSetting") : ""].filter(Boolean).join(" — "),
+    compte || fournisseur?.label || "",
+    reflexions.length ? t(`chat.thinking.summary.${thinking}`) : "",
+    sansReglage ? t(tiers ? "model.note.thirdParty" : "model.note.noReasoning") : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  // A list the provider did not give is a failure: the one thing said in the window.
+  const illisible = tiers && catalogue.error
+    ? t("model.catalogue.unreadable", { provider: fournisseur?.label ?? t("model.thisProvider"), error: catalogue.error })
+    : "";
+  el("model-note").textContent = illisible;
+  el("model-note").classList.toggle("hidden", !illisible);
 
   /* Une pastille montre TOUJOURS ce qui s'applique. L'accent, lui, ne
      s'allume que si l'on s'écarte de l'origine : « ce qui est en vigueur » et
@@ -23539,9 +24113,7 @@ async function renderComposerReasoning() {
     if (regle) el(id).dataset.regle = "";
     else delete el(id).dataset.regle;
   };
-  marque("model-picker-btn", Boolean((agent.model ?? "").trim()));
-  marque("effort-btn", niveaux.length > 0 && effort !== RAISONNEMENT_ORIGINE.effort);
-  marque("thinking-btn", reflexions.length > 0 && thinking !== RAISONNEMENT_ORIGINE.thinking);
+  marque(boutonId, Boolean((agent.model ?? "").trim()));
 
   if (!el("model-pop").classList.contains("hidden")) {
     renderModelPicker();
@@ -23550,7 +24122,7 @@ async function renderComposerReasoning() {
 }
 
 function envoyerRaisonnement(changement) {
-  const agent = currentAgent();
+  const agent = modelAgent();
   if (!agent) return;
   const catalogue = catalogueCourant;
   const voulu = {
@@ -23571,7 +24143,12 @@ function envoyerRaisonnement(changement) {
   const thinking = garde(voulu.thinking, reflexions, RAISONNEMENT_ORIGINE.thinking);
   const model = estModeleGeneral(catalogue, voulu.model) ? "" : voulu.model;
 
-  sendWs({ type: "set_reasoning", effort, thinking, model });
+  // An agent being made is sent whole at its creation. From a profile, no
+  // socket of a conversation is this agent's for sure.
+  if (agent === newAgentDraft) {
+    // Nothing to save yet.
+  } else if (state.view === "profile") void saveReasoning(agent.id, { effort, thinking, model });
+  else sendWs({ type: "set_reasoning", effort, thinking, model });
   // L'agent en mémoire suit tout de suite : sans ça, un re-rendu (changement
   // d'onglet, message reçu) remettrait l'ancienne valeur.
   agent.effort = effort;
@@ -23579,6 +24156,23 @@ function envoyerRaisonnement(changement) {
   agent.model = model;
   if (changement.model !== undefined && catalogue.freeform && voulu.model) noterModeleUtilise(catalogue.provider, voulu.model);
   void renderComposerReasoning();
+}
+
+/** The model, the effort and the thinking of an agent, set from its profile:
+ *  saved and handed to its sessions as the conversation's socket does. */
+async function saveReasoning(agentId, patch) {
+  refreshShownProfile();
+  try {
+    const { agent: saved } = await api(`/api/agents/${agentId}`, { method: "PATCH", body: JSON.stringify(patch) });
+    const agent = state.agents.find((a) => a.id === agentId);
+    // The server drops a field put back to its default: the copy in memory too.
+    if (agent) Object.assign(agent, saved, { model: saved.model ?? "", effort: saved.effort ?? "", thinking: saved.thinking ?? "" });
+    showToast(t("common.saved"));
+  } catch (err) {
+    showToast(t("common.notSaved", { error: err.message }), "error");
+    await loadAgents();
+  }
+  afterAgentSaved(agentId);
 }
 
 /* ---- Champ Modèle : favoris et modèles déjà utilisés ----
@@ -23614,17 +24208,28 @@ function basculerFavori(provider, id) {
   ecrireMemoireModeles(provider, memoire);
 }
 
-/** Déjà utilisés : ce que l'appareil a retenu, plus ce que portent le réglage
- *  général et les agents — un modèle réglé ailleurs compte aussi. */
-function modelesDejaUtilises(provider) {
-  const vus = new Map(memoireModeles(provider).recent.map((r) => [r.id, r.at]));
-  const general = (state.defaultModel || "").trim();
-  if (general && !vus.has(general)) vus.set(general, 0);
+/** Already used with this provider, for one that gives no list: what this
+ *  device kept, the account's own model, and those of the agents that run on
+ *  an account of the same provider — a model of another one would only be
+ *  refused here (until 2026-12-21 every agent's was offered). */
+function modelesDejaUtilises(catalogue) {
+  const vus = new Map(memoireModeles(catalogue.provider).recent.map((r) => [r.id, r.at]));
+  const own = modeleDuCompte(catalogue);
+  if (own && !vus.has(own)) vus.set(own, 0);
+  const accounts = aiAccountsSeen.list ?? [];
   for (const a of state.agents) {
     const m = (a.model ?? "").trim();
-    if (m && !vus.has(m)) vus.set(m, 0);
+    if (m && !vus.has(m) && compteDeLAgent(accounts, a)?.provider === catalogue.provider) vus.set(m, 0);
   }
   return [...vus.entries()].map(([id, at]) => ({ id, at }));
+}
+
+/** The favourites of a provider that it offers. The ones kept under it that
+ *  it does not list — a model of another provider, starred when the used ones
+ *  of all were shown together — would be refused: they are not shown. */
+function modelesFavoris(catalogue) {
+  const offered = new Set(catalogue.models.map((m) => m.value));
+  return memoireModeles(catalogue.provider).favorites.filter((id) => offered.has(id));
 }
 
 /* ---- Champ Modèle : la liste ---- */
@@ -23632,9 +24237,19 @@ function modelesDejaUtilises(provider) {
 const MODELES_AFFICHES_MAX = 60;
 const pickerState = { tab: null, query: "" };
 
-el("model-picker-btn").addEventListener("click", () => {
-  if (!currentAgent()) return;
-  if (!toggleChatPopover("model-picker-btn")) return;
+/** Opens the window of the model under `buttonId`: the send box's button, or
+ *  the head of a profile. One window, moved to where it is asked for. */
+function openModelWindow(buttonId) {
+  if (!modelAgent()) return;
+  const inProfile = buttonId === "profile-pick-model";
+  const pop = el("model-pop");
+  const home = el(newAgentDraft ? "agent-new-model-anchor" : inProfile ? "profile-model-anchor" : "composer-model-anchor");
+  if (pop.parentElement !== home) {
+    closeChatPopovers();
+    home.appendChild(pop);
+    pop.classList.toggle("chat-pop--up", !inProfile);
+  }
+  if (!toggleChatPopover(buttonId)) return;
   pickerState.query = "";
   pickerState.tab = null;
   renderModelPicker();
@@ -23642,7 +24257,8 @@ el("model-picker-btn").addEventListener("click", () => {
   // Sur un écran tactile, le champ ne prend pas la main tout seul : le clavier
   // recouvrirait la liste qu'on vient d'ouvrir.
   if (window.matchMedia("(hover: hover)").matches) el("model-picker").querySelector("input")?.focus({ preventScroll: true });
-});
+}
+el("model-picker-btn").addEventListener("click", () => openModelWindow("model-picker-btn"));
 
 function choisirModele(id) {
   closeChatPopovers();
@@ -23672,58 +24288,73 @@ function compteDeLAgent(accounts, agent) {
   return accounts.find((a) => a.id === agent.accountId) ?? accounts.find((a) => a.active) ?? accounts[0] ?? null;
 }
 
+/* The account is a select box (2026-12-20): the logo of its provider and its
+   name on one line, nothing under it; its list draws every account the same
+   way, the one in force ticked, then the way to the accounts' settings. */
+function providerLogoHtml(providerId) {
+  const p = PROVIDERS[providerId];
+  return p ? `<span class="pv-logo" style="--pv-color: ${p.color}">${p.logo}</span>` : '<span class="pv-logo"></span>';
+}
+
 async function renderProviderPicker() {
-  const agent = currentAgent();
+  const agent = modelAgent();
   const root = el("provider-picker");
   if (!agent) {
     root.replaceChildren();
     return;
   }
   const accounts = await loadAiAccounts();
-  if (currentAgent() !== agent) return;
+  if (modelAgent() !== agent) return;
+  aiAccountsSeen = { at: Date.now(), list: accounts };
   const current = compteDeLAgent(accounts, agent);
   const busy = AGENT_BUSY.has(agent.status);
-  const rows = accounts.map((account) => {
-    const courant = account.id === current?.id;
-    const row = document.createElement("div");
-    row.className = "mp-row" + (courant ? " current" : "");
-    const pick = document.createElement("button");
-    pick.type = "button";
-    pick.className = "mp-pick";
-    pick.setAttribute("role", "radio");
-    pick.setAttribute("aria-checked", courant ? "true" : "false");
-    pick.disabled = busy && !courant;
-    const name = document.createElement("span");
-    name.className = "mp-name";
-    name.textContent = account.label;
-    const detail = document.createElement("span");
-    detail.className = "mp-detail";
-    const provider = PROVIDERS[account.provider]?.label ?? account.provider;
-    detail.textContent = [provider !== account.label ? provider : "", account.active ? t("agent.account.defaultTag") : ""]
-      .filter(Boolean)
-      .join(" · ");
-    pick.append(name, detail);
-    pick.addEventListener("click", () => {
-      if (!courant) void choisirCompte(agent, account);
-    });
-    row.appendChild(pick);
-    if (courant) row.appendChild(mpCheck());
-    return row;
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "secondary config-model-btn provider-select";
+  pick.setAttribute("aria-haspopup", "menu");
+  pick.setAttribute("aria-expanded", "false");
+  pick.setAttribute("aria-label", t("chat.provider"));
+  pick.innerHTML = `${providerLogoHtml(current?.provider)}<span class="config-model-name"></span>
+    <svg class="icon config-model-caret" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>`;
+  pick.querySelector(".config-model-name").textContent = current?.label ?? t("chat.provider");
+  const open = () =>
+    openHubMenu(
+      pick,
+      [
+        ...accounts.map((account) => ({
+          label: account.label,
+          iconHtml: providerLogoHtml(account.provider),
+          active: account.id === current?.id,
+          value: account.id,
+          disabled: busy && account.id !== current?.id,
+          onClick: () => {
+            if (account.id !== current?.id) void choisirCompte(agent, account);
+          },
+        })),
+        // The Settings would open under the window of a new agent.
+        ...(agent === newAgentDraft
+          ? []
+          : ["sep", { label: t("chat.provider.manage"), icon: "gear", onClick: () => openSettingsView("provider", "settings-provider-group") }]),
+      ],
+      { choice: true, fit: true, label: t("chat.provider") },
+    );
+  pick.addEventListener("click", (e) => {
+    // The click stops here: reaching the document, it would close the menu.
+    e.stopPropagation();
+    open();
   });
+  pick.addEventListener("keydown", (e) => {
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || pick.getAttribute("aria-expanded") === "true") return;
+    e.preventDefault();
+    open();
+  });
+  const rows = [pick];
   if (busy && accounts.length > 1) {
     const note = document.createElement("p");
     note.className = "pop-note";
     note.textContent = t("chat.provider.busy");
     rows.push(note);
   }
-  const manage = document.createElement("button");
-  manage.type = "button";
-  manage.className = "pop-item pop-link";
-  manage.textContent = t("chat.provider.manage");
-  manage.addEventListener("click", () => {
-    openSettingsView("agents", "settings-provider-group");
-  });
-  rows.push(manage);
   root.replaceChildren(...rows);
 }
 
@@ -23733,6 +24364,13 @@ async function renderProviderPicker() {
 async function choisirCompte(agent, account) {
   const patch = { accountId: account.id, ...(await modelsKeptOn(agent, account.id)) };
   const garde = patch.model === undefined;
+  if (agent === newAgentDraft) {
+    Object.assign(agent, patch);
+    pickerState.query = "";
+    pickerState.tab = null;
+    void renderComposerReasoning();
+    return;
+  }
   try {
     const { agent: saved } = await api(`/api/agents/${agent.id}`, { method: "PATCH", body: JSON.stringify(patch) });
     const index = state.agents.findIndex((a) => a.id === agent.id);
@@ -23777,12 +24415,11 @@ function ligneModele(catalogue, model, { courant, favori, utilise }) {
   const name = document.createElement("span");
   name.className = "mp-name" + (catalogue.freeform ? " is-id" : "");
   name.textContent = model.label;
-  const detail = document.createElement("span");
-  detail.className = "mp-detail";
-  detail.textContent = [detailModele(catalogue, model, utilise), estModeleGeneral(catalogue, model.value) ? t("model.generalSetting") : ""]
+  // One line per model: what the provider says of it is in the tooltip.
+  pick.title = [detailModele(catalogue, model, utilise), estModeleGeneral(catalogue, model.value) ? t("model.generalSetting") : ""]
     .filter(Boolean)
     .join(" · ");
-  pick.append(name, detail);
+  pick.append(name);
   pick.addEventListener("click", () => choisirModele(model.value));
   row.appendChild(pick);
 
@@ -23826,9 +24463,8 @@ function renderModelPicker() {
   // openModelMenu); a provider that names its own models adds its tabs, its
   // favourites and what is typed.
   const libre = catalogue.freeform === true;
-  const provider = catalogue.provider;
-  const memoire = memoireModeles(provider);
-  const utilises = modelesDejaUtilises(provider);
+  const favoris = modelesFavoris(catalogue);
+  const utilises = modelesDejaUtilises(catalogue);
   const connus = new Map(catalogue.models.map((m) => [m.value, m]));
   const parId = (id) => connus.get(id) ?? { value: id, label: id, description: "" };
   const avecListe = catalogue.models.length > 0;
@@ -23844,6 +24480,12 @@ function renderModelPicker() {
   search.value = pickerState.query;
   search.setAttribute("aria-label", search.placeholder);
 
+  // The search field of the pages: its glass at its head.
+  const searchBox = document.createElement("label");
+  searchBox.className = "hub-search mp-search-box";
+  searchBox.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">${HUB_ICONS.search}</svg>`;
+  searchBox.append(search);
+
   const tabs = document.createElement("div");
   tabs.className = "mp-tabs";
 
@@ -23852,12 +24494,11 @@ function renderModelPicker() {
     const needle = normalizeForSearch(query);
     const onglets = libre && avecListe
       ? [
-          ["favorites", t("model.favorites.title"), memoire.favorites.length],
-          ["recent", t("model.tab.recent"), utilises.length],
+          ["favorites", t("model.favorites.title"), favoris.length],
           ["all", t("model.tab.all", { length: catalogue.models.length }), catalogue.models.length],
         ]
       : [];
-    // À l'ouverture : les favoris s'il y en a, sinon ce qui a déjà servi, sinon tout.
+    // At opening: the favourites if there are any, everything otherwise.
     if (libre && avecListe && !pickerState.tab) pickerState.tab = onglets.find(([, , n]) => n > 0)?.[0] ?? "all";
     tabs.replaceChildren(
       ...onglets.map(([key, label]) => {
@@ -23883,10 +24524,10 @@ function renderModelPicker() {
       models = pool.filter((m) => normalizeForSearch(`${m.value} ${m.label ?? ""} ${m.resolvedModel ?? ""} ${m.description ?? ""}`).includes(needle));
     } else if (!libre) {
       models = catalogue.models;
-    } else if (!avecListe || pickerState.tab === "recent") {
+    } else if (!avecListe) {
       models = utilises.map((u) => parId(u.id));
     } else if (pickerState.tab === "favorites") {
-      models = memoire.favorites.map(parId);
+      models = favoris.map(parId);
     } else {
       models = catalogue.models;
     }
@@ -23902,7 +24543,7 @@ function renderModelPicker() {
       rows.push(
         ligneModele(catalogue, model, {
           courant: model.value === courant,
-          favori: memoire.favorites.includes(model.value),
+          favori: favoris.includes(model.value),
           utilise: utilises.find((u) => u.id === model.value),
         })
       );
@@ -23931,9 +24572,7 @@ function renderModelPicker() {
           : t("model.list.unavailable")
         : !avecListe
         ? t("model.typeIdentifier")
-        : pickerState.tab === "favorites"
-          ? t("model.noFavorite")
-          : t("model.noneUsed");
+        : t("model.noFavorite");
       rows.push(empty);
     }
     list.replaceChildren(...rows);
@@ -23953,7 +24592,7 @@ function renderModelPicker() {
   });
 
   draw();
-  root.replaceChildren(search, tabs, list);
+  root.replaceChildren(searchBox, tabs, list);
   if (!libre && catalogue.source === "fallback") {
     const note = document.createElement("p");
     note.className = "mp-empty";
@@ -24031,10 +24670,15 @@ if (typeof ResizeObserver === "function") {
 window.visualViewport?.addEventListener("resize", () => ajusterHauteurSaisie(el("chat-input")));
 
 /** Which key sends a message on this device (Settings › This device):
- *  "" = Enter sends, Ctrl+Enter goes to the line; "ctrl" = the reverse. */
+ *  "" = Enter sends, Ctrl+Enter goes to the line; "ctrl" = the reverse. The
+ *  send box has no button (2026-12-21): on a touch screen, whose keyboard has
+ *  no Ctrl, Enter always sends, and the setting is not offered. */
 const SEND_KEY_KEY = "allkin.sendKey";
 
+const TOUCH_ONLY = window.matchMedia("(hover: none) and (pointer: coarse)");
+
 function sendKeyMode() {
+  if (TOUCH_ONLY.matches) return "";
   try {
     return localStorage.getItem(SEND_KEY_KEY) === "ctrl" ? "ctrl" : "";
   } catch {
@@ -24078,10 +24722,9 @@ function insererRetourLigne(champ) {
   ajusterHauteurSaisie(champ);
 }
 
-// Sur iPhone, un input file générique (sans accept/capture) déclenche déjà le
-// menu natif "Prendre une photo / Photothèque / Fichiers" — inutile de le
-// dupliquer avec un menu maison par-dessus.
-el("attach-btn").addEventListener("click", () => el("file-input").click());
+// The files come by the "+" of the box (its "Add a file", web/composer-menu.js),
+// a paste or a drop. On an iPhone a plain file input (no accept, no capture)
+// already offers "Take a photo / Photo library / Files".
 
 el("file-input").addEventListener("change", () => {
   const files = Array.from(el("file-input").files || []);
@@ -24101,6 +24744,7 @@ const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 
 /** Phosphor light glyphs of the kinds of files (MIT, web/PHOSPHOR-LICENSE.txt). */
 const FILE_GLYPHS = {
+  audio: "M54,96v64a6,6,0,0,1-12,0V96a6,6,0,0,1,12,0ZM88,26a6,6,0,0,0-6,6V224a6,6,0,0,0,12,0V32A6,6,0,0,0,88,26Zm40,32a6,6,0,0,0-6,6V192a6,6,0,0,0,12,0V64A6,6,0,0,0,128,58Zm40,32a6,6,0,0,0-6,6v64a6,6,0,0,0,12,0V96A6,6,0,0,0,168,90Zm40-16a6,6,0,0,0-6,6v96a6,6,0,0,0,12,0V80A6,6,0,0,0,208,74Z",
   pdf: "M222,152a6,6,0,0,1-6,6H190v20h18a6,6,0,0,1,0,12H190v18a6,6,0,0,1-12,0V152a6,6,0,0,1,6-6h32A6,6,0,0,1,222,152ZM90,172a26,26,0,0,1-26,26H54v10a6,6,0,0,1-12,0V152a6,6,0,0,1,6-6H64A26,26,0,0,1,90,172Zm-12,0a14,14,0,0,0-14-14H54v28H64A14,14,0,0,0,78,172Zm84,8a34,34,0,0,1-34,34H112a6,6,0,0,1-6-6V152a6,6,0,0,1,6-6h16A34,34,0,0,1,162,180Zm-12,0a22,22,0,0,0-22-22H118v44h10A22,22,0,0,0,150,180ZM42,112V40A14,14,0,0,1,56,26h96a6,6,0,0,1,4.25,1.76l56,56A6,6,0,0,1,214,88v24a6,6,0,0,1-12,0V94H152a6,6,0,0,1-6-6V38H56a2,2,0,0,0-2,2v72a6,6,0,0,1-12,0ZM158,82h35.52L158,46.48Z",
   doc: "M52,146H36a6,6,0,0,0-6,6v56a6,6,0,0,0,6,6H52a34,34,0,0,0,0-68Zm0,56H42V158H52a22,22,0,0,1,0,44Zm168.15-5.46a6,6,0,0,1,.18,8.48A28.06,28.06,0,0,1,200,214c-16.54,0-30-15.25-30-34s13.46-34,30-34a28.06,28.06,0,0,1,20.33,9,6,6,0,0,1-8.66,8.3A16.23,16.23,0,0,0,200,158c-9.93,0-18,9.87-18,22s8.07,22,18,22a16.23,16.23,0,0,0,11.67-5.28A6,6,0,0,1,220.15,196.54ZM128,146c-16.54,0-30,15.25-30,34s13.46,34,30,34,30-15.25,30-34S144.54,146,128,146Zm0,56c-9.93,0-18-9.87-18-22s8.07-22,18-22,18,9.87,18,22S137.93,202,128,202ZM48,118a6,6,0,0,0,6-6V40a2,2,0,0,1,2-2h90V88a6,6,0,0,0,6,6h50v18a6,6,0,0,0,12,0V88a6,6,0,0,0-1.76-4.24l-56-56A6,6,0,0,0,152,26H56A14,14,0,0,0,42,40v72A6,6,0,0,0,48,118ZM158,46.48,193.52,82H158Z",
   xls: "M154,208a6,6,0,0,1-6,6H120a6,6,0,0,1-6-6V152a6,6,0,1,1,12,0v50h22A6,6,0,0,1,154,208ZM91.48,147.11a6,6,0,0,0-8.36,1.39L68,169.67,52.88,148.5a6,6,0,1,0-9.76,7L60.63,180,43.12,204.5a6,6,0,1,0,9.76,7L68,190.31l15.12,21.16A6,6,0,0,0,88,214a5.91,5.91,0,0,0,3.48-1.12,6,6,0,0,0,1.4-8.37L75.37,180l17.51-24.51A6,6,0,0,0,91.48,147.11ZM191,173.22c-10.85-3.13-13.41-4.69-13-7.91a6.59,6.59,0,0,1,2.88-5.08c5.6-3.79,17.65-1.83,21.44-.84a6,6,0,0,0,3.07-11.6c-2-.54-20.1-5-31.21,2.48a18.64,18.64,0,0,0-8.08,13.54c-1.8,14.19,12.26,18.25,21.57,20.94,12.12,3.5,14.77,5.33,14.2,9.76a6.85,6.85,0,0,1-3,5.34c-5.61,3.73-17.48,1.64-21.19.62A6,6,0,0,0,174.47,212a59.41,59.41,0,0,0,14.68,2c5.49,0,11.54-.95,16.36-4.14a18.89,18.89,0,0,0,8.31-13.81C215.83,180.39,200.91,176.08,191,173.22ZM42,112V40A14,14,0,0,1,56,26h96a6,6,0,0,1,4.24,1.76l56,56A6,6,0,0,1,214,88v24a6,6,0,1,1-12,0V94H152a6,6,0,0,1-6-6V38H56a2,2,0,0,0-2,2v72a6,6,0,1,1-12,0ZM158,82H193.5L158,46.48Z",
@@ -24112,7 +24756,6 @@ const FILE_GLYPHS = {
 const GLYPH_PAPERCLIP = "M208.25,123.76a6,6,0,0,1,0,8.49l-82.06,82a54,54,0,0,1-76.36-76.39L149.1,37.14a38,38,0,1,1,53.77,53.72L103.59,191.54a22,22,0,1,1-31.15-31.09l83.28-84.67a6,6,0,0,1,8.56,8.42L81,168.91a10,10,0,1,0,14.11,14.18L194.35,82.4a26,26,0,1,0-36.74-36.8L58.33,146.28a42,42,0,1,0,59.37,59.44l82.06-82A6,6,0,0,1,208.25,123.76Z";
 const GLYPH_WARNING = "M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm-6-82V80a6,6,0,0,1,12,0v56a6,6,0,0,1-12,0Zm16,36a10,10,0,1,1-10-10A10,10,0,0,1,138,172Z";
 const GLYPH_RETRY = "M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z";
-const GLYPH_OPEN = "M222,104a6,6,0,0,1-12,0V54.49l-69.75,69.75a6,6,0,0,1-8.48-8.48L201.51,46H152a6,6,0,0,1,0-12h64a6,6,0,0,1,6,6Zm-38,26a6,6,0,0,0-6,6v72a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V80a2,2,0,0,1,2-2h72a6,6,0,0,0,0-12H48A14,14,0,0,0,34,80V208a14,14,0,0,0,14,14H176a14,14,0,0,0,14-14V136A6,6,0,0,0,184,130Z";
 const GLYPH_SPINNER = "M134,32V64a6,6,0,0,1-12,0V32a6,6,0,0,1,12,0Zm90,90H192a6,6,0,0,0,0,12h32a6,6,0,0,0,0-12Zm-46.5,47A6,6,0,0,0,169,177.5l22.63,22.62a6,6,0,0,0,8.48-8.48ZM128,186a6,6,0,0,0-6,6v32a6,6,0,0,0,12,0V192A6,6,0,0,0,128,186ZM78.5,169,55.88,191.64a6,6,0,1,0,8.48,8.48L87,177.5A6,6,0,1,0,78.5,169ZM70,128a6,6,0,0,0-6-6H32a6,6,0,0,0,0,12H64A6,6,0,0,0,70,128ZM64.36,55.88a6,6,0,0,0-8.48,8.48L78.5,87A6,6,0,1,0,87,78.5Z";
 
 function glyphSvg(d, cls = "icon") {
@@ -24126,6 +24769,7 @@ function fileKind(name, mimeType) {
   if (ext === "pdf") return "pdf";
   if (["doc", "docx", "odt", "rtf"].includes(ext)) return "doc";
   if (["xls", "xlsx", "ods", "csv"].includes(ext)) return "xls";
+  if ((mimeType || "").startsWith("audio/") || ["mp3", "wav", "ogg", "oga", "opus", "flac", "m4a", "aac", "weba"].includes(ext)) return "audio";
   if (["zip", "tar", "gz", "tgz", "7z", "rar"].includes(ext)) return "zip";
   if (["txt", "md", "json", "log", "yaml", "yml", "xml", "html", "css", "js", "ts", "sh", "py"].includes(ext)) return "text";
   return "file";
@@ -24173,7 +24817,7 @@ function wireChatDrop() {
   let leaveTimer = null;
   const place = (e) => {
     const node = e.target?.nodeType === Node.TEXT_NODE ? e.target.parentElement : e.target;
-    return node instanceof Element ? node.closest("#chat-messages-wrap, #chat-form, #chat-strip") : null;
+    return node instanceof Element ? node.closest("#chat-messages-wrap, #chat-form") : null;
   };
   const accepts = (e) => estUnDepotDeFichiers(e) && form.getClientRects().length > 0 && Boolean(place(e));
   const show = (on) => {
@@ -24225,6 +24869,7 @@ async function uploadAttachment(item) {
   item.error = "";
   renderAttachments();
   try {
+    await composerSession();
     item.uploaded = await uploadFile(item);
     item.status = "done";
   } catch (err) {
@@ -24271,8 +24916,10 @@ document.addEventListener("paste", (e) => {
 function uploadFile(item) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    form.append("agentId", state.currentAgentId);
-    form.append("sessionId", state.currentSessionId);
+    // Where it waits on the server: the tray outlives the conversation shown.
+    item.sentTo = { agentId: state.currentAgentId, sessionId: state.currentSessionId };
+    form.append("agentId", item.sentTo.agentId);
+    form.append("sessionId", item.sentTo.sessionId);
     form.append("file", item.file);
     const xhr = new XMLHttpRequest();
     item.xhr = xhr;
@@ -24367,8 +25014,15 @@ function renderAttachments() {
     row.dataset.key = String(item.key);
     row.title = item.filename;
     const kind = fileKind(item.filename, item.mimeType);
-    row.innerHTML = `<span class="att-row-pic">${item.preview ? `<img src="${item.preview}" alt="">` : fileGlyph(kind)}</span>`
-      + `<span class="att-row-name">${escapeHtml(item.filename)}</span><span class="att-row-meta">${attachmentMeta(item)}</span>`;
+    row.innerHTML = `<button type="button" class="ghost att-row-open"><span class="att-row-pic">${item.preview ? `<img src="${item.preview}" alt="">` : fileGlyph(kind)}</span>`
+      + `<span class="att-row-name">${escapeHtml(item.filename)}</span></button><span class="att-row-meta">${attachmentMeta(item)}</span>`;
+    // Seen before it leaves: the file of this device.
+    const open = row.querySelector(".att-row-open");
+    open.title = t("filePreview.open", { path: item.filename });
+    open.addEventListener("click", () => openFilePreview({
+      name: item.filename, mimeType: item.mimeType, size: item.size, file: item.file,
+      ...(item.uploaded ? { archiveUrl: `/api/uploads/${encodeURIComponent(item.sentTo.agentId)}/${encodeURIComponent(item.sentTo.sessionId)}/${encodeURIComponent(item.uploaded.id)}/archive` } : {}),
+    }));
     if (item.status === "error" && !item.tooBig) row.appendChild(rowButton(GLYPH_RETRY, t("chat.files.retry"), () => void uploadAttachment(item)));
     const remove = rowButton("", t("chat.files.remove"), () => removeAttachment(item));
     remove.innerHTML = ICON_CLOSE;
@@ -24400,8 +25054,9 @@ function receiveMessageFiles(msg) {
   if (body) renderMessageFiles(body, msg.files, msg.agentId ?? state.currentAgentId);
 }
 
-/** A file of a message, opened from its copy in the agent's data/: in its
- *  file tab, or downloaded when no editor is there to show it. */
+/** A file of a message, opened from its copy in the agent's data/ in its file
+ *  tab, or downloaded when no editor is there to show it — the button of its
+ *  preview (web/file-preview.js), which a click on the file opens. */
 function openMessageFile(agentId, file) {
   const editor = window.Allkin?.capability?.("text-editor");
   if (editor) editor.openFile(agentId, file.path, file.name);
@@ -24458,7 +25113,7 @@ function renderMessageFiles(body, files, agentId, { where = t("chat.files.where"
       // A click enlarges the picture, a right click opens its menu
       // (web/chat-images.js); without its picture, the tab says what is wrong.
       button.addEventListener("click", () => {
-        if (!button.querySelector("img")) openMessageFile(agentId, file);
+        if (!button.querySelector("img")) openFilePreview({ ...file, agentId });
       });
       strip.appendChild(button);
     }
@@ -24468,11 +25123,11 @@ function renderMessageFiles(body, files, agentId, { where = t("chat.files.where"
     const row = document.createElement("button");
     row.type = "button";
     row.className = "att-row msg-files-row";
-    row.title = t("chat.files.open", { path: file.path });
+    row.title = t("filePreview.open", { path: file.path });
     row.innerHTML = `<span class="att-row-pic">${fileGlyph(fileKind(file.name, file.mimeType))}</span><span class="att-row-name">${escapeHtml(file.name)}</span>`
       + `<span class="att-row-meta"><span>${escapeHtml(file.size ? `${typeDeFichier(file.name)} · ${formatSize(file.size)}` : typeDeFichier(file.name))}</span></span>`
-      + `<span class="msg-files-open">${glyphSvg(GLYPH_OPEN)}</span>`;
-    row.addEventListener("click", () => openMessageFile(agentId, file));
+      + `<span class="msg-files-open">${hubSvg("eye")}</span>`;
+    row.addEventListener("click", () => openFilePreview({ ...file, agentId }));
     if (!download) {
       box.appendChild(row);
       continue;
@@ -24516,6 +25171,11 @@ el("chat-form").addEventListener("submit", (e) => {
     return;
   }
 
+  if (composerOnProfile()) {
+    void sendFromProfile();
+    return;
+  }
+
   // The conversation's socket is not open (a cut, a reconnection under way):
   // nothing would leave. The message and its files stay in the send box
   // (2026-12-07; shown as sent and dropped without a word until then).
@@ -24540,6 +25200,8 @@ el("chat-form").addEventListener("submit", (e) => {
   ajusterHauteurSaisie(input);
   // A file that failed does not go: it leaves the tray with the others.
   clearAttachments();
+  // The recordings whose words left: their sound was not asked for.
+  clearVoiceOffers();
 });
 
 /** A message for an agent while Allkin has no AI provider: the server is
@@ -24558,7 +25220,7 @@ async function offerProviderSetup() {
     return;
   }
   const add = await appConfirm({ title: t("chat.noProvider.title"), text: t("chat.noProvider.text"), okLabel: t("chat.noProvider.add") });
-  if (add) openSettingsView("agents", "settings-provider-group");
+  if (add) openSettingsView("provider", "settings-provider-group");
 }
 
 el("stop-btn").addEventListener("click", () => {
@@ -24575,7 +25237,8 @@ function openHelpView() {
 }
 
 /* ---- The Help page (redrawn on 2026-11-23, the owner's request) ----
-   Two things in the page — the question, the keyboard shortcuts
+   Three things in the page — the question, the commands of a conversation
+   (renderSlashHelp, web/slash-commands.js), the keyboard shortcuts
    (renderShortcutHelp) — and three buttons in its bar: the documentation,
    the forum and the project on GitHub.
 
@@ -24792,6 +25455,7 @@ el("help-github-btn").addEventListener("click", () => {
 });
 
 async function loadHelp() {
+  renderSlashHelp();
   renderShortcutHelp();
   el("help-foot").textContent = el("sm-system-version")?.textContent || "Allkin";
   // What is known at once — the agents, the default addresses —, then what
@@ -24844,6 +25508,8 @@ const pluginsState = {
   tab: "settings",
   readme: new Map(),
   timer: null,
+  /** "Update all" at work. */
+  updatingAll: false,
 };
 
 function openPluginsView() {
@@ -24910,14 +25576,11 @@ async function loadPlugins() {
  *  pas empêcher de gérer ce qui est déjà installé. */
 async function loadPluginList({ refresh = false } = {}) {
   const errorEl = el("plugins-error");
-  const refreshBtn = el("plugins-refresh-btn");
-  refreshBtn.classList.add("is-busy");
   if (!pluginsState.loaded) hubSkeletons(el("plugins-list"), 4);
   const [installed, catalogue] = await Promise.allSettled([
     api("/api/plugins"),
     api(`/api/plugin-catalogue${refresh ? "?refresh=1" : ""}`),
   ]);
-  refreshBtn.classList.remove("is-busy");
   if (installed.status === "fulfilled") {
     pluginsState.list = installed.value.plugins;
     errorEl.classList.add("hidden");
@@ -25015,19 +25678,14 @@ function renderPluginList() {
   const items = pluginItems();
   const cat = pluginsState.catalogue;
   // Where the catalogue comes from and how fresh it is: in the tooltip of
-  // the refresh button, next to the gesture that renews it.
+  // the count (opening the page reads it again).
   const sourceNote = cat
     ? t("plugins.source.note", { value: cat.repoUrl.replace(/^https?:\/\//, ""), value2: pluginSourceLabel(cat.source), value3: formatRelativeTime(cat.fetchedAt) })
     : pluginsState.catalogueError
       ? t("plugins.catalogue.unavailable")
       : "";
-  el("plugins-refresh-btn").title = [t("plugins.refresh"), sourceNote].filter(Boolean).join("\n");
-  el("plugins-count").textContent = tn("plugins.count", items.length);
-
-  const updates = items.filter(pluginHasUpdate);
-  const updateAll = el("plugins-update-all-btn");
-  updateAll.classList.toggle("hidden", updates.length < 2);
-  updateAll.textContent = tn("plugins.updateAll", updates.length);
+  el("plugins-count").title = sourceNote;
+  el("plugins-count").innerHTML = tn("plugins.count", items.length, { count: `<b>${items.length}</b>` });
 
   const container = el("plugins-list");
   container.replaceChildren();
@@ -25048,89 +25706,73 @@ function renderPluginList() {
     container.appendChild(hubEmpty({ icon: PLUGIN_ICON, title: t("plugins.none.match") }));
     return;
   }
+  const section = document.createElement("section");
+  const head = pageSectionHead(t("plugins.section.installed"));
+  const updates = items.filter(pluginHasUpdate);
+  if (updates.length > 1) {
+    const updateAll = document.createElement("button");
+    updateAll.type = "button";
+    updateAll.className = "secondary plugins-update-all";
+    updateAll.innerHTML = hubSvg("update");
+    updateAll.append(pluginsState.updatingAll ? t("common.updating") : tn("plugins.updateAll", updates.length));
+    updateAll.disabled = pluginsState.updatingAll;
+    updateAll.addEventListener("click", () => void updateAllPlugins());
+    head.appendChild(updateAll);
+  }
   const grid = document.createElement("div");
-  grid.className = "sc-grid pl-grid";
+  grid.className = "page-tiles";
   for (const item of shown) grid.appendChild(buildPluginTile(item));
-  container.appendChild(grid);
+  section.append(head, grid);
+  container.appendChild(section);
 }
 
+/** The line under the name: what asks for the user first — broken, a right to
+ *  grant, a version waiting —, else its state. `tone` is a dot's. */
+function pluginTileState({ entry, local }, update) {
+  const badge = pluginBadge(local);
+  const tone = PLUGIN_BADGE_STATE[badge.cls];
+  if (tone === "bad") return { tone, text: local.error || local.status?.lastError || badge.text };
+  if (local.pendingPermissions) return { tone: "warn", text: tn("plugins.rights.pending", local.pendingPermissions) };
+  if (update) return { tone: "warn", text: t("plugins.tile.update", { version: entry.version }) };
+  return { tone: tone === "ok" ? null : tone, text: badge.text };
+}
 
-/**
- * One tile (2026-11-03, the tiles of the Shortcuts page): the icon, the name,
- * its state under it — running, stopped, rights to grant, broken — and, at
- * a corner, the version waiting. The tile opens the integration's page, the
- * "⋯" its menu.
- */
+/** One integration (2026-12-22, the tiles of the Missions page): its icon, its
+ *  name and one line. Its description, its version and where it comes from
+ *  are in its tooltip; its page opens on a click, its menu on a right click. */
 function buildPluginTile(item) {
   const { entry, local } = item;
   const update = pluginHasUpdate(item);
   const badge = pluginBadge(local);
+  const line = pluginTileState(item, update);
   const tile = document.createElement("div");
-  tile.className = "sc-tile pl-tile";
+  tile.className = "page-tile";
   tile.tabIndex = 0;
   tile.setAttribute("role", "button");
-  tile.setAttribute("aria-label", local.name);
-  tile.title = local.error || local.description || local.name;
-  if (local.error) tile.classList.add("is-paused");
+  const problem = local.error || (local.status?.state === "crashed" && local.status.lastError);
+  tile.title = [
+    local.description,
+    [badge.text, local.version && `v${local.version}`].filter(Boolean).join(" · ") + (problem ? ` — ${problem}` : ""),
+    update ? t("plugins.tile.update", { version: entry.version }) : "",
+    repoTag(entry)?.title,
+  ].filter(Boolean).join("\n");
 
   const picture = document.createElement("span");
-  picture.className = "sc-tile-pic";
-  const icon = document.createElement("span");
-  icon.className = "sc-pic service-tile plugin-tile pl-tile-pic";
-  setPluginTile(icon, local);
-  picture.appendChild(icon);
-  if (update) {
-    // The version waiting, on the picture.
-    const up = document.createElement("span");
-    up.className = "sc-tile-play pl-tile-update";
-    up.title = t("plugins.updateTo", { version: entry.version });
-    up.innerHTML = hubSvg("update");
-    picture.appendChild(up);
-  }
+  picture.className = "page-tile-pic service-tile plugin-tile";
+  setPluginTile(picture, local);
+  const text = document.createElement("span");
+  text.className = "page-tile-text";
   const name = document.createElement("span");
-  name.className = "sc-tile-name";
+  name.className = "page-tile-title";
   name.textContent = local.name;
   const sub = document.createElement("span");
-  sub.className = "sc-tile-sub";
-  sub.textContent = local.pendingPermissions ? tn("plugins.rights.pending", local.pendingPermissions) : badge.text;
-  const tone = { connected: "is-ok", error: "is-bad", blocked: "is-warn", pending: "is-run" }[badge.cls];
-  if (local.pendingPermissions) sub.classList.add("is-warn");
-  else if (tone) sub.classList.add(tone);
-  if (local.status?.state === "crashed" && local.status.lastError) sub.title = local.status.lastError;
-  tile.append(picture, name, sub);
-  const from = repoTag(entry);
-  if (from) {
-    from.className = "pl-tile-from";
-    tile.appendChild(from);
-  }
-
-  const more = document.createElement("button");
-  more.type = "button";
-  more.className = "sc-tile-more";
-  more.title = t("common.moreActions");
-  more.setAttribute("aria-label", t("common.moreActions"));
-  more.setAttribute("aria-haspopup", "menu");
-  more.innerHTML = hubSvg("more");
-  more.addEventListener("click", (e) => {
-    e.stopPropagation();
-    openHubMenu(more, pluginMenuItems(item));
-  });
-  tile.appendChild(more);
-
-  const open = () => openPluginPage(item.id);
-  tile.addEventListener("click", (e) => {
-    if (e.target.closest("button, a")) return;
-    open();
-  });
-  tile.addEventListener("keydown", (e) => {
-    if (e.target !== tile || (e.key !== "Enter" && e.key !== " ")) return;
-    e.preventDefault();
-    open();
-  });
-  tile.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    openHubMenu(more, pluginMenuItems(item), { at: { x: e.clientX, y: e.clientY }, label: local.name });
-  });
+  sub.className = "page-tile-sub";
+  if (line.tone) sub.dataset.state = line.tone;
+  sub.textContent = line.text;
+  text.append(name, sub);
+  tile.append(picture, text);
+  bindTileMenu(tile, () => pluginMenuItems(item));
+  bindTileOpen(tile, () => openPluginPage(item.id));
   return tile;
 }
 
@@ -25222,9 +25864,9 @@ async function updateAllPlugins() {
     okLabel: t("plugins.update.ok"),
   });
   if (!ok) return;
-  const button = el("plugins-update-all-btn");
-  button.disabled = true;
-  button.textContent = t("common.updating");
+  // The list may be drawn again meanwhile: the state holds the button.
+  pluginsState.updatingAll = true;
+  renderPluginList();
   let done = 0;
   const failed = [];
   for (const item of updates) {
@@ -25235,13 +25877,12 @@ async function updateAllPlugins() {
       failed.push(`${item.entry.name} : ${err.message}`);
     }
   }
-  button.disabled = false;
+  pluginsState.updatingAll = false;
   if (done) showToast(tn("plugins.updateAll.done", done));
   if (failed.length) showToast(t("plugins.update.failed", { message: failed.join(" — ") }), "ko");
   await loadPluginList();
 }
 
-el("plugins-update-all-btn").addEventListener("click", () => void updateAllPlugins());
 el("plugins-search").addEventListener("input", (e) => {
   pluginsState.query = e.target.value;
   renderPluginList();
@@ -25401,31 +26042,6 @@ async function followCatalogueRefresh(win, progressUrl, run, draw) {
     clearInterval(poll);
   }
   return last;
-}
-
-/**
- * The Refresh button of the Tools page: the catalogue read again from every
- * source, one line each. The built-in tools are put back in place by the same
- * request, silently: they are part of Allkin, not tools of the page.
- */
-async function refreshPluginCatalogue() {
-  const win = openCatalogueRefreshWindow(t("plugins.refreshing.title"));
-  const draw = (progress) => {
-    const steps = progress.steps ?? [];
-    return [catalogueSourceLines(steps), Math.round((catalogueStepsDone(steps) / Math.max(steps.length, 1)) * 100)];
-  };
-  const last = await followCatalogueRefresh(win, "/api/plugin-catalogue/progress", () => loadPluginList({ refresh: true }), draw);
-  if (!win.open) return;
-  const cat = pluginsState.catalogue;
-  if (pluginsState.catalogueError) {
-    win.render(catalogueSourceLines(last?.steps ?? []), 100);
-    win.finish(t("plugins.refreshing.failed", { error: pluginsState.catalogueError }), true);
-    return;
-  }
-  // The last reading may predate the end: the answer carries the full one.
-  win.render(catalogueSourceLines(cat?.refreshSteps ?? last?.steps ?? []), 100);
-  const updates = pluginItems().filter(pluginHasUpdate).length;
-  win.finish([tn("plugins.refreshing.summary", cat?.plugins.length ?? 0), updates ? tn("plugins.refreshing.updates", updates) : t("plugins.refreshing.upToDate")].join(" "));
 }
 
 /**
@@ -26747,10 +27363,6 @@ async function renderPluginWebView(tab) {
   frame.classList.remove("hidden");
 }
 
-el("plugins-refresh-btn").addEventListener("click", () => void refreshPluginCatalogue());
-// The repositories live in Settings › System (2026-11-03): the two pages' buttons open them there.
-el("plugins-repos-btn").addEventListener("click", openReposSettings);
-el("services-repos-btn").addEventListener("click", openReposSettings);
 el("plugins-add-btn").addEventListener("click", () => void openPluginBrowser());
 el("plugin-uninstall-btn").addEventListener("click", uninstallCurrentPlugin);
 el("plugin-update-btn").addEventListener("click", () => {
@@ -27018,7 +27630,8 @@ helpifySettings(el("config-view"));
 helpifySettings(el("services-view"));
 helpifySettings(el("plugins-view"));
 
-// Seven pages (2026-11-14, style G, chosen by the
+// Eight pages (seven on 2026-11-14, style G; the AI provider got its own on
+// 2026-12-21), chosen by the
 // owner; thirteen flat sections until then,
 // General a catch-all of eight groups). A page holds what goes together; the
 // one shown unfolds its groups under its entry of the menu.
@@ -27028,12 +27641,13 @@ helpifySettings(el("plugins-view"));
 // of the tab bar, the conversation window, its alerts, the installation as an
 // application. The language, the one setting of Appearance the server keeps,
 // went to System.
-const SETTINGS_SECTIONS = ["account", "device", "notifications", "agents", "access", "network", "system"];
+const SETTINGS_SECTIONS = ["account", "provider", "device", "notifications", "agents", "access", "network", "system"];
 
 const SETTINGS_SECTION_KEYS = {
   account: "settings.nav.account",
   device: "settings.nav.device",
   notifications: "nav.notifications",
+  provider: "settings.nav.provider",
   agents: "settings.nav.agents",
   access: "settings.nav.access",
   network: "settings.nav.network",
@@ -27054,7 +27668,6 @@ const SETTINGS_SECTION_MOVED = {
   security: ["account", "settings-password-group"],
   // Locking and signing out left the Settings for the Session window (2026-11-23).
   session: ["account"],
-  provider: ["agents", "settings-provider-group"],
   categories: ["agents", "settings-categories-group"],
   browser: ["access", "settings-browser-group"],
   computers: ["access", "settings-computers-group"],
@@ -27754,6 +28367,62 @@ for (const item of document.querySelectorAll("#settings-nav .settings-nav-item")
   });
 }
 
+/* ---- AI provider › Transcription (2026-12-21) ----
+   The service in force for "speech.transcribe", the same choice as the switch
+   of a service's page: one for the whole of Allkin. The microphone of the send
+   box writes with it, and so does an agent granted that service. */
+let transcriptionState = null;
+
+function drawSettingsTranscription() {
+  const state = transcriptionState;
+  const select = el("transcription-service-select");
+  const services = state?.services ?? [];
+  select.replaceChildren(new Option(t("settings.transcription.none"), ""), ...services.map((s) => new Option(s.label, s.id)));
+  // The one chosen may have been removed since: nothing transcribes.
+  select.value = services.some((s) => s.id === state?.serviceId) ? state.serviceId : "";
+  select.classList.toggle("hidden", services.length === 0);
+  el("transcription-add-btn").classList.toggle("hidden", !state || services.length > 0);
+  const chosen = services.find((s) => s.id === select.value);
+  el("transcription-model-row").classList.toggle("hidden", !chosen);
+  if (!chosen) return;
+  const models = el("transcription-model-select");
+  models.replaceChildren(...chosen.models.map((m) => new Option(m.label, m.id)));
+  const wanted = state.model || chosen.defaultModel;
+  // A model set by hand, absent from the list, stays chosen and visible.
+  if (![...models.options].some((o) => o.value === wanted)) models.add(new Option(wanted, wanted));
+  models.value = wanted;
+}
+
+async function renderSettingsTranscription() {
+  try {
+    transcriptionState = (await api("/api/capabilities")).capabilities.find((c) => c.id === "speech.transcribe") ?? null;
+  } catch (err) {
+    showToast(t("services.capabilities.unavailable", { message: err.message }), "error");
+  }
+  drawSettingsTranscription();
+}
+
+async function saveTranscription(serviceId, model = "") {
+  try {
+    transcriptionState = await api("/api/capabilities/speech.transcribe", { method: "PUT", body: JSON.stringify({ serviceId, model }) });
+    showToast(t("common.saved"));
+  } catch (err) {
+    showToast(t("common.notSaved", { error: err.message }), "error");
+  }
+  drawSettingsTranscription();
+}
+
+el("transcription-service-select").addEventListener("change", (e) => void saveTranscription(e.target.value));
+el("transcription-model-select").addEventListener("change", (e) => {
+  const chosen = transcriptionState.services.find((s) => s.id === transcriptionState.serviceId);
+  void saveTranscription(transcriptionState.serviceId, e.target.value === chosen?.defaultModel ? "" : e.target.value);
+});
+el("transcription-add-btn").addEventListener("click", async () => {
+  await leaveSettingsPage();
+  openServicesView();
+  void openServiceDialog(null);
+});
+
 // The settings are a window over the page shown, not a page: what is under
 // stays as it is, and comes back untouched when the window closes.
 function settingsModalOpen() {
@@ -27777,6 +28446,7 @@ function openSettingsView(section, groupId) {
   void renderSecuritySettings();
   void renderSettingsUserMemory();
   void renderSettingsRepos();
+  void renderSettingsTranscription();
   void loadMachineTime();
 }
 
@@ -28022,7 +28692,8 @@ function renderUpdate(state) {
   // de son affichage, pas le clic qui l'a lancée. Une fois ouverte, elle suit
   // le travail jusqu'à sa fin (succès ou échec) plutôt que de disparaître au
   // moment précis où il y a quelque chose à en dire.
-  if (running || job.restarting || updateModal) renderUpdateModal(job);
+  // Started from the Updates window of the tab bar, it is followed there.
+  if (!job.background && (running || job.restarting || updateModal)) renderUpdateModal(job);
 
   // Le journal reste lisible en place une fois la modale refermée : après un
   // échec, on veut pouvoir y revenir sans relancer la mise à jour.
@@ -28112,7 +28783,7 @@ function waitForServerRestart() {
 async function resumeRunningUpdate() {
   try {
     const state = await api("/api/system/update");
-    if (state.job.status === "running" || state.job.restarting) renderUpdate(state);
+    if (!state.job.background && (state.job.status === "running" || state.job.restarting)) renderUpdate(state);
   } catch {
     // Rien à reprendre, ou serveur indisponible : on n'insiste pas.
   }
@@ -28267,8 +28938,8 @@ const HEADER_TOOLS_PINNED_KEY = "allkin.headerToolsPinned";
 const HEADER_TOOLS_FOLDED_KEY = "allkin.headerToolsFolded";
 /** Their order, set by dragging them in the bar (the owner, 2026-11-19). */
 const HEADER_TOOLS_ORDER_KEY = "allkin.headerToolsOrder";
-const HEADER_TOOLS_ALL = ["sound", "search", "missions", "share", "split", "network"];
-const HEADER_TOOLS_DEFAULT = ["sound", "search", "missions", "share", "network"];
+const HEADER_TOOLS_ALL = ["sound", "search", "missions", "share", "split", "network", "updates"];
+const HEADER_TOOLS_DEFAULT = ["sound", "search", "missions", "share", "network", "updates"];
 /** There only while they have something to show — the sound heard —, and at
  *  work then: the fold never takes them, so there is nothing to keep. */
 const HEADER_TOOLS_PASSING = new Set(["sound"]);
@@ -28430,6 +29101,7 @@ function renderHeaderToolsSettings() {
     share: () => t("bubble.folders.title"),
     split: () => t("split.open"),
     network: () => t("network.title"),
+    updates: () => t("updates.title"),
   };
   const glyph = (button) => {
     const icon = document.createElement("span");
@@ -28632,22 +29304,28 @@ applyHeaderTools();
    refuses by itself what its level forbids, and asks the person at the PC
    when its settings say so. A browser has no `remote`: nothing is declared.
    The contract is Allkin Client's, section « Contrôle à distance ». */
-const computerRelay = { subscribed: false, declared: false, running: new Map(), approved: new Map(), sessionApproved: new Set(), tubes: new Set() };
+/** What `remote.capabilities()` said last: `here` is this PC, when it offers folders. */
+const computerRelay = { here: null, subscribed: false, declared: false, running: new Map(), approved: new Map(), sessionApproved: new Set(), tubes: new Set() };
 /** How long an approval given here vouches for the request that follows it. */
 const COMPUTER_APPROVAL_TTL_MS = 5 * 60_000;
+
+/** The requests a card "for this session" covers, by the tool that asked:
+ *  never a file nor a gesture, which Allkin asks each time. */
+const COMPUTER_SESSION_KINDS = { run_on_computer: ["run"], computer_look: ["uiTree", "findText", "screenshot"] };
 
 /** A computer's card answered yes in this window: by its words, or for the session. */
 function noteComputerApproval(proposal, remember) {
   computerRelay.approved.set(`${proposal.computer.id}|${proposal.command}`, Date.now());
-  if (remember?.session) computerRelay.sessionApproved.add(proposal.computer.id);
+  if (!remember?.session) return;
+  for (const kind of COMPUTER_SESSION_KINDS[String(proposal.tool ?? "").split("__").pop()] ?? []) computerRelay.sessionApproved.add(kind);
 }
 
-/** True when this window approved the card of this very request (or the
- *  session — never for a sequence of gestures, which Allkin asks each time). */
+/** True when this window approved the card of this very request, or its kind
+ *  for the session. */
 function approvedHere(args, kind) {
   const label = typeof args.label === "string" ? args.label : "";
   // "Approve for this session" given here vouches for what it covers in Allkin.
-  if (kind !== "act" && computerRelay.sessionApproved.size > 0) return true;
+  if (computerRelay.sessionApproved.has(kind)) return true;
   const key = [...computerRelay.approved.keys()].find((k) => k.endsWith(`|${label}`));
   if (!key) return false;
   const at = computerRelay.approved.get(key);
@@ -28686,11 +29364,15 @@ async function announceComputer(ws) {
   if (ws.readyState !== WebSocket.OPEN) return;
   if (!caps || !caps.id || caps.forbidden === true) {
     computerRelay.declared = false;
+    computerRelay.here = null;
     ws.send(JSON.stringify({ type: "computer_bye" }));
     return;
   }
   // Reachable: the activity socket now comes back even while the window is hidden.
   computerRelay.declared = true;
+  // Folders the user chooses for a conversation (remoteVersion 4, web/work-folder.js).
+  const folders = caps.folders === true && typeof remote.folders?.pick === "function";
+  computerRelay.here = folders ? { id: String(caps.id), name: String(caps.name ?? ""), folders: remote.folders } : null;
   ws.send(
     JSON.stringify({
       type: "computer_hello",
@@ -28705,6 +29387,7 @@ async function announceComputer(ws) {
       capabilities: {
         commands: caps.commands === true,
         files: caps.files === true,
+        folders,
         admin: caps.admin === true,
         screenView: caps.screenView === true,
         screenControl: caps.screenControl === true,
@@ -28780,6 +29463,8 @@ async function handleComputerRequest(ws, msg) {
   computerRelay.running.set(msg.id, controller);
   // Who asks and why, for the client's notification and confirmation; and
   // whether this window already approved it on Allkin's card.
+  // The folder of the conversation (remoteVersion 4): the client's own id for it.
+  const scope = typeof args.scope === "string" ? { scope: args.scope } : {};
   const context = {
     agent: args.agent && typeof args.agent === "object" ? { id: String(args.agent.id ?? ""), name: String(args.agent.name ?? "") } : undefined,
     explanation: typeof args.explanation === "string" ? args.explanation : undefined,
@@ -28813,13 +29498,13 @@ async function handleComputerRequest(ws, msg) {
         });
         break;
       case "readFile":
-        result = await remote.readFile({ path: String(args.path ?? ""), offset: args.offset, limit: args.limit, ...context });
+        result = await remote.readFile({ ...scope, path: String(args.path ?? ""), offset: args.offset, limit: args.limit, ...context });
         break;
       case "listFolder":
-        result = await remote.listFolder({ path: String(args.path ?? ""), ...context });
+        result = await remote.listFolder({ ...scope, path: String(args.path ?? ""), ...context });
         break;
       case "writeFile":
-        result = await remote.writeFile({ path: String(args.path ?? ""), content: String(args.content ?? ""), ...context });
+        result = await remote.writeFile({ ...scope, path: String(args.path ?? ""), content: String(args.content ?? ""), ...context });
         break;
       /* The screen (lot 3, remoteVersion 2, accessibility first): the
          window's tree, a text on screen, a capture, a sequence of gestures.
@@ -28885,7 +29570,7 @@ function handleComputersPush(list) {
 
 function computerAllows(c) {
   const caps = c.capabilities ?? {};
-  const list = ["commands", "files", "admin", "screenView", "screenControl", "browser"].filter((key) => caps[key]).map((key) => t(`computers.cap.${key}`));
+  const list = ["commands", "files", "folders", "admin", "screenView", "screenControl", "browser"].filter((key) => caps[key]).map((key) => t(`computers.cap.${key}`));
   return list.length ? t("computers.allows", { list: list.join(", ") }) : t("computers.allows.none");
 }
 
@@ -29002,7 +29687,20 @@ function renderBrowserSettings() {
   if (status.installing) {
     row(statusBox, t("browser.installing", { percent: status.installing.percent }), status.installing.line || "");
   } else if (status.installed) {
-    row(statusBox, t("browser.installed.title"), status.executable || "");
+    // Which browser the agents get (2026-12-23): the machine's Google Chrome, else the Chromium Allkin downloads.
+    const kind = status.browser?.kind === "chrome" ? "browser.kind.chrome" : "browser.kind.chromium";
+    const installed = row(statusBox, t("browser.installed.title"), status.browser ? t(kind, { version: status.browser.version }) : status.executable || "");
+    if (status.executable) installed.title = status.executable;
+    if (status.chromeInstallable) {
+      row(statusBox, t("browser.chrome.title"), t("browser.chrome.note"), button(t("browser.chrome.install"), async () => {
+        try {
+          await api("/api/browser/install-chrome", { method: "POST" });
+          showToast(t("browser.chrome.started"));
+        } catch (err) {
+          showToast(t("common.notSaved", { error: err.message }), "error");
+        }
+      }));
+    }
   } else {
     row(statusBox, t("browser.notInstalled.title"), t("browser.notInstalled.note"), button(t("browser.install"), async () => {
       try {
@@ -32502,8 +33200,8 @@ function renderUserFactProposal(proposal, card) {
     <div class="memory-proposal-text">« ${escapeHtml(proposal.command)} »</div>
     <div class="memory-proposal-note">${escapeHtml(t("chat.memory.propose.note"))}</div>
     <div class="proposal-actions">
-      <button type="button" class="approve">${escapeHtml(t("chat.memory.propose.accept"))}</button>
       <button type="button" class="deny">${escapeHtml(t("chat.memory.propose.decline"))}</button>
+      <button type="button" class="approve">${escapeHtml(t("chat.memory.propose.accept"))}</button>
     </div>`;
 }
 
@@ -32563,7 +33261,10 @@ function registerProfileTabKind() {
     tooltip: (_tab, label) => t("profile.tab.tooltip", { name: label }),
     group: t("tabs.group.profiles"),
     scroller: () => el("profile-scroll"),
-    activate: (tab) => void renderProfile(tab.agentId),
+    activate: (tab) => {
+      void showProfileComposer(tab.agentId);
+      void renderProfile(tab.agentId);
+    },
   });
 }
 
@@ -32672,22 +33373,18 @@ function profileAgentSignature(agent) {
 }
 
 function renderProfileIdentity(agent) {
-  renderAvatar(el("profile-bar-avatar"), agent);
-  el("profile-bar-name").textContent = agent.name;
-  el("profile-input").placeholder = t("profile.composer.placeholder", { name: agent.name });
-  renderProfileHead(agent);
-  void renderProfileModel(agent);
+  renderProfileHeadEngine(agent);
+  renderProfileHeadUsage();
 }
 
-/* ---- The header band (2026-11-24) ----
-   One band from edge to edge under the page bar (style D2):
-   at its left the engine — the AI account and the
-   model, a button each that opens its list, saved at once —, at its right
-   what the agent consumed, kept to what is needed: today and since the count
-   started, in billed tokens. Its ground is the banner's of 2026-10-14 (the
-   System page's, or a picture of the user's: "The banner", below), put back
-   the same day at the owner's request. The Engine card and the list of bars
-   per engine are gone; the detail is the Consumption page. */
+/* ---- The head of the profile (2026-12-22, style A) ----
+   On the page's own ground, in place of the toolbar and of the dark band under
+   it: the logo of the AI provider in its colour, the AI account as the title
+   (the agent's name is on its tab and under its picture), the model and the
+   last audit under it. The logo and the model open the window of the model of
+   the conversation, the same one: account, model, effort, thinking. At the
+   right the actions, then what the agent consumed today, in billed tokens;
+   the rest is the Consumption page. */
 
 /** Billed input (2026-11-24):
  *  what was sent and what was written to the cache; the cache's re-reads —
@@ -32697,91 +33394,82 @@ function billedInputTokens(counters) {
   return (counters.in || 0) + (counters.cacheCreate || 0);
 }
 
-function renderProfileHead(agent) {
-  renderProfileBanner(agent);
-  renderProfileHeadEngine(agent);
-  renderProfileHeadUsage();
-}
-
-/** A pick of the band: a raised button — a picture, what it sets, the value in
- *  force, a caret — that opens the list of its values. */
-function profileHeadPick(kind, title, tip, onClick) {
-  const pick = document.createElement("button");
-  pick.type = "button";
-  pick.className = "secondary profile-pick";
-  pick.dataset.item = kind;
-  pick.title = tip;
-  const icon = document.createElement("span");
-  icon.className = "profile-pick-icon";
-  icon.innerHTML = hubSvg(kind === "account" ? "key" : "sparkle");
-  const text = document.createElement("span");
-  text.className = "profile-pick-text";
-  const label = document.createElement("span");
-  label.className = "profile-pick-label";
-  label.textContent = title;
-  const value = document.createElement("span");
-  value.className = "profile-pick-value";
-  value.textContent = "…";
-  text.append(label, value);
-  const caret = document.createElement("span");
-  caret.className = "profile-pick-caret";
-  caret.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${SUBAGENT_GLYPHS.caret}"/></g></svg>`;
-  pick.append(icon, text, caret);
-  pick.addEventListener("click", onClick);
-  return pick;
-}
-
 function renderProfileHeadEngine(agent) {
-  const root = el("profile-head-engine");
-  // Drawn once per agent: a refresh of the agents only reads the values again.
-  if (root.dataset.agentId !== agent.id) {
-    root.dataset.agentId = agent.id;
-    const label = document.createElement("span");
-    label.className = "profile-head-label";
-    label.innerHTML = profileBranchIcon(PROFILE_BRANCHES.find((b) => b.key === "engine"));
-    // The word gives way when the band lacks room; the icon stays.
-    const word = document.createElement("span");
-    word.textContent = t("profile.tree.engine");
-    label.appendChild(word);
-    const current = () => state.agents.find((a) => a.id === profileState.agentId) ?? agent;
-    const account = profileHeadPick("account", t("agent.account.title"), t("profile.engine.pickAccount"), () => void openProfileAccountMenu(current(), account));
-    const model = profileHeadPick("model", t("agent.model.title"), t("profile.engine.pickModel"), () => void openProfileModelMenu(current(), model));
-    const picks = document.createElement("div");
-    picks.className = "profile-head-picks";
-    picks.append(account, model);
-    root.replaceChildren(label, picks);
+  const logo = el("profile-head-logo");
+  // Another agent: what the last one ran on is not left on screen meanwhile.
+  if (logo.dataset.agentId !== agent.id) {
+    logo.dataset.agentId = agent.id;
+    closeChatPopovers();
+    fillProfileLogo(null);
+    el("profile-head-name").textContent = "…";
+    fillProfileModel("…", t("profile.engine.pickModel"));
   }
   void fillProfileHeadEngine(agent);
   renderProfileLive();
 }
 
+function fillProfileLogo(account) {
+  const logo = el("profile-head-logo");
+  const provider = PROVIDERS[account?.provider];
+  logo.innerHTML = provider?.logo ?? hubSvg("key");
+  if (provider) logo.style.setProperty("--pv-color", provider.color);
+  else logo.style.removeProperty("--pv-color");
+  logo.title = provider ? `${provider.label} — ${t("profile.engine.pickModel")}` : t("profile.engine.pickModel");
+  logo.setAttribute("aria-label", logo.title);
+}
+
+/** The model in force, cut with "…" when it is long: the whole of it is in the tooltip. */
+function fillProfileModel(value, tip) {
+  const pick = el("profile-pick-model");
+  const text = document.createElement("span");
+  text.className = "profile-pick-value";
+  text.textContent = value;
+  const caret = document.createElement("span");
+  caret.className = "profile-pick-caret";
+  caret.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${SUBAGENT_GLYPHS.caret}"/></g></svg>`;
+  pick.replaceChildren(text, caret);
+  pick.title = tip;
+  pick.setAttribute("aria-label", `${t("agent.model.title")}, ${value}`);
+}
+
 async function fillProfileHeadEngine(agent) {
-  const root = el("profile-head-engine");
   const accounts = await loadAiAccounts();
   const account = compteDeLAgent(accounts, agent);
   const catalogue = await loadModelCatalog(account?.id ?? "");
-  if (profileState.agentId !== agent.id || root.dataset.agentId !== agent.id) return;
-  const accountPick = root.querySelector('.profile-pick[data-item="account"]');
-  const modelPick = root.querySelector('.profile-pick[data-item="model"]');
-  if (!accountPick || !modelPick) return;
-  // The buttons keep one size whatever they say (2026-11-24: a long account
-  // name pushed the figures to a second row): the account's name alone — the
-  // logo says the provider —, cut with "…", the whole of it in the tooltip.
-  if (account) {
-    const provider = PROVIDERS[account.provider]?.label ?? account.provider;
-    accountPick.querySelector(".profile-pick-value").textContent = account.label || provider;
-    accountPick.querySelector(".profile-pick-icon").innerHTML = PROVIDERS[account.provider]?.logo ?? hubSvg("key");
-    accountPick.title = [account.label, provider !== account.label ? provider : ""].filter(Boolean).join(" · ");
-  } else {
-    accountPick.querySelector(".profile-pick-value").textContent = t("profile.tree.unavailable");
-    accountPick.title = t("profile.engine.pickAccount");
-  }
+  if (profileState.agentId !== agent.id) return;
+  fillProfileLogo(account);
+  const provider = PROVIDERS[account?.provider]?.label ?? account?.provider ?? "";
+  const name = el("profile-head-name");
+  name.textContent = account ? account.label || provider : t("profile.tree.unavailable");
+  name.title = account ? [account.label, provider !== account.label ? provider : ""].filter(Boolean).join(" · ") : "";
   const model = modeleApplique(catalogue, agent);
-  modelPick.querySelector(".profile-pick-value").textContent = nomCourtModele(catalogue, model);
-  modelPick.title = (agent.model ?? "").trim() ? model : t("agent.model.default");
+  fillProfileModel(nomCourtModele(catalogue, model), (agent.model ?? "").trim() ? model : t("agent.model.default"));
 }
 
-/** One figure of the band: what it covers, billed input then output. */
+/** Under the model's name, inside the page, down to its foot at most. */
+function placeProfileModelPop(pop) {
+  const view = el("profile-view").getBoundingClientRect();
+  const button = el("profile-pick-model").getBoundingClientRect();
+  const anchor = el("profile-model-anchor");
+  const top = button.bottom - view.top + 6;
+  const left = Math.max(8, Math.min(button.left - view.left, view.width - pop.offsetWidth - 8));
+  anchor.style.top = `${Math.round(top)}px`;
+  anchor.style.left = `${Math.round(left)}px`;
+  pop.style.maxHeight = `${Math.max(180, Math.round(view.height - top - 8))}px`;
+}
+
+/** The logo and the model open the window of the model. */
+for (const id of ["profile-head-logo", "profile-pick-model"]) {
+  el(id).addEventListener("click", () => openModelWindow("profile-pick-model"));
+}
+// The window hangs from a button that scrolls away.
+el("profile-scroll").addEventListener("scroll", () => closeChatPopovers(), { passive: true });
+window.addEventListener("resize", () => {
+  const pop = el("model-pop");
+  if (pop.parentElement === el("profile-model-anchor") && !pop.classList.contains("hidden")) placeProfileModelPop(pop);
+});
+
+/** One figure of the head: what it covers, billed input then output. */
 function profileHeadFigure(label, counters) {
   const figure = document.createElement("div");
   figure.className = "profile-head-fig";
@@ -32806,7 +33494,7 @@ function renderProfileHeadUsage() {
   all.className = "ghost profile-head-all";
   all.textContent = t("profile.usage.all");
   all.addEventListener("click", () => openUsageView());
-  // Not read yet: the band keeps its place, empty.
+  // Not read yet: the head keeps its place, empty.
   if (!profileState.data) {
     root.replaceChildren();
     return;
@@ -32818,75 +33506,7 @@ function renderProfileHeadUsage() {
     root.replaceChildren(none, all);
     return;
   }
-  const since = usage.usage.startedAt ? new Date(usage.usage.startedAt).toLocaleDateString(I18n.locale, { day: "numeric", month: "short" }) : "";
-  root.replaceChildren(
-    profileHeadFigure(t("profile.usage.today"), usage.today),
-    profileHeadFigure(since ? t("profile.usage.since", { date: since }) : t("profile.usage.total"), usage.usage.totals),
-    all,
-  );
-}
-
-/* ---- The banner (2026-10-14) ----
-   The ground of the header band: the System page's banner, or a picture the
-   user put there (kept by the server like the avatar, agent-avatar.ts) — the
-   round button at the band's end. */
-const bannerStamps = new Map();
-const bannerStampBase = Date.now();
-
-function renderProfileBanner(agent) {
-  const hero = el("profile-head");
-  if (agent.hasBanner) {
-    hero.style.setProperty("--hero-bg", `url("/api/agents/${agent.id}/banner?t=${bannerStamps.get(agent.id) ?? bannerStampBase}")`);
-    hero.dataset.custom = "";
-  } else {
-    hero.style.removeProperty("--hero-bg");
-    delete hero.dataset.custom;
-  }
-}
-
-el("profile-banner-btn").addEventListener("click", (e) => {
-  const agent = state.agents.find((a) => a.id === profileState.agentId);
-  if (!agent) return;
-  // The click that opens the menu must not reach the page, which would close it at once.
-  e.stopPropagation();
-  openHubMenu(
-    e.currentTarget,
-    [
-      { label: t("profile.banner.choose"), icon: "upload", onClick: () => el("profile-banner-input").click() },
-      agent.hasBanner ? { label: t("profile.banner.default"), icon: "trash", danger: true, onClick: () => void removeProfileBanner(agent.id) } : null,
-    ],
-    { label: t("profile.banner.change") },
-  );
-});
-
-el("profile-banner-input").addEventListener("change", async (e) => {
-  const file = e.target.files?.[0];
-  e.target.value = "";
-  const agentId = profileState.agentId;
-  if (!file || !agentId) return;
-  try {
-    const form = new FormData();
-    form.append("file", file);
-    const res = await fetch(`/api/agents/${agentId}/banner`, { method: "POST", body: form });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || t("common.errorStatus", { status: res.status }));
-    bannerStamps.set(agentId, Date.now());
-    await loadAgents();
-    showToast(t("profile.banner.changed"));
-  } catch (err) {
-    showToast(err.message, "error");
-  }
-});
-
-async function removeProfileBanner(agentId) {
-  try {
-    await api(`/api/agents/${agentId}/banner`, { method: "DELETE" });
-    bannerStamps.set(agentId, Date.now());
-    await loadAgents();
-    showToast(t("profile.banner.removed"));
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+  root.replaceChildren(profileHeadFigure(t("profile.usage.today"), usage.today), all);
 }
 
 function profileFact(text) {
@@ -32901,8 +33521,6 @@ function renderProfileFacts(agent) {
   const status = agentStatusKey(agent);
   // Switched off: no new conversation from its profile (the server refuses anyway).
   el("profile-chat-btn").disabled = Boolean(agent.disabled);
-  el("profile-input").disabled = Boolean(agent.disabled);
-  el("profile-send-btn").disabled = Boolean(agent.disabled);
   const statusFact = profileFact((AGENT_STATUS[status] ?? AGENT_STATUS.idle).label);
   statusFact.classList.add("is-status");
   statusFact.dataset.status = status;
@@ -32913,14 +33531,6 @@ function renderProfileFacts(agent) {
   // The head carries the consumption since 2026-10-14: the facts have no
   // place left to go, and the status is in the core.
   el("profile-facts")?.replaceChildren(...facts);
-}
-
-/** In the bar: what answers, "provider — model", as in the conversation's band. */
-async function renderProfileModel(agent) {
-  const catalogue = await loadModelCatalog(agent.accountId);
-  if (profileState.agentId !== agent.id) return;
-  const model = modeleApplique(catalogue, agent);
-  el("profile-bar-meta").textContent = [PROVIDERS[catalogue.provider]?.label, nomCourtModele(catalogue, model)].filter(Boolean).join(" — ");
 }
 
 /* ---- The tree ---- */
@@ -33031,7 +33641,7 @@ function buildProfileCore(agent) {
   edit.title = t("profile.avatar.edit");
   edit.setAttribute("aria-label", t("profile.avatar.edit"));
   edit.innerHTML = hubSvg("edit");
-  edit.addEventListener("click", () => void openAvatarModal(agent.id));
+  edit.addEventListener("click", () => openAvatarModal(agent.id));
   // The orbits (2026-11-24, style D "Réacteur"): three circles round the ring,
   // a satellite per branch in its hue (renderProfileOrbits), drawn behind it.
   const orbits = document.createElement("span");
@@ -33108,65 +33718,6 @@ function fillProfileFiles(body, agent, data) {
     body.appendChild(row);
   }
   return entries.length;
-}
-
-/** The accounts, the one in force checked; refused while the agent works
- *  (the worker is chosen when it starts, as the chat strip says). */
-async function openProfileAccountMenu(agent, anchor) {
-  const fresh = state.agents.find((a) => a.id === agent.id) ?? agent;
-  const accounts = await loadAiAccounts();
-  const current = compteDeLAgent(accounts, fresh);
-  const busy = AGENT_BUSY.has(fresh.status);
-  openHubMenu(
-    anchor,
-    [
-      ...accounts.map((account) => ({
-        label: account.label,
-        meta: [PROVIDERS[account.provider]?.label ?? account.provider, account.active ? t("agent.account.defaultTag") : ""].filter(Boolean).join(" · "),
-        iconHtml: PROVIDERS[account.provider]?.logo ?? hubSvg("key"),
-        active: account.id === current?.id,
-        disabled: busy && account.id !== current?.id,
-        onClick: () => {
-          if (account.id !== current?.id) void choisirCompte(fresh, account).then(() => refreshShownProfile());
-        },
-      })),
-      busy ? "sep" : null,
-      busy ? { label: t("chat.provider.busy"), icon: "lock", disabled: true, onClick() {} } : null,
-    ],
-    { label: t("agent.account.title") },
-  );
-}
-
-/** The models of the account in force (openModelMenu), the Agent page at the end. */
-async function openProfileModelMenu(agent, anchor) {
-  const fresh = state.agents.find((a) => a.id === agent.id) ?? agent;
-  const accounts = await loadAiAccounts();
-  const account = compteDeLAgent(accounts, fresh);
-  const catalogue = await loadModelCatalog(account?.id ?? "");
-  openModelMenu(anchor, {
-    catalogue,
-    chosen: (fresh.model ?? "").trim(),
-    defaultLabel: t("agent.model.default"),
-    onPick: (value) => void saveProfileModel(fresh, value),
-    extra: ["sep", { label: t("profile.tree.edit"), icon: "edit", onClick: () => openAgentConfigPage(fresh.id, "identity") }],
-  });
-}
-
-/** The model of an agent, from its profile: the same patch as the Agent page. */
-async function saveProfileModel(agent, value) {
-  try {
-    const { agent: saved, restarted } = await api(`/api/agents/${agent.id}`, { method: "PATCH", body: JSON.stringify({ model: value }) });
-    const index = state.agents.findIndex((a) => a.id === agent.id);
-    // Back to the account's model, the server drops the field: the copy in
-    // memory must drop it too, or the old choice would show again.
-    if (index >= 0) state.agents[index] = { ...state.agents[index], ...saved, model: saved.model ?? "" };
-    afterAgentSaved(agent.id);
-    refreshShownProfile();
-    showToast(restarted ? t("agent.saved.restart", { name: saved.name }) : t("common.saved"));
-  } catch (err) {
-    showToast(t("common.notSaved", { error: err.message }), "error");
-    refreshShownProfile();
-  }
 }
 
 /* ---- The role (2026-10-15) ----
@@ -33662,8 +34213,8 @@ function renderProfileLive() {
     // At rest, a run started at random is cut short too.
     for (const path of tree.querySelectorAll(".ptree-link-pulse.is-once")) path.classList.remove("is-once");
   }
-  // The engine serves whenever the agent works: its two buttons of the band light up.
-  for (const pick of el("profile-head-engine").querySelectorAll(".profile-pick")) pick.classList.toggle("is-live", working);
+  // The engine serves whenever the agent works: the provider's logo breathes.
+  el("profile-head-logo").classList.toggle("is-live", working);
   // By branch, the items in use.
   const live = new Map();
   const mark = (branch, item) => {
@@ -34592,7 +35143,6 @@ function renderProfileAuditChip(agentId) {
   chip.dataset.p = tally.error + tally.missing > 0 ? "bad" : "ok";
   chip.innerHTML = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="${AUDIT_SEAL}"/></g></svg>`;
   const when = new Date(report.finishedAt || report.startedAt).toLocaleDateString(I18n.locale, { day: "numeric", month: "short" });
-  // In a span, as the labels of the bar's buttons: a button with a glyph alone is drawn as a square.
   const label = document.createElement("span");
   label.textContent = t("profile.audit.last", { date: when, score: auditScore(report) });
   chip.appendChild(label);
@@ -34605,100 +35155,36 @@ el("profile-audit-chip").addEventListener("click", () => {
   if (profileState.agentId) openAgentAudit(profileState.agentId);
 });
 
-/* The box: a message that starts a new conversation. The server starts it
-   (POST .../message, newSession: the session the conversation showed is
-   archived, as by its "New session" button), then the window becomes the
-   conversation on that session. */
-el("profile-composer").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const agentId = profileState.agentId;
-  const input = el("profile-input");
-  const text = input.value.trim();
-  if (!agentId || !text) return;
-  const send = el("profile-send-btn");
-  send.disabled = true;
-  try {
-    const { sessionId } = await api(`/api/agents/${encodeURIComponent(agentId)}/message`, {
-      method: "POST",
-      body: JSON.stringify({ text, newSession: true, sessionId: chatTabSession(agentId) ?? undefined }),
-    });
-    input.value = "";
-    ajusterHauteurSaisie(input);
-    switchProfileToChat(agentId, { composeSessionId: sessionId });
-  } catch (err) {
-    showToast(err.message, "ko");
-  } finally {
-    send.disabled = false;
-  }
-});
-el("profile-input").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.isComposing || e.shiftKey) return;
-  const withModifier = e.ctrlKey || e.metaKey;
-  const sends = sendKeyMode() === "ctrl" ? withModifier : !withModifier;
-  e.preventDefault();
-  if (sends) el("profile-composer").requestSubmit();
-  else insererRetourLigne(e.target);
-});
-el("profile-input").addEventListener("input", (e) => ajusterHauteurSaisie(e.target));
-
 /* ---- The picture's window ----
-   Import an image (framed by openImageCropper), frame the current one again,
-   remove it — or have the image service draw one, from what the agent does
-   and what the user asks, shown before it is kept. */
-const avatarModal = { agentId: null, generated: null, busy: false };
+   Pick a character of the gallery (avatar-gallery.js), import an image
+   (framed by openImageCropper), frame the current one again,
+   remove it. */
+const avatarModal = { agentId: null };
 
 function avatarModalAgent() {
   return state.agents.find((a) => a.id === avatarModal.agentId) ?? null;
 }
 
-async function openAvatarModal(agentId) {
+function openAvatarModal(agentId) {
   const agent = state.agents.find((a) => a.id === agentId);
   if (!agent) return;
   avatarModal.agentId = agentId;
-  avatarModal.generated = null;
   el("avatar-modal-title").textContent = t("profile.avatar.title", { name: agent.name });
-  el("avatar-gen-text").value = "";
-  el("avatar-gen").classList.add("hidden");
   renderAvatarModal();
   el("avatar-modal").classList.remove("hidden");
-  // Drawing is only offered when a service can draw (Settings › Images).
-  try {
-    const { ready } = await api("/api/image-gen");
-    if (avatarModal.agentId === agentId) el("avatar-gen").classList.toggle("hidden", !ready);
-  } catch {
-    // No answer: the section stays hidden.
-  }
 }
 
 function closeAvatarModal() {
   el("avatar-modal").classList.add("hidden");
   avatarModal.agentId = null;
-  avatarModal.generated = null;
 }
 
 function renderAvatarModal() {
   const agent = avatarModalAgent();
   if (!agent) return;
-  const picture = el("avatar-modal-picture");
-  if (avatarModal.generated) {
-    picture.style.removeProperty("--avatar-color");
-    const img = document.createElement("img");
-    img.src = avatarModal.generated;
-    img.alt = "";
-    picture.replaceChildren(img);
-  } else {
-    renderAvatar(picture, agent);
-  }
-  el("avatar-crop-btn").disabled = avatarModal.busy || !agent.hasAvatar;
-  el("avatar-remove-btn").disabled = avatarModal.busy || !agent.hasAvatar;
-  el("avatar-import-btn").disabled = avatarModal.busy;
-  el("avatar-gen-btn").disabled = avatarModal.busy;
-  el("avatar-gen-use").disabled = avatarModal.busy;
-  el("avatar-gen-again").disabled = avatarModal.busy;
-  el("avatar-gen-text").readOnly = avatarModal.busy;
-  el("avatar-modal-busy").classList.toggle("hidden", !avatarModal.busy);
-  el("avatar-gen-actions").classList.toggle("hidden", Boolean(avatarModal.generated));
-  el("avatar-gen-result").classList.toggle("hidden", !avatarModal.generated);
+  renderAvatar(el("avatar-modal-picture"), agent);
+  el("avatar-crop-btn").disabled = !agent.hasAvatar;
+  el("avatar-remove-btn").disabled = !agent.hasAvatar;
 }
 
 /** Frames `file` and makes it the agent's picture; closes the window once saved. */
@@ -34722,25 +35208,6 @@ async function saveAvatarFrom(file) {
   }
 }
 
-async function generateAvatar() {
-  const agentId = avatarModal.agentId;
-  if (!agentId || avatarModal.busy) return;
-  avatarModal.busy = true;
-  renderAvatarModal();
-  try {
-    const { dataUrl } = await api(`/api/agents/${encodeURIComponent(agentId)}/avatar/generate`, {
-      method: "POST",
-      body: JSON.stringify({ text: el("avatar-gen-text").value.trim() }),
-    });
-    if (avatarModal.agentId === agentId) avatarModal.generated = dataUrl;
-  } catch (err) {
-    if (avatarModal.agentId === agentId) showToast(t("profile.avatar.gen.failed", { message: err.message }), "ko");
-  } finally {
-    avatarModal.busy = false;
-    renderAvatarModal();
-  }
-}
-
 el("avatar-modal-close").addEventListener("click", closeAvatarModal);
 el("avatar-modal").addEventListener("mousedown", (e) => {
   if (e.target === el("avatar-modal")) closeAvatarModal();
@@ -34756,6 +35223,16 @@ document.addEventListener(
   },
   true,
 );
+el("avatar-gallery-btn").addEventListener("click", () => {
+  const agentId = avatarModal.agentId;
+  if (!agentId) return;
+  openAvatarGallery(async (file) => {
+    await uploadAgentAvatar(agentId, file);
+    closeAvatarModal();
+    await loadAgents();
+    showToast(t("agent.avatar.saved"));
+  });
+});
 el("avatar-import-btn").addEventListener("click", () => el("avatar-modal-input").click());
 el("avatar-modal-input").addEventListener("change", async () => {
   const input = el("avatar-modal-input");
@@ -34790,28 +35267,6 @@ el("avatar-remove-btn").addEventListener("click", async () => {
     await loadAgents();
     renderAvatarModal();
     showToast(t("profile.avatar.removed"));
-  } catch (err) {
-    showToast(err.message, "ko");
-  }
-});
-el("avatar-gen-btn").addEventListener("click", () => void generateAvatar());
-el("avatar-gen-again").addEventListener("click", () => {
-  avatarModal.generated = null;
-  void generateAvatar();
-});
-/** A data: URL as a File. Decoded here: the page's security policy lets
- *  fetch() reach the server only, not a data: URL. */
-function dataUrlToFile(dataUrl, name) {
-  const [head, body = ""] = dataUrl.split(",");
-  const type = /^data:([^;,]+)/.exec(head)?.[1] ?? "image/png";
-  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-  return new File([bytes], name, { type });
-}
-
-el("avatar-gen-use").addEventListener("click", async () => {
-  if (!avatarModal.generated) return;
-  try {
-    await saveAvatarFrom(dataUrlToFile(avatarModal.generated, "avatar"));
   } catch (err) {
     showToast(err.message, "ko");
   }
@@ -34988,6 +35443,9 @@ async function startApp() {
   // seule fenêtre qui dit ce qui se passe — jusqu'à ce que le serveur coupe
   // pour redémarrer, sans prévenir.
   void resumeRunningUpdate();
+  // What waits to be installed, checked at every sign-in: the Updates tool
+  // of the tab bar.
+  void window.checkUpdatesAtSignIn?.();
 
   // Retour du flux OAuth d'un service externe (voir server/http.ts, /oauth/callback).
   if (new URLSearchParams(location.search).get("servicesError") === "1") {
@@ -35043,74 +35501,6 @@ function renderVersionState() {
   el("sm-version-btn").title = brandHostname ? `${what} — ${brandHostname}` : what;
   el("sm-version-btn").setAttribute("aria-label", `${el("sm-system-version").textContent} — ${what}`);
 }
-
-/* ---- About window ----
-   The version and its state (with "Check now": the periodic check is off by
-   default, so a fresh install knows nothing until someone asks), a few words
-   on the project, an invitation to give one's feedback (the community link of
-   /api/support) and the help. */
-
-let aboutFeedbackUrl = "";
-
-function renderAboutVersion() {
-  const state = versionDotState();
-  el("about-dot").dataset.state = state;
-  const version = el("sm-system-version").textContent;
-  el("about-version-text").textContent =
-    state === "ok"
-      ? t("about.version.ok", { version })
-      : state === "update"
-        ? updateCheck.upToDate
-          ? t("about.version.engine", { version, latest: updateCheck.engineVersion })
-          : t("about.version.update", { version, latest: updateCheck.version ?? "" })
-        : t("about.version.unknown", { version });
-}
-
-async function openAboutModal() {
-  el("about-modal").classList.remove("hidden");
-  renderAboutVersion();
-  try {
-    const support = await api("/api/support");
-    aboutFeedbackUrl = support.communityUrl || support.docsUrl || "";
-  } catch {
-    aboutFeedbackUrl = "";
-  }
-  el("about-feedback").disabled = !aboutFeedbackUrl;
-}
-
-function closeAboutModal() {
-  el("about-modal").classList.add("hidden");
-}
-
-el("about-close").addEventListener("click", closeAboutModal);
-el("about-modal").addEventListener("mousedown", (e) => {
-  if (e.target === el("about-modal")) closeAboutModal();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !el("about-modal").classList.contains("hidden")) closeAboutModal();
-});
-el("about-help").addEventListener("click", () => {
-  closeAboutModal();
-  openHelpView();
-});
-el("about-feedback").addEventListener("click", () => {
-  if (aboutFeedbackUrl) window.open(aboutFeedbackUrl, "_blank", "noopener,noreferrer");
-});
-el("about-check").addEventListener("click", async () => {
-  const button = el("about-check");
-  button.disabled = true;
-  button.textContent = t("about.checking");
-  try {
-    updateCheck = (await api("/api/system/update/check", { method: "POST" })).check ?? null;
-    renderVersionState();
-    renderAboutVersion();
-  } catch (err) {
-    showToast(err.message, "ko");
-  } finally {
-    button.disabled = false;
-    button.textContent = t("about.check");
-  }
-});
 
 async function loadVersionState() {
   try {
@@ -35456,11 +35846,15 @@ function renderAllkinAccount(settings) {
   const account = settings.allkinAccount ?? { connected: false };
   settingsHeroAccount = account;
   renderSettingsHero();
+  // The pill at the head of the System window follows (system-launcher.js).
+  state.allkinAccount = account;
+  if (typeof renderLauncherAccount === "function") renderLauncherAccount();
   card.replaceChildren();
   // Not a row: the search of the Settings finds the card by this name.
   card.dataset.searchTitle = t("settings.general.allkinAccount.group");
   el("settings-allkin-remote-row")?.classList.toggle("hidden", !account.connected);
   el("settings-allkin-remote-ts-row")?.classList.toggle("hidden", !account.connected);
+  el("settings-allkin-remote-addr-row")?.classList.toggle("hidden", !account.connected);
   const head = document.createElement("div");
   head.className = "allkin-acct-head";
   const logo = document.createElement("span");

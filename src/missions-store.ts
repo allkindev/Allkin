@@ -457,6 +457,14 @@ export function removeMissionHistoryEntry(id: string): boolean {
   return true;
 }
 
+/** Empties the history of what was sent (2026-12-21): the sheets, the
+ *  permanent missions and the conversations stay. Returns how many left. */
+export function clearMissionHistory(): number {
+  const count = listMissionHistory(Number.MAX_SAFE_INTEGER).length;
+  if (count) rewriteHistory([]);
+  return count;
+}
+
 function rewriteHistory(entriesOldestFirst: MissionHistoryEntry[]): void {
   const temporary = `${MISSIONS_HISTORY_PATH}.tmp`;
   writeFileSync(temporary, entriesOldestFirst.map((e) => JSON.stringify(e)).join("\n") + (entriesOldestFirst.length ? "\n" : ""), {

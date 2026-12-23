@@ -34,6 +34,7 @@ const fr: Record<keyof typeof en, string> = {
   "server.update.release.downloadFailed": "Le téléchargement a échoué (HTTP {status}) à l'adresse {address}",
   "server.update.release.badArchive": "L'archive téléchargée ne contient pas Allkin.",
   "server.update.release.checkFirst": "Vérifiez d'abord s'il existe une nouvelle version.",
+  "server.update.newerSince": "Une version plus récente est sortie entre-temps. Regardez ses nouveautés, puis installez-la.",
   "server.update.available.release": "La version {version} est disponible. À installer depuis Paramètres > Système.",
   "server.update.log.downloaded": "Téléchargé ({size}).",
   "server.update.log.previousKept": "La version précédente est conservée dans {path} jusqu'à la prochaine mise à jour.",

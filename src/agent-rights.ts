@@ -195,8 +195,8 @@ export function resolveRights(meta: AgentMeta | undefined): AgentRights {
     // existants de toute délégation du jour au lendemain, alors que déléguer ne
     // donne accès à rien de plus que ce que la cible a déjà le droit de faire.
     canTalkToAgents: meta?.canTalkToAgents ?? true,
-    showAgentExchanges: meta?.showAgentExchanges ?? false,
-    showServiceCalls: meta?.showServiceCalls ?? false,
+    showAgentExchanges: meta?.showAgentExchanges ?? true,
+    showServiceCalls: meta?.showServiceCalls ?? true,
     canSchedule: meta?.canSchedule ?? false,
     canGenerateImages: capabilityAllowed(meta, "image.generate"),
     capabilities: new Set(GRANTABLE_CAPABILITIES.filter((capability) => capabilityAllowed(meta, capability))),

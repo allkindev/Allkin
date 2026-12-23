@@ -33,6 +33,7 @@ export default {
   "server.update.release.downloadFailed": "The download failed (HTTP {status}) at {address}",
   "server.update.release.badArchive": "The downloaded archive does not contain Allkin.",
   "server.update.release.checkFirst": "Check for a new version first.",
+  "server.update.newerSince": "A newer version came out in the meantime. Look at what is new, then install it.",
   "server.update.available.release": "Version {version} is available. Install it from Settings > System.",
   "server.update.log.downloaded": "Downloaded ({size}).",
   "server.update.log.previousKept": "The previous version is kept in {path} until the next update.",

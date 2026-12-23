@@ -3,7 +3,8 @@
 
    A pill of the send bar, at the left of Effort and Thinking, says where the
    agent works in this conversation: its own folder, or a folder of the server
-   the user chose. Its menu shows the folder, Read only | Read and write, a
+   the user chose. Its menu shows the folder, Read only | Read and write, the
+   last folders used — one list for every agent, kept by the server —, a
    folder of the server (the picker), a file open in a tab (its sub-menu,
    2026-11-20: the work file, web/work-file.js), and the way back to the
    agent's folder. Each change is a line of the thread. The server decides
@@ -12,7 +13,13 @@
 
    Only for an agent of the user's own (never an integration's), and only on
    the conversation's page: hidden while the thread is lent to another window
-   (core.borrowChat). The PC through Allkin Client comes later (lot 2).
+   (core.borrowChat).
+
+   A folder of the user's computer (2026-12-21): inside Allkin Client, when it
+   offers folders, the menu opens the window of the system to choose one. The
+   client keeps it as a scope and holds the agent in it; Allkin holds it too
+   (src/computer-folder.ts). While it is set the agent reaches nothing else of
+   that computer: no path outside, no command, no screen.
 
    Loaded after app.js, whose helpers it uses.
    =========================================================================== */
@@ -43,6 +50,18 @@ function wfName(path) {
   return parts[parts.length - 1] ?? "/";
 }
 
+/** This PC — { id, name, folders } — when Allkin Client offers its folders:
+ *  the page's own, or that of the page that holds this pane. */
+function wfComputer() {
+  return (PANE_MODE ? paneHost()?.computerHere?.(window) : computerRelay.here) ?? null;
+}
+
+/** The glyph of a folder: a computer's, one read only, or one of the server. */
+function wfFolderIcon(folder, cls = "icon icon-sm") {
+  if (folder?.place === "computer" || folder?.computer) return hubSvg("desktop", `class="${cls}"`);
+  return wfIcon(folder?.mode === "read" ? "eye" : "folder-simple", cls);
+}
+
 /** True when the conversation shown may have a work folder. */
 function wfAvailable() {
   const agent = state.agents?.find((a) => a.id === state.currentAgentId);
@@ -69,9 +88,10 @@ function renderWorkFolderPill() {
     btn.title = t("chat.workFile.tip", { name: file.name });
     return;
   }
-  el("work-folder-glyph").innerHTML = wfIcon(folder ? (folder.mode === "read" ? "eye" : "folder-simple") : "house", "icon");
-  el("work-folder-value").textContent = folder ? wfName(folder.path) : t("chat.workFolder.own");
-  btn.title = folder ? t(folder.mode === "read" ? "chat.workFolder.tipRead" : "chat.workFolder.tipWrite", { path: folder.path }) : t("chat.workFolder.tip");
+  el("work-folder-glyph").innerHTML = folder ? wfFolderIcon(folder, "icon") : wfIcon("house", "icon");
+  el("work-folder-value").textContent = folder ? (folder.name ?? wfName(folder.path)) : t("chat.workFolder.own");
+  if (folder?.place === "computer") btn.title = `${t(folder.mode === "read" ? "chat.workFolder.tipRead" : "chat.workFolder.tipWrite", { path: folder.path })} — ${t("chat.workFolder.onComputer", { computer: folder.computer.name })}`;
+  else btn.title = folder ? t(folder.mode === "read" ? "chat.workFolder.tipRead" : "chat.workFolder.tipWrite", { path: folder.path }) : t("chat.workFolder.tip");
 }
 
 /** The line of the thread a change leaves: the folder chosen, or its removal. */
@@ -83,14 +103,14 @@ function appendWorkFolderLine(record, timestamp) {
   const label = document.createElement("span");
   label.className = "work-folder-line-label";
   label.textContent = t(record ? "chat.workFolder.line.set" : "chat.workFolder.line.cleared");
-  line.insertAdjacentHTML("afterbegin", wfIcon(record ? "folder-simple" : "house"));
+  line.insertAdjacentHTML("afterbegin", record?.computer ? wfFolderIcon(record) : wfIcon(record ? "folder-simple" : "house"));
   line.appendChild(label);
   if (record) {
     const name = document.createElement("b");
-    name.textContent = wfName(record.path);
+    name.textContent = String(record.path).split(record.computer ? /[\\/]/ : "/").filter(Boolean).at(-1) ?? "/";
     const path = document.createElement("span");
     path.className = "work-folder-line-path";
-    path.textContent = record.path;
+    path.textContent = record.computer ? `${record.path} — ${t("chat.workFolder.onComputer", { computer: record.computer })}` : record.path;
     const mode = document.createElement("span");
     mode.className = "work-folder-line-mode";
     mode.innerHTML = wfIcon(record.mode === "read" ? "eye" : "pencil-simple");
@@ -101,12 +121,13 @@ function appendWorkFolderLine(record, timestamp) {
   return line;
 }
 
-/** Sets (or, with null, removes) the work folder of the session shown. */
-async function saveWorkFolder(path, mode) {
+/** Sets (or, with null, removes) the work folder of the session shown:
+ *  `computer` ({ id, scope }) for a folder Allkin Client gave. */
+async function saveWorkFolder(path, mode, computer = null) {
   const agentId = state.currentAgentId;
-  const sessionId = state.currentSessionId;
+  const sessionId = await composerSession();
   const url = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(sessionId)}/work-folder`;
-  const result = path === null ? await api(url, { method: "DELETE" }) : await api(url, { method: "PUT", body: JSON.stringify({ path, mode }) });
+  const result = path === null ? await api(url, { method: "DELETE" }) : await api(url, { method: "PUT", body: JSON.stringify(computer ? { place: "computer", computerId: computer.id, scope: computer.scope, path, mode } : { path, mode }) });
   if (agentId !== state.currentAgentId || sessionId !== state.currentSessionId) return result.workFolder ?? null;
   const before = state.workFolder;
   const fileBefore = state.workFile;
@@ -116,27 +137,119 @@ async function saveWorkFolder(path, mode) {
   renderWorkFolderPill();
   if (state.workFolder && fileBefore && typeof appendWorkFileLine === "function") appendWorkFileLine(null, new Date().toISOString());
   if (before || state.workFolder) {
-    appendWorkFolderLine(state.workFolder ? { path: state.workFolder.path, mode: state.workFolder.mode } : null, new Date().toISOString());
+    appendWorkFolderLine(state.workFolder ? { path: state.workFolder.path, mode: state.workFolder.mode, ...(state.workFolder.computer ? { computer: state.workFolder.computer.name } : {}) } : null, new Date().toISOString());
     const container = el("chat-messages");
     container.scrollTop = container.scrollHeight;
   }
   return state.workFolder;
 }
 
-/** The pill's menu: the folder, its mode, another folder, the way back. */
-function openWorkFolderMenu() {
+/** The last folders used, common to every agent (2026-12-21), but the one of
+ *  this conversation: a click gives it back with the access it last had. */
+function recentWorkFolderItems(recents, current) {
+  const others = recents.filter((recent) => recent.path !== current).slice(0, WF_RECENTS_SHOWN);
+  if (others.length === 0) return [];
+  const names = others.map((recent) => wfName(recent.path));
+  return [
+    { title: t("chat.workFolder.recent") },
+    ...others.map((recent, i) => ({
+      label: names[i],
+      iconHtml: wfIcon(recent.mode === "read" ? "eye" : "folder-simple"),
+      title: t(recent.mode === "read" ? "chat.workFolder.tipRead" : "chat.workFolder.tipWrite", { path: recent.path }),
+      // Two folders of one name: the folder that holds each tells them apart.
+      meta: names.filter((name) => name === names[i]).length > 1 ? wfName(recent.path.replace(/\/[^/]+\/?$/, "")) : "",
+      onClick: () => void saveWorkFolder(recent.path, recent.mode).catch((err) => showToast(err.message, "error")),
+    })),
+    "sep",
+  ];
+}
+
+const WF_RECENTS_SHOWN = 5;
+const WF_COMPUTER_RECENTS_SHOWN = 3;
+
+/** The folders of this computer the client still gives this server, but the
+ *  one of the conversation. A list that fails is an empty one. */
+async function computerFoldersGiven(here, current) {
+  if (typeof here?.folders?.list !== "function") return [];
+  try {
+    const given = await here.folders.list();
+    return (Array.isArray(given) ? given : []).filter((f) => f && f.scope && f.path && f.available !== false && f.scope !== current).slice(0, WF_COMPUTER_RECENTS_SHOWN);
+  } catch {
+    return [];
+  }
+}
+
+/** Gives the conversation a folder of this computer, as the client gave it. */
+function useComputerFolder(here, folder) {
+  return saveWorkFolder(folder.path, folder.mode === "write" ? "write" : "read", { id: here.id, scope: folder.scope });
+}
+
+/** What the client refuses, in words: a code of the contract, never a text of its own. */
+function computerFolderError(err) {
+  const known = { "too-wide": "chat.workFolder.pc.tooWide", forbidden: "chat.workFolder.pc.forbidden", "confirm-refused": "chat.workFolder.pc.refused", "scope-gone": "chat.workFolder.pc.gone", protected: "chat.workFolder.pc.protected" };
+  // An answer of Allkin's server carries its own sentence.
+  if (err?.status) return err.message;
+  return t(known[err?.code] ?? "chat.workFolder.pc.failed");
+}
+
+/** Opens the window of the system, through the client; nothing when closed. */
+async function pickComputerFolder(here) {
+  const agent = state.agents?.find((a) => a.id === state.currentAgentId);
+  const session = state.currentSessionId;
+  try {
+    const folder = await here.folders.pick({ agent: { id: agent?.id ?? "", name: agent?.name ?? "" }, mode: "write" });
+    // The user went to another conversation meanwhile: the choice was for that one.
+    if (folder?.scope && session === state.currentSessionId) await useComputerFolder(here, folder);
+  } catch (err) {
+    if (err?.code !== "cancelled") showToast(computerFolderError(err), "error");
+  }
+}
+
+/** The pill's menu: the folder, its mode, the last ones used, another folder,
+ *  the way back. */
+async function openWorkFolderMenu() {
   const btn = el("work-folder-btn");
+  // Read as the menu opens: another agent, another device may have added one.
+  const session = state.currentSessionId;
+  const closing = btn.getAttribute("aria-expanded") === "true";
+  const here = wfComputer();
+  const [recents, given] = closing
+    ? [[], []]
+    : await Promise.all([api("/api/work-folder/recent").then((r) => r.folders ?? [], () => []), computerFoldersGiven(here, state.workFolder?.scope)]);
+  if (session !== state.currentSessionId) return;
   const folder = state.workFolder;
   const file = state.workFile;
   const items = [];
   if (file) {
     items.push({ note: { iconHtml: wfIcon("file-text"), title: file.name, text: workFilePlace(file) } }, "sep");
   } else if (folder) {
-    items.push({ note: { iconHtml: wfIcon("folder-simple"), title: wfName(folder.path), text: folder.path } }, "sep");
+    const at = folder.place === "computer" ? ` — ${t("chat.workFolder.onComputer", { computer: folder.computer.name })}` : "";
+    items.push({ note: { iconHtml: wfFolderIcon(folder), title: folder.name ?? wfName(folder.path), text: `${folder.path}${at}` } }, "sep");
   } else {
     items.push({ note: { iconHtml: wfIcon("house"), title: t("chat.workFolder.own"), text: t("chat.workFolder.ownNote") } }, "sep");
   }
+  const canUseComputers = Boolean(state.agents?.find((a) => a.id === state.currentAgentId)?.canUseComputers);
+  const ofComputer = (canUseComputers ? given : []).map((f) => ({
+    label: f.name || f.path,
+    icon: "desktop",
+    title: `${t(f.mode === "read" ? "chat.workFolder.tipRead" : "chat.workFolder.tipWrite", { path: f.path })} — ${t("chat.workFolder.onComputer", { computer: here.name })}`,
+    meta: here.name,
+    onClick: () => void useComputerFolder(here, f).catch((err) => showToast(computerFolderError(err), "error")),
+  }));
+  const ofServer = recentWorkFolderItems(recents, file || folder?.place === "computer" ? null : folder?.path);
+  if (ofServer.length > 0) items.push(...ofServer.slice(0, -1), ...ofComputer, "sep");
+  else if (ofComputer.length > 0) items.push({ title: t("chat.workFolder.recent") }, ...ofComputer, "sep");
   items.push({ label: t("chat.workFolder.server"), iconHtml: wfIcon("hard-drives"), onClick: () => openWorkFolderPicker() });
+  // Inside Allkin Client, a folder of the PC: for an agent that may use the user's computers.
+  if (here) {
+    items.push({
+      label: t("chat.workFolder.computer"),
+      icon: "desktop",
+      title: canUseComputers ? t("chat.workFolder.computerNote") : t("chat.workFolder.computerRight"),
+      disabled: !canUseComputers,
+      onClick: () => void pickComputerFolder(here),
+    });
+  }
   // The files open in tabs, beside it (web/work-file.js).
   items.push({ label: t("chat.workFile.menu"), iconHtml: wfIcon("files"), submenu: () => workFileMenuItems() });
   if (file) items.push({ label: t("chat.workFolder.back"), iconHtml: wfIcon("house"), onClick: () => chooseWorkFile(null) });
@@ -157,19 +270,34 @@ function openWorkFolderMenu() {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(folder.mode === mode));
       b.innerHTML = wfIcon(mode === "read" ? "eye" : "pencil-simple");
-      b.append(t(mode === "read" ? "chat.workFolder.read" : "chat.workFolder.write"));
+      // In an element of its own: a glyph alone would make it an icon button.
+      const label = document.createElement("span");
+      label.textContent = t(mode === "read" ? "chat.workFolder.read" : "chat.workFolder.write");
+      b.append(label);
+      // A folder of a computer: its client says yes to writing, so from that computer only.
+      const away = folder.place === "computer" && here?.id !== folder.computer.id;
+      if (away) {
+        b.disabled = true;
+        b.title = t("chat.workFolder.pc.away", { computer: folder.computer.name });
+      }
       b.addEventListener("click", () => {
         closeHubMenu();
-        if (mode !== folder.mode) void saveWorkFolder(folder.path, mode).catch((err) => showToast(err.message, "error"));
+        if (mode === folder.mode) return;
+        if (folder.place !== "computer") void saveWorkFolder(folder.path, mode).catch((err) => showToast(err.message, "error"));
+        else void here.folders.setMode(folder.scope, mode).then((given) => useComputerFolder(here, given)).catch((err) => showToast(computerFolderError(err), "error"));
       });
       seg.appendChild(b);
     }
-    const note = document.createElement("p");
-    note.className = "work-folder-menu-note";
-    note.textContent = t("chat.workFolder.menuNote");
-    content.append(seg, note);
+    content.append(seg);
+    // A folder of a computer alone says what it holds the agent to.
+    if (folder.place === "computer") {
+      const note = document.createElement("p");
+      note.className = "work-folder-menu-note";
+      note.textContent = t("chat.workFolder.pc.note");
+      content.append(note);
+    }
   }
-  openHubMenu(btn, items, { content });
+  openHubMenu(btn, items, { content, align: "start" });
   // The folder at the head says where the agent works: no warning's ground.
   el("hub-menu").querySelector(".hub-menu-note")?.classList.add("work-folder-menu-here");
 }
@@ -220,7 +348,9 @@ function openWorkFolderPicker() {
   error.id = "work-folder-error";
   list.setAttribute("aria-describedby", error.id);
 
-  let mode = state.workFolder?.mode ?? "write";
+  // A folder of the server alone: the picker shows no other place.
+  const current = state.workFolder?.place === "computer" ? null : state.workFolder;
+  let mode = current?.mode ?? "write";
   const seg = document.createElement("div");
   seg.className = "seg-switch";
   for (const value of ["read", "write"]) {
@@ -311,7 +441,7 @@ function openWorkFolderPicker() {
       const locked = entry.refused === "protected" || entry.refused === "no-read";
       const row = document.createElement("button");
       row.type = "button";
-      row.className = `work-folder-row${locked ? " is-locked" : ""}${state.workFolder?.path === entry.path ? " is-current" : ""}`;
+      row.className = `work-folder-row${locked ? " is-locked" : ""}${current?.path === entry.path ? " is-current" : ""}`;
       row.setAttribute("role", "listitem");
       row.disabled = locked;
       row.innerHTML = wfIcon(locked ? "folder-simple-lock" : "folder-simple");
@@ -348,13 +478,13 @@ function openWorkFolderPicker() {
     }
   });
 
-  const start = state.workFolder?.path;
+  const start = current?.path;
   void open(start ? start.replace(/\/[^/]+\/?$/, "") || "/" : null);
   up.addEventListener("click", () => shown?.parent && void open(shown.parent));
 }
 
 el("work-folder-btn")?.addEventListener("click", (e) => {
   e.stopPropagation();
-  openWorkFolderMenu();
+  void openWorkFolderMenu();
 });
 renderWorkFolderPill();

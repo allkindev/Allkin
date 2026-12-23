@@ -354,6 +354,7 @@ function openImageViewer(image) {
       if (hubMenuAnchor === moreButton) closeHubMenu();
       box.remove();
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+      image.onClose?.();
     },
   };
   // Beside the menus of the page, in their stacking order: its own menu opens over it.
@@ -371,6 +372,8 @@ function chatImageMenuItems(image, { viewer = false } = {}) {
     closeImageViewer();
     action();
   };
+  // A picture of a mission's sheet, or not sent yet: nothing of an agent's folder.
+  if (image.loose) return [{ label: t("common.download"), icon: "update", onClick: () => downloadChatImage(image) }];
   if (image.remote) {
     return [
       !viewer && { label: t("chat.image.enlarge"), icon: "zoomIn", onClick: () => openImageViewer(image) },
@@ -448,7 +451,7 @@ async function copyRemoteImageAddress(image) {
 
 function downloadChatImage(image) {
   const a = document.createElement("a");
-  a.href = dataFileUrl(image.agentId, image.path, true);
+  a.href = image.loose ? image.src : dataFileUrl(image.agentId, image.path, true);
   a.download = image.name;
   document.body.appendChild(a);
   a.click();

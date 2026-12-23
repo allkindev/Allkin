@@ -114,6 +114,8 @@ const de: Record<keyof typeof en, string> = {
   "http.workFolder.protected": "Dieser Ordner bleibt für Agenten unerreichbar: Dateien von Allkin, privater Ordner, Geheimnisse oder Systemdateien.",
   "http.workFolder.no-read": "Der Benutzer von Allkin darf diesen Ordner nicht lesen.",
   "http.workFolder.pluginAgent": "Der Agent einer Integration arbeitet nur in seinem eigenen Arbeitsbereich.",
+  "http.workFolder.computerRight": "Dieser Agent darf Ihre Computer nicht nutzen: Schalten Sie zuerst „Ihre Computer“ in seinen Rechten ein.",
+  "http.workFolder.computerUnreachable": "Dieser Computer ist nicht erreichbar, oder Allkin Client bietet dort keinen Ordner an.",
   "http.agents.sessions.compactNotActive": "Nur das laufende Gespräch kann verdichtet werden.",
   "http.agents.uploads.invalidIds": "agentId/sessionId ungültig.",
   // ---- Files of an agent, files of ~/.allkin ----
@@ -121,6 +123,7 @@ const de: Record<keyof typeof en, string> = {
   "http.files.missingContent": "Inhalt fehlt.",
   "http.files.isFolder": "Dieser Pfad ist ein Ordner.",
   "http.files.shareNoRun": "Ein Skript kann nicht aus dem freigegebenen Ordner ausgeführt werden: Kopieren Sie es in den Ordner eines Agenten.",
+  "http.files.archiveUnreadable": "Der Inhalt dieses Archivs konnte nicht gelesen werden: Die Datei ist möglicherweise beschädigt.",
   "http.files.archiveUnsupported": "Diese Datei ist kein Archiv, das Allkin auflisten kann (zip oder tar).",
   "http.files.previewPagesOnly": "Nur eine HTML-Seite hat eine Vorschau.",
   "http.files.nothingToDelete": "Nichts zu löschen.",

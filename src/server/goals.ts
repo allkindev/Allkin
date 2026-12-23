@@ -194,6 +194,11 @@ export class GoalRunner {
     for (const run of this.runs.values()) this.clearTimer(run);
   }
 
+  isOpen(agentId: string, sessionId: string): boolean {
+    const goal = getGoal(agentId, sessionId);
+    return goal !== null && goal.state !== "met";
+  }
+
   isRunning(agentId: string, sessionId: string): boolean {
     const run = this.runs.get(sessionId);
     return run !== undefined && run.agentId === agentId;

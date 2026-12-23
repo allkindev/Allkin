@@ -11,7 +11,10 @@
  *
  * Two walls. Allkin's: the right, the card of approval (createValidateComputerHook,
  * before every run, read, listing or write; never ahead, "for this session"
- * at most), the commands refused to every agent (Settings › Agents) and a
+ * at most for a command or a look at the screen, never for a file), the
+ * folder of the conversation when the user chose one on a computer
+ * (computer-folder.ts: the files of that folder and nothing else of that PC,
+ * no command nor screen), the commands refused to every agent (Settings › Agents) and a
  * fixed list of what no agent runs on a PC (power off, format, download and
  * run…). The PC's: the level the user set in Allkin Client, which the client
  * applies by itself — `forbidden` comes back, and the agent is told to say so.
@@ -42,6 +45,7 @@ import {
   type ComputerRunResult,
   type ComputerWriteResult,
 } from "./computers-protocol.js";
+import { explainFolderRefusal, folderPathLabel, pathInComputerFolder, writeKey, type ComputerFolder, type ComputerFolderAccess } from "./computer-folder.js";
 import type { ComputerReply } from "./server/computers.js";
 import type { CommandExecutedRecord } from "./run-command-tool.js";
 
@@ -78,6 +82,14 @@ export const COMPUTER_APPROVED_TOOL_NAMES = [
   COMPUTER_ACT_TOOL_NAME,
 ] as const;
 
+/** Those that touch files: a card each time, never for the session — an
+ *  agent does not walk the disk on one click —, or the folder of the
+ *  conversation. */
+export const COMPUTER_FILE_TOOL_NAMES: readonly string[] = [READ_COMPUTER_FILE_TOOL_NAME, LIST_COMPUTER_FOLDER_TOOL_NAME, WRITE_COMPUTER_FILE_TOOL_NAME];
+
+/** Those whose card may be answered "for this session", each for itself. */
+export const COMPUTER_SESSION_TOOL_NAMES: readonly string[] = [RUN_ON_COMPUTER_TOOL_NAME, COMPUTER_LOOK_TOOL_NAME];
+
 /** The elements of the last tree (and texts found) of each computer, by ref:
  *  what the card says a step acts on (« click [e12] button "Next" »). Shared
  *  by the hook and the tools of one session. */
@@ -89,11 +101,13 @@ export interface ComputerLink {
   call(computerId: string, kind: ComputerRequestKind, args: Record<string, unknown>): Promise<ComputerReply>;
 }
 
-/** "Approve for this session" on a computer's card: this session's switch,
+/** "Approve for this session" on a computer's card: this session's switches,
  *  apart from the machine's (validate-command-hook.ts), never written on the
- *  agent — a PC is not the machine of Allkin, one is invited there. */
+ *  agent — a PC is not the machine of Allkin, one is invited there. One per
+ *  tool (COMPUTER_SESSION_TOOL_NAMES): looking at the screen does not open
+ *  the commands. */
 export interface ComputerValidationState {
-  autoApproveSession: boolean;
+  approvedTools: Set<string>;
 }
 
 export interface ComputerProposal {
@@ -102,7 +116,7 @@ export interface ComputerProposal {
   riskLevel: RiskLevel;
   tool: string;
   computer: { id: string };
-  /** A gesture on the screen is approved one by one (never for the session). */
+  /** A gesture on the screen, a file: approved one by one (never for the session). */
   forSession: boolean;
 }
 
@@ -238,7 +252,8 @@ export function createValidateComputerHook(
   sessionPath: string,
   state: ComputerValidationState,
   requestApproval: ComputerApprovalRequester,
-  refNames: ComputerRefNames = new Map()
+  refNames: ComputerRefNames = new Map(),
+  folderAccess?: ComputerFolderAccess
 ): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
@@ -246,10 +261,14 @@ export function createValidateComputerHook(
     if (!(COMPUTER_APPROVED_TOOL_NAMES as readonly string[]).includes(pre.tool_name)) return {};
     const args = (pre.tool_input ?? {}) as Record<string, unknown>;
 
+    const folder = folderAccess?.current() ?? null;
+    if (folder && folderAccess) return validateInFolder(link, sessionPath, folder, folderAccess, requestApproval, pre.tool_name, args);
+
     const resolved = await resolveComputer(link, args.computer);
     if ("error" in resolved) return deny(resolved.error);
     const computer = resolved.computer;
     const isRun = pre.tool_name === RUN_ON_COMPUTER_TOOL_NAME;
+    const isFile = COMPUTER_FILE_TOOL_NAMES.includes(pre.tool_name);
     const looks = pre.tool_name === COMPUTER_LOOK_TOOL_NAME;
     const acts = pre.tool_name === COMPUTER_ACT_TOOL_NAME;
     const command = isRun
@@ -280,6 +299,14 @@ export function createValidateComputerHook(
         computer: { id: computer.id, name: computer.name },
       });
 
+    if (isFile && !computer.capabilities.files) {
+      refused("refused");
+      return deny(
+        computer.capabilities.folders
+          ? `Refused: on "${computer.name}" agents only reach a folder the user chose. Ask them to choose one: under the send box of this conversation, the button of the work folder, "A folder of this computer…", from Allkin Client on that computer.`
+          : "Refused: the settings of Allkin Client on that computer do not let agents reach its files. Tell the user; never try another way."
+      );
+    }
     if (isRun && (!command.trim() || computerForbidden(command))) {
       refused("refused");
       return deny(
@@ -312,10 +339,11 @@ export function createValidateComputerHook(
       }
     }
 
-    // A sequence of gestures is approved each time: "for this session" never covers it.
+    // A sequence of gestures, a file: approved each time, "for this session" never covers them.
+    const forSession = COMPUTER_SESSION_TOOL_NAMES.includes(pre.tool_name);
     const approved =
-      (!acts && state.autoApproveSession) ||
-      (await requestApproval({ command, explanation, riskLevel, tool: pre.tool_name, computer: { id: computer.id }, forSession: !acts }));
+      (forSession && state.approvedTools.has(pre.tool_name)) ||
+      (await requestApproval({ command, explanation, riskLevel, tool: pre.tool_name, computer: { id: computer.id }, forSession }));
     if (!approved) {
       refused("refused");
       return deny("Refused by the user. Do not ask the same thing again: ask them what they prefer.");
@@ -328,6 +356,59 @@ export function createValidateComputerHook(
       },
     };
   };
+}
+
+/** What a conversation that works in a folder of a computer never does there:
+ *  a command started in a folder still reaches the whole disk. */
+function outsideFolderWork(folder: ComputerFolder): string {
+  return (
+    `Refused by Allkin: in this conversation the user confined you to the folder "${folder.name}" of the computer "${folder.computer.name}". ` +
+    "You list, read and write files in it — no command, no screen, no browser of that computer, and no other computer. Tell the user what you would need and why; only they can remove the folder."
+  );
+}
+
+/** The computer that holds the folder, when it can serve it now. */
+async function folderComputer(link: ComputerLink, folder: ComputerFolder, named: unknown): Promise<{ computer: ComputerRecord } | { error: string }> {
+  const computer = (await link.list()).find((c) => c.id === folder.computer.id);
+  const wanted = typeof named === "string" ? named.trim() : "";
+  if (wanted && wanted !== folder.computer.id && wanted.toLowerCase() !== (computer?.name ?? folder.computer.name).toLowerCase()) return { error: outsideFolderWork(folder) };
+  if (!computer) return { error: `The computer "${folder.computer.name}", which holds the work folder of this conversation, is not reachable now (Allkin Client closed or locked on it). Tell the user; do not retry on your own.` };
+  if (!computer.capabilities.folders) return { error: `The settings of Allkin Client on "${computer.name}" no longer let agents work in a folder. Tell the user; never try another way.` };
+  return { computer };
+}
+
+/** The card's side of a conversation confined to a folder of a computer:
+ *  listing and reading in it ask nothing — the choice of the folder was the
+ *  grant —, a write is a card each time, everything else is refused. */
+async function validateInFolder(
+  link: ComputerLink,
+  sessionPath: string,
+  folder: ComputerFolder,
+  access: ComputerFolderAccess,
+  requestApproval: ComputerApprovalRequester,
+  tool: string,
+  args: Record<string, unknown>
+) {
+  if (!COMPUTER_FILE_TOOL_NAMES.includes(tool)) return deny(outsideFolderWork(folder));
+  const at = await folderComputer(link, folder, args.computer);
+  if ("error" in at) return deny(at.error);
+  const { computer } = at;
+  const writes = tool === WRITE_COMPUTER_FILE_TOOL_NAME;
+  const inside = pathInComputerFolder(args.path, folder, computer.os, writes);
+  if ("refused" in inside) return deny(explainFolderRefusal(folder, inside.refused));
+  const updatedInput = { ...args, computer: computer.id, path: inside.path };
+  const allow = { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "allow" as const, updatedInput } };
+  if (!writes) return allow;
+  if (folder.mode === "read") return deny(`Refused: the user gave the folder "${folder.name}" read only. Tell them what you would change; only they can open it to writing.`);
+  const command = fileCommand(tool, { ...args, path: folderPathLabel(folder, inside.path) });
+  const explanation = typeof args.explanation === "string" ? args.explanation : "";
+  const key = writeKey(folder, inside.path, typeof args.content === "string" ? args.content : "");
+  if (!(await requestApproval({ command, explanation, riskLevel: "moyen", tool, computer: { id: computer.id }, forSession: false }))) {
+    appendHistoryEvent(sessionPath, { type: "command", timestamp: new Date().toISOString(), command, explanation, risk_level: "moyen", status: "refused", computer: { id: computer.id, name: computer.name } });
+    return deny("Refused by the user. Do not ask the same thing again: ask them what they prefer.");
+  }
+  access.approvedWrites.add(key);
+  return allow;
 }
 
 /** The computer a call names, or the only one reachable. */
@@ -369,6 +450,10 @@ function explainFailure(computer: ComputerRecord, reply: ComputerReply): string 
     busy: "a browser of an agent is already open on that computer.",
     "stale-ref": "an element of that step belongs to an older tree, or left the window. Read the tree again and use its refs.",
     "not-found": "the path does not exist on the computer.",
+    outside: "the path leaves the folder the user chose, by itself or through a link: nothing outside it is reachable. Never try another way; tell the user if you need something elsewhere.",
+    protected: "a place of keys or passwords, or a file the system runs by itself: out of reach even inside the folder. Tell the user; never try another way.",
+    "read-only": "the user gave that folder read only. Tell them what you would change; only they can open it to writing.",
+    "scope-gone": "that folder is no longer given to this conversation on the computer (taken back, moved, or its disk is not there). Tell the user: they choose it again.",
     "too-large": "the file is larger than what one call may carry (read a part of it, or write it in pieces).",
     unsupported: "this version of Allkin Client does not serve this kind of request.",
     failed: `the client reported an error${reply.message ? `: ${reply.message}` : "."}`,
@@ -384,7 +469,7 @@ function cutForModel(text: string): string {
 function describe(c: ComputerRecord): string {
   const can = [
     c.capabilities.commands ? "commands" : "",
-    c.capabilities.files ? "files" : "",
+    c.capabilities.files ? "files" : c.capabilities.folders ? "files of a folder the user chooses for the conversation" : "",
     c.capabilities.admin ? "administrator (the system's own prompt, answered by the person at the PC)" : "",
     c.capabilities.screenView ? "screen (view)" : "",
     c.capabilities.screenControl ? "screen (control)" : "",
@@ -402,6 +487,8 @@ export interface ComputersToolOptions {
   screen?: boolean;
   /** Shared with the hook: the names of the refs of each computer's last tree. */
   refNames?: ComputerRefNames;
+  /** The folder of a computer this conversation is confined to, read at each call. */
+  folder?: ComputerFolderAccess;
   /** The agent's data/ folder: the screenshots go in its screens/ subfolder. */
   dataDir: string;
   /** A screenshot taken: shown in the thread at once, like a generated image. */
@@ -418,6 +505,31 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
      the words of the card (`label`) — the page matches them with the card it
      approved in the same window (`approvedHere`), the client shows them. */
   const forClient = (label: string, explanation: string | undefined) => ({ agent, label, ...(explanation ? { explanation } : {}) });
+
+  /* Where a file tool acts, checked again here — the hook spoke a moment ago,
+     and the user may have changed the folder since: in the folder of the
+     conversation (a relative path and the client's scope), or on the whole
+     computer when there is none. */
+  type FilePlace = { computer: ComputerRecord; args: Record<string, unknown>; label: string };
+  const placeOf = async (args: { computer?: string; path: string; content?: string }): Promise<FilePlace | { error: string }> => {
+    const folder = options.folder?.current() ?? null;
+    if (!folder) {
+      const resolved = await resolveComputer(link, args.computer);
+      if ("error" in resolved) return resolved;
+      if (!resolved.computer.capabilities.files) return { error: "Refused: no folder of that computer is given to this conversation any more. Tell the user." };
+      return { computer: resolved.computer, args: { path: args.path }, label: args.path };
+    }
+    const at = await folderComputer(link, folder, args.computer);
+    if ("error" in at) return at;
+    const writes = args.content !== undefined;
+    const inside = pathInComputerFolder(args.path, folder, at.computer.os, writes);
+    if ("refused" in inside) return { error: explainFolderRefusal(folder, inside.refused) };
+    if (writes && (folder.mode === "read" || !options.folder!.approvedWrites.delete(writeKey(folder, inside.path, args.content ?? "")))) {
+      return { error: "Refused: the folder of this conversation changed since the user approved this write. Read where you work now, then ask again." };
+    }
+    return { computer: at.computer, args: { scope: folder.scope, path: inside.path }, label: folderPathLabel(folder, inside.path) };
+  };
+  const refusal = (error: string) => ({ content: [{ type: "text" as const, text: error }], isError: true });
 
   const listTool = tool(
     "list_computers",
@@ -468,6 +580,9 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
       timeout_seconds: z.number().int().min(1).max(1800).optional().describe("How long to wait, 300 by default, 1800 at most (an installation)"),
     },
     async (args) => {
+      // A folder given while the card waited: the conversation is confined from now on.
+      const confined = options.folder?.current();
+      if (confined) return refusal(outsideFolderWork(confined));
       const resolved = await resolveComputer(link, args.computer);
       if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
       const computer = resolved.computer;
@@ -546,66 +661,69 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
 
   const readTool = tool(
     "read_computer_file",
-    "Reads a text file on one of the user's computers (absolute path, 1 MB at most per call; `offset` and `limit` in " +
-      "characters for a part of it). The user approves it on a card. Never the folders Allkin Client keeps out of reach " +
+    "Reads a text file on one of the user's computers (absolute path — or relative to the folder of that computer the user " +
+      "gave this conversation —, 1 MB at most per call; `offset` and `limit` in " +
+      "characters for a part of it). The user approves it on a card, but in that folder. Never the folders Allkin Client keeps out of reach " +
       "(browser profiles, password managers, the keychain): the client refuses them.",
     {
       computer: z.string().optional().describe("The id of the computer (from list_computers). Optional when one is reachable."),
-      path: z.string().describe("Absolute path of the file on that computer"),
+      path: z.string().describe("Path of the file: absolute, or relative to the folder the user gave this conversation on that computer"),
       explanation: z.string().optional().describe("Why you read it, for the user"),
       offset: z.number().int().min(0).optional().describe("Start at this character"),
       limit: z.number().int().min(1).optional().describe("At most this many characters"),
     },
     async (args) => {
-      const resolved = await resolveComputer(link, args.computer);
-      if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
-      const computer = resolved.computer;
-      const reply = await link.call(computer.id, "readFile", { path: args.path, offset: args.offset, limit: args.limit, ...forClient(`read ${args.path}`, args.explanation) });
+      const place = await placeOf({ computer: args.computer, path: args.path });
+      if ("error" in place) return refusal(place.error);
+      const { computer, label } = place;
+      const reply = await link.call(computer.id, "readFile", { ...place.args, offset: args.offset, limit: args.limit, ...forClient(`read ${label}`, args.explanation) });
       if (!reply.ok) {
-        logEvent("computer.command.refused", { target: target(computer), data: { command: `read ${args.path}`, reason: reply.code ?? "failed" } });
+        logEvent("computer.command.refused", { target: target(computer), data: { command: `read ${label}`, reason: reply.code ?? "failed" } });
         return { content: [{ type: "text" as const, text: explainFailure(computer, reply) }], isError: true };
       }
       const result = reply.result as ComputerFileResult;
-      logEvent("computer.file.read", { target: target(computer), data: { path: args.path, bytes: result.size } });
-      fileRecord(computer, `read ${args.path}`, args.explanation ?? "", `${result.size} B${result.truncated ? ", cut" : ""}`, "faible");
-      return { content: [{ type: "text" as const, text: `${args.path} on ${computer.name} (${result.size} B${result.truncated ? ", cut" : ""}):\n${result.content}` }] };
+      logEvent("computer.file.read", { target: target(computer), data: { path: label, bytes: result.size } });
+      fileRecord(computer, `read ${label}`, args.explanation ?? "", `${result.size} B${result.truncated ? ", cut" : ""}`, "faible");
+      return { content: [{ type: "text" as const, text: `${label} on ${computer.name} (${result.size} B${result.truncated ? ", cut" : ""}):\n${result.content}` }] };
     }
   );
 
   const listFolderTool = tool(
     "list_computer_folder",
-    "Lists a folder on one of the user's computers (absolute path): name, kind, size, last change of each entry. The user " +
-      "approves it on a card.",
+    "Lists a folder on one of the user's computers (absolute path — or relative to the folder of that computer the user gave " +
+      "this conversation, an empty path for that folder itself): name, kind, size, last change of each entry. The user " +
+      "approves it on a card, but in that folder.",
     {
       computer: z.string().optional().describe("The id of the computer (from list_computers). Optional when one is reachable."),
-      path: z.string().describe("Absolute path of the folder on that computer"),
+      path: z.string().describe("Path of the folder: absolute, or relative to the folder the user gave this conversation on that computer"),
       explanation: z.string().optional().describe("Why you list it, for the user"),
     },
     async (args) => {
-      const resolved = await resolveComputer(link, args.computer);
-      if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
-      const computer = resolved.computer;
-      const reply = await link.call(computer.id, "listFolder", { path: args.path, ...forClient(`ls ${args.path}`, args.explanation) });
+      const place = await placeOf({ computer: args.computer, path: args.path });
+      if ("error" in place) return refusal(place.error);
+      const { computer, label } = place;
+      const reply = await link.call(computer.id, "listFolder", { ...place.args, ...forClient(`ls ${label}`, args.explanation) });
       if (!reply.ok) {
-        logEvent("computer.command.refused", { target: target(computer), data: { command: `ls ${args.path}`, reason: reply.code ?? "failed" } });
+        logEvent("computer.command.refused", { target: target(computer), data: { command: `ls ${label}`, reason: reply.code ?? "failed" } });
         return { content: [{ type: "text" as const, text: explainFailure(computer, reply) }], isError: true };
       }
       const result = reply.result as ComputerFolderResult;
-      logEvent("computer.file.read", { target: target(computer), data: { path: args.path, entries: result.entries.length, folder: true } });
-      fileRecord(computer, `ls ${args.path}`, args.explanation ?? "", `${result.entries.length} entries`, "faible");
-      const lines = result.entries.map((e) => `${e.kind === "folder" ? "d" : e.kind === "link" ? "l" : "-"} ${e.name}${e.size !== undefined ? ` (${e.size} B)` : ""}${e.modified ? ` ${e.modified}` : ""}`);
-      return { content: [{ type: "text" as const, text: `${args.path} on ${computer.name}: ${result.entries.length} entries\n${cutForModel(lines.join("\n"))}` }] };
+      logEvent("computer.file.read", { target: target(computer), data: { path: label, entries: result.entries.length, folder: true } });
+      fileRecord(computer, `ls ${label}`, args.explanation ?? "", `${result.entries.length} entries`, "faible");
+      const lines = result.entries.map((e) => `${e.kind === "folder" ? "d" : e.kind === "link" ? "l" : "-"} ${e.name}${e.size !== undefined ? ` (${e.size} B)` : ""}${e.modified ? ` ${e.modified}` : ""}${e.protected ? " (out of reach)" : ""}`);
+      return { content: [{ type: "text" as const, text: `${label} on ${computer.name}: ${result.entries.length} entries\n${cutForModel(lines.join("\n"))}` }] };
     }
   );
 
   const writeTool = tool(
     "write_computer_file",
-    "Writes a text file on one of the user's computers (absolute path, 20 MB at most; the folders are created, an existing " +
+    "Writes a text file on one of the user's computers (absolute path — or relative to the folder of that computer the user " +
+      "gave this conversation —, 20 MB at most; the folders are created, an existing " +
       "file is replaced — the client keeps a copy of what it replaces). The user approves it on a card. Never a program to " +
       "run at once: a file is written, nothing is executed.",
     {
       computer: z.string().optional().describe("The id of the computer (from list_computers). Optional when one is reachable."),
-      path: z.string().describe("Absolute path of the file on that computer"),
+      path: z.string().describe("Path of the file: absolute, or relative to the folder the user gave this conversation on that computer"),
       content: z.string().describe("The whole content of the file"),
       explanation: z.string().describe("What the file is for, for the user"),
     },
@@ -613,22 +731,22 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
       if (Buffer.byteLength(args.content) > COMPUTER_LIMITS.writeBytes) {
         return { content: [{ type: "text" as const, text: `Refused: ${Buffer.byteLength(args.content)} bytes, more than ${COMPUTER_LIMITS.writeBytes} in one call. Write it in pieces.` }], isError: true };
       }
-      const resolved = await resolveComputer(link, args.computer);
-      if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
-      const computer = resolved.computer;
+      const place = await placeOf({ computer: args.computer, path: args.path, content: args.content });
+      if ("error" in place) return refusal(place.error);
+      const { computer, label } = place;
       const reply = await link.call(computer.id, "writeFile", {
-        path: args.path,
+        ...place.args,
         content: args.content,
-        ...forClient(`write ${args.path} (${Buffer.byteLength(args.content)} B)`, args.explanation),
+        ...forClient(`write ${label} (${Buffer.byteLength(args.content)} B)`, args.explanation),
       });
       if (!reply.ok) {
-        logEvent("computer.command.refused", { target: target(computer), data: { command: `write ${args.path}`, reason: reply.code ?? "failed" } });
+        logEvent("computer.command.refused", { target: target(computer), data: { command: `write ${label}`, reason: reply.code ?? "failed" } });
         return { content: [{ type: "text" as const, text: explainFailure(computer, reply) }], isError: true };
       }
       const result = reply.result as ComputerWriteResult;
-      logEvent("computer.file.written", { target: target(computer), data: { path: args.path, bytes: result.bytes } });
-      fileRecord(computer, `write ${args.path} (${result.bytes} B)`, args.explanation, `${result.bytes} B written`, "moyen");
-      return { content: [{ type: "text" as const, text: `${args.path} written on ${computer.name}: ${result.bytes} B.` }] };
+      logEvent("computer.file.written", { target: target(computer), data: { path: label, bytes: result.bytes } });
+      fileRecord(computer, `write ${label} (${result.bytes} B)`, args.explanation, `${result.bytes} B written`, "moyen");
+      return { content: [{ type: "text" as const, text: `${label} written on ${computer.name}: ${result.bytes} B.` }] };
     }
   );
 
@@ -735,6 +853,9 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
       explanation: z.string().optional().describe("What you look for, for the user"),
     },
     async (args) => {
+      // A folder given while the card waited: the conversation is confined from now on.
+      const confined = options.folder?.current();
+      if (confined) return refusal(outsideFolderWork(confined));
       const resolved = await resolveComputer(link, args.computer);
       if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
       const computer = resolved.computer;
@@ -817,6 +938,9 @@ export function createComputersMcpServer(options: ComputersToolOptions) {
       explanation: z.string().describe("What the sequence does, in one sentence, for the user"),
     },
     async (args) => {
+      // A folder given while the card waited: the conversation is confined from now on.
+      const confined = options.folder?.current();
+      if (confined) return refusal(outsideFolderWork(confined));
       const resolved = await resolveComputer(link, args.computer);
       if ("error" in resolved) return { content: [{ type: "text" as const, text: resolved.error }], isError: true };
       const computer = resolved.computer;

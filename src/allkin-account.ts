@@ -279,6 +279,12 @@ function stateOf(account: StoredAccount | null | undefined = readConfig().allkin
 }
 
 /** The account's state for the interface — read from the config, no network. */
+/** The linked account's token, for a service that signs in with it elsewhere than
+ *  through callSite (the relay's tunnel, relay-tunnel.ts); undefined without an account. */
+export function accountToken(): string | undefined {
+  return tokenOf(readConfig().allkinAccount);
+}
+
 export function accountState(): AllkinAccountState {
   return stateOf();
 }

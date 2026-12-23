@@ -114,6 +114,8 @@ const es: Record<keyof typeof en, string> = {
   "http.workFolder.protected": "Esta carpeta queda fuera del alcance de los agentes: archivos de Allkin, carpeta privada, secretos o archivos del sistema.",
   "http.workFolder.no-read": "El usuario de Allkin no puede leer esta carpeta.",
   "http.workFolder.pluginAgent": "El agente de una integración solo trabaja en su propio espacio.",
+  "http.workFolder.computerRight": "Este agente no puede usar sus ordenadores: active primero « Sus ordenadores » en sus permisos.",
+  "http.workFolder.computerUnreachable": "Este ordenador no está disponible, o Allkin Client no ofrece carpetas en él.",
   "http.agents.sessions.compactNotActive": "Solo se puede compactar la conversación en curso.",
   "http.agents.uploads.invalidIds": "agentId/sessionId no válido.",
   // ---- Files of an agent, files of ~/.allkin ----
@@ -121,6 +123,7 @@ const es: Record<keyof typeof en, string> = {
   "http.files.missingContent": "Falta el contenido.",
   "http.files.isFolder": "Esta ruta es una carpeta.",
   "http.files.shareNoRun": "Un script no se puede ejecutar desde la carpeta compartida: cópialo en la carpeta de un agente.",
+  "http.files.archiveUnreadable": "No se ha podido leer el contenido de este archivo comprimido: puede estar dañado.",
   "http.files.archiveUnsupported": "Este archivo no es un archivo comprimido que Allkin sepa listar (zip o tar).",
   "http.files.previewPagesOnly": "Solo una página HTML tiene vista previa.",
   "http.files.nothingToDelete": "Ningún elemento que eliminar.",

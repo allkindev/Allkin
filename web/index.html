@@ -697,6 +697,9 @@
           </button>
         </div>
       </div>
+      <!-- Backup (2026-12-23): in the System window's foot, where the version
+           stood; it opens the backup window. -->
+      <button type="button" class="secondary sb-foot-session sb-foot-backup" id="sm-backup-btn" aria-haspopup="dialog" data-i18n-title="nav.backup"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M224,50H32A14,14,0,0,0,18,64V88a14,14,0,0,0,14,14h2v90a14,14,0,0,0,14,14H208a14,14,0,0,0,14-14V102h2a14,14,0,0,0,14-14V64A14,14,0,0,0,224,50ZM210,192a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V102H210ZM226,88a2,2,0,0,1-2,2H32a2,2,0,0,1-2-2V64a2,2,0,0,1,2-2H224a2,2,0,0,1,2,2ZM98,136a6,6,0,0,1,6-6h48a6,6,0,0,1,0,12H104A6,6,0,0,1,98,136Z"/></g></svg><span data-i18n="nav.backup"></span></button>
       <!-- Session (2026-11-23, the owner's request): opens the window that locks,
            signs out, restarts Allkin or restarts the machine — openSessionWindow(),
            system-launcher.js. The Settings held Lock and Sign out until then. -->
@@ -1451,6 +1454,10 @@
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="ph-light" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,82a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162ZM214,130.84c.06-1.89.06-3.79,0-5.68L229.33,106a6,6,0,0,0,1.11-5.29A105.34,105.34,0,0,0,219.76,74.9a6,6,0,0,0-4.53-3l-24.45-2.71q-1.93-2.07-4-4l-2.72-24.46a6,6,0,0,0-3-4.53,105.65,105.65,0,0,0-25.77-10.66A6,6,0,0,0,150,26.68l-19.2,15.37c-1.89-.06-3.79-.06-5.68,0L106,26.67a6,6,0,0,0-5.29-1.11A105.34,105.34,0,0,0,74.9,36.24a6,6,0,0,0-3,4.53L69.23,65.22q-2.07,1.94-4,4L40.76,72a6,6,0,0,0-4.53,3,105.65,105.65,0,0,0-10.66,25.77A6,6,0,0,0,26.68,106l15.37,19.2c-.06,1.89-.06,3.79,0,5.68L26.67,150.05a6,6,0,0,0-1.11,5.29A105.34,105.34,0,0,0,36.24,181.1a6,6,0,0,0,4.53,3l24.45,2.71q1.94,2.07,4,4L72,215.24a6,6,0,0,0,3,4.53,105.65,105.65,0,0,0,25.77,10.66,6,6,0,0,0,5.29-1.11L125.16,214c1.89.06,3.79.06,5.68,0l19.21,15.38a6,6,0,0,0,3.75,1.31,6.2,6.2,0,0,0,1.54-.2,105.34,105.34,0,0,0,25.76-10.68,6,6,0,0,0,3-4.53l2.71-24.45q2.07-1.93,4-4l24.46-2.72a6,6,0,0,0,4.53-3,105.49,105.49,0,0,0,10.66-25.77,6,6,0,0,0-1.11-5.29Zm-3.1,41.63-23.64,2.63a6,6,0,0,0-3.82,2,75.14,75.14,0,0,1-6.31,6.31,6,6,0,0,0-2,3.82l-2.63,23.63A94.28,94.28,0,0,1,155.14,218l-18.57-14.86a6,6,0,0,0-3.75-1.31h-.36a78.07,78.07,0,0,1-8.92,0,6,6,0,0,0-4.11,1.3L100.87,218a94.13,94.13,0,0,1-17.34-7.17L80.9,187.21a6,6,0,0,0-2-3.82,75.14,75.14,0,0,1-6.31-6.31,6,6,0,0,0-3.82-2l-23.63-2.63A94.28,94.28,0,0,1,38,155.14l14.86-18.57a6,6,0,0,0,1.3-4.11,78.07,78.07,0,0,1,0-8.92,6,6,0,0,0-1.3-4.11L38,100.87a94.13,94.13,0,0,1,7.17-17.34L68.79,80.9a6,6,0,0,0,3.82-2,75.14,75.14,0,0,1,6.31-6.31,6,6,0,0,0,2-3.82l2.63-23.63A94.28,94.28,0,0,1,100.86,38l18.57,14.86a6,6,0,0,0,4.11,1.3,78.07,78.07,0,0,1,8.92,0,6,6,0,0,0,4.11-1.3L155.13,38a94.13,94.13,0,0,1,17.34,7.17l2.63,23.64a6,6,0,0,0,2,3.82,75.14,75.14,0,0,1,6.31,6.31,6,6,0,0,0,3.82,2l23.63,2.63A94.28,94.28,0,0,1,218,100.86l-14.86,18.57a6,6,0,0,0-1.3,4.11,78.07,78.07,0,0,1,0,8.92,6,6,0,0,0,1.3,4.11L218,155.13A94.13,94.13,0,0,1,210.85,172.47Z"/></g><g class="ph-duo" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M207.86,123.18l16.78-21a99.14,99.14,0,0,0-10.07-24.29l-26.7-3a81,81,0,0,0-6.81-6.81l-3-26.71a99.43,99.43,0,0,0-24.3-10l-21,16.77a81.59,81.59,0,0,0-9.64,0l-21-16.78A99.14,99.14,0,0,0,77.91,41.43l-3,26.7a81,81,0,0,0-6.81,6.81l-26.71,3a99.43,99.43,0,0,0-10,24.3l16.77,21a81.59,81.59,0,0,0,0,9.64l-16.78,21a99.14,99.14,0,0,0,10.07,24.29l26.7,3a81,81,0,0,0,6.81,6.81l3,26.71a99.43,99.43,0,0,0,24.3,10l21-16.77a81.59,81.59,0,0,0,9.64,0l21,16.78a99.14,99.14,0,0,0,24.29-10.07l3-26.7a81,81,0,0,0,6.81-6.81l26.71-3a99.43,99.43,0,0,0,10-24.3l-16.77-21A81.59,81.59,0,0,0,207.86,123.18ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" opacity="0.2"/><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm88-29.84q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06Zm-16.1-6.5a73.93,73.93,0,0,1,0,8.68,8,8,0,0,0,1.74,5.48l14.19,17.73a91.57,91.57,0,0,1-6.23,15L187,173.11a8,8,0,0,0-5.1,2.64,74.11,74.11,0,0,1-6.14,6.14,8,8,0,0,0-2.64,5.1l-2.51,22.58a91.32,91.32,0,0,1-15,6.23l-17.74-14.19a8,8,0,0,0-5-1.75h-.48a73.93,73.93,0,0,1-8.68,0,8.06,8.06,0,0,0-5.48,1.74L100.45,215.8a91.57,91.57,0,0,1-15-6.23L82.89,187a8,8,0,0,0-2.64-5.1,74.11,74.11,0,0,1-6.14-6.14,8,8,0,0,0-5.1-2.64L46.43,170.6a91.32,91.32,0,0,1-6.23-15l14.19-17.74a8,8,0,0,0,1.74-5.48,73.93,73.93,0,0,1,0-8.68,8,8,0,0,0-1.74-5.48L40.2,100.45a91.57,91.57,0,0,1,6.23-15L69,82.89a8,8,0,0,0,5.1-2.64,74.11,74.11,0,0,1,6.14-6.14A8,8,0,0,0,82.89,69L85.4,46.43a91.32,91.32,0,0,1,15-6.23l17.74,14.19a8,8,0,0,0,5.48,1.74,73.93,73.93,0,0,1,8.68,0,8.06,8.06,0,0,0,5.48-1.74L155.55,40.2a91.57,91.57,0,0,1,15,6.23L173.11,69a8,8,0,0,0,2.64,5.1,74.11,74.11,0,0,1,6.14,6.14,8,8,0,0,0,5.1,2.64l22.58,2.51a91.32,91.32,0,0,1,6.23,15l-14.19,17.74A8,8,0,0,0,199.87,123.66Z"/></g></svg>
           <span data-i18n="settings.nav.account"></span>
         </button>
+        <button type="button" class="settings-nav-item" data-settings-section="provider">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M196.89,130.94,144.4,111.6,125.06,59.11a13.92,13.92,0,0,0-26.12,0L79.6,111.6,27.11,130.94a13.92,13.92,0,0,0,0,26.12L79.6,176.4l19.34,52.49a13.92,13.92,0,0,0,26.12,0L144.4,176.4l52.49-19.34a13.92,13.92,0,0,0,0-26.12Zm-4.15,14.86-55.08,20.3a6,6,0,0,0-3.56,3.56l-20.3,55.08a1.92,1.92,0,0,1-3.6,0L89.9,169.66a6,6,0,0,0-3.56-3.56L31.26,145.8a1.92,1.92,0,0,1,0-3.6l55.08-20.3a6,6,0,0,0,3.56-3.56l20.3-55.08a1.92,1.92,0,0,1,3.6,0l20.3,55.08a6,6,0,0,0,3.56,3.56l55.08,20.3a1.92,1.92,0,0,1,0,3.6ZM146,40a6,6,0,0,1,6-6h18V16a6,6,0,0,1,12,0V34h18a6,6,0,0,1,0,12H182V64a6,6,0,0,1-12,0V46H152A6,6,0,0,1,146,40ZM246,88a6,6,0,0,1-6,6H230v10a6,6,0,0,1-12,0V94H208a6,6,0,0,1,0-12h10V72a6,6,0,0,1,12,0V82h10A6,6,0,0,1,246,88Z"/></g></svg>
+          <span data-i18n="settings.nav.provider"></span>
+        </button>
         <button type="button" class="settings-nav-item" data-settings-section="device">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g class="ph-light" transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,42H48A22,22,0,0,0,26,64V176a22,22,0,0,0,22,22h74v20H96a6,6,0,0,0,0,12h64a6,6,0,0,0,0-12H134V198h74a22,22,0,0,0,22-22V64A22,22,0,0,0,208,42ZM48,54H208a10,10,0,0,1,10,10v82H38V64A10,10,0,0,1,48,54ZM208,186H48a10,10,0,0,1-10-10V158H218v18A10,10,0,0,1,208,186Z"/></g></svg>
           <span data-i18n="settings.nav.device"></span>
@@ -1590,6 +1597,20 @@
                     <div class="option-action">
                       <span class="switch-control">
                         <input type="checkbox" id="settings-allkin-remote-ts" data-pref="remoteTailscale" />
+                        <span class="switch" aria-hidden="true"></span>
+                      </span>
+                    </div>
+                  </div>
+                  <!-- The machine at its address on the site, https://<address>.ui.allk.in, through
+                       the site's relay (2026-12-21, src/relay-tunnel.ts). -->
+                  <div class="option-row hidden" id="settings-allkin-remote-addr-row">
+                    <label class="option-label" for="settings-allkin-remote-addr">
+                      <span class="option-title" data-i18n="settings.general.allkinAccount.remoteAddress.title"></span>
+                      <span class="option-note" data-i18n="settings.general.allkinAccount.remoteAddress.note"></span>
+                    </label>
+                    <div class="option-action">
+                      <span class="switch-control">
+                        <input type="checkbox" id="settings-allkin-remote-addr" data-pref="remoteAddress" />
                         <span class="switch" aria-hidden="true"></span>
                       </span>
                     </div>
@@ -1827,7 +1848,7 @@
                   </div>
                   <!-- A habit of the hands, so a setting of this device: a phone
                        and a desktop are often used differently. -->
-                  <div class="option-row">
+                  <div class="option-row send-key-row">
                     <label class="option-label" for="send-key-select">
                       <span class="option-title" data-i18n="settings.appearance.sendKey.title"></span>
                       <span class="option-note" data-i18n="settings.appearance.sendKey.note"></span>
@@ -1845,17 +1866,9 @@
                      échantillon de rendu, pas un contenu à lire deux fois. -->
                 <div class="chat-messages chat-preview" id="chat-preview" aria-hidden="true">
                   <div class="msg user">
-                    <div class="msg-meta">
-                      <span class="msg-author" data-i18n="chat.you"></span>
-                      <time class="msg-time">09:41</time>
-                    </div>
                     <div class="msg-body" data-i18n="settings.appearance.preview.user"></div>
                   </div>
                   <div class="msg agent">
-                    <div class="msg-meta">
-                      <span class="msg-author" data-i18n="agent.title"></span>
-                      <time class="msg-time">09:41</time>
-                    </div>
                     <div class="msg-body" data-i18n="settings.appearance.preview.agent"></div>
                   </div>
                 </div>
@@ -1941,17 +1954,17 @@
               </div>
             </section>
 
-            <!-- Agents: everything that sets every agent — the AI accounts, how they
-                 run, what they know of the user, their categories, what a new one may
-                 do, what none may run, the rules imposed on all. -->
-            <section class="settings-section hidden" data-settings-section="agents">
+            <!-- AI provider (2026-12-21, a page of its own; a group of Agents until
+                 then): the accounts the agents run on, and the service that turns
+                 speech into text. -->
+            <section class="settings-section hidden" data-settings-section="provider">
               <!-- AI provider: the list of the accounts Allkin may run with (see
                    renderAccountsSettings, web/app.js). One is in use; another is
                    picked in the list, which restarts Allkin. Accounts are added or
                    edited in a window built on the onboarding's chooser. -->
               <div class="set-group" id="settings-provider-group">
                 <div class="accounts-head">
-                  <h2 class="set-group-title" data-i18n="settings.nav.provider"></h2>
+                  <h2 class="set-group-title" data-i18n="settings.provider.accounts"></h2>
                   <button type="button" id="settings-account-add-btn" data-i18n="settings.accounts.add"></button>
                 </div>
                 <p class="set-group-note" data-i18n="settings.accounts.note"></p>
@@ -1959,6 +1972,38 @@
                 <p class="setup-note hidden" id="settings-accounts-gateway" data-i18n="settings.provider.gateway"></p>
               </div>
 
+              <!-- The service in force for the capability "speech.transcribe"
+                   (renderSettingsTranscription): the microphone of the send box and
+                   the agents granted that service go through it. -->
+              <div class="set-group" id="settings-transcription-group">
+                <h2 class="set-group-title" data-i18n="settings.transcription.title"></h2>
+                <div class="set-card set-card--list">
+                  <div class="option-row">
+                    <label class="option-label" for="transcription-service-select">
+                      <span class="option-title" data-i18n="settings.transcription.service"></span>
+                      <span class="option-note" data-i18n="settings.transcription.service.note"></span>
+                    </label>
+                    <div class="option-action">
+                      <select id="transcription-service-select"></select>
+                      <button type="button" class="secondary hidden" id="transcription-add-btn" data-i18n="settings.transcription.add"></button>
+                    </div>
+                  </div>
+                  <div class="option-row hidden" id="transcription-model-row">
+                    <label class="option-label" for="transcription-model-select">
+                      <span class="option-title" data-i18n="services.capability.model"></span>
+                    </label>
+                    <div class="option-action">
+                      <select id="transcription-model-select"></select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Agents: everything that sets every agent — how they
+                 run, what they know of the user, their categories, what a new one may
+                 do, what none may run, the rules imposed on all. -->
+            <section class="settings-section hidden" data-settings-section="agents">
               <!-- How the agents run: when one goes to sleep, how many stay awake,
                    which one orchestrates. -->
               <div class="set-group" id="settings-running-group">
@@ -2460,7 +2505,8 @@
                    update. -->
               <!-- Update: from the branch when Allkin is a git clone, from the
                    latest published release otherwise — see server/updater.ts. A
-                   check goes to the network: never automatic unless asked for. -->
+                   check goes to the network: made at every sign-in (web/updates.js),
+                   in between only if asked for. -->
               <div class="set-group" id="settings-about-group">
                 <h2 class="set-group-title" data-i18n="settings.system.about.title"></h2>
                 <div class="set-card about-card">
@@ -2542,35 +2588,6 @@
 
   <!-- Petite fenêtre de dialogue de l'application : confirmer un geste, ou
        saisir un nom — voir appConfirm() / appPrompt() dans app.js. -->
-  <!-- About Allkin: the version and whether it is up to date, a few words on
-       the project, an invitation to give one's feedback, and the help. Opened
-       by the version under the user's name. See "About window" in app.js. -->
-  <div class="modal-backdrop bkm-backdrop hidden" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
-    <div class="modal bkm about">
-      <div class="modal-head">
-        <span class="ob-logo about-logo" aria-hidden="true"></span>
-        <h2 class="modal-title" id="about-title" data-i18n="about.title"></h2>
-        <button type="button" class="secondary modal-close" id="about-close" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button>
-      </div>
-      <div class="modal-body">
-      <div class="about-version">
-        <span class="sm-version-dot" id="about-dot" aria-hidden="true"></span>
-        <span id="about-version-text"></span>
-        <button type="button" class="ghost about-check" id="about-check" data-i18n="about.check"></button>
-      </div>
-      <p class="about-text" data-i18n="about.project"></p>
-      <div class="about-feedback">
-        <p class="about-feedback-title" data-i18n="about.feedback.title"></p>
-        <p class="about-text" data-i18n="about.feedback.text"></p>
-      </div>
-      </div>
-      <div class="modal-foot">
-        <button type="button" id="about-feedback" data-i18n="about.feedback.action"></button>
-        <button type="button" class="secondary" id="about-help" data-i18n="about.help"></button>
-      </div>
-    </div>
-  </div>
-
   <!-- Backup: one window for everything (2026-10-12, it replaced the Backup
        page) — download an archive, restore one, and the automatic backups of
        this machine. Opened from the sidebar, the home page's widget and the
@@ -2820,38 +2837,62 @@
     </form>
   </div>
 
-  <!-- A new agent (2026-10-11): a name, a category, a few words — and the
-       agent is created blank; everything else is set on its Agent page.
-       Opened from the "+" of the agents list and the home page (openNewAgentDialog). -->
-  <div class="modal-backdrop app-dialog-backdrop hidden" id="agent-new-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-new-title">
-    <form class="modal app-dialog agent-new" id="agent-new-form" novalidate>
+  <!-- A new agent (2026-10-11; style B since 2026-12-23): its picture, its
+       name, its category, a few words, and what answers — the AI account, the
+       model, the effort —, chosen in the conversation's own window of the
+       model, hung from #agent-new-model-anchor meanwhile. The rest is set on
+       its Agent page. Captions are spans, not labels: the labels of a window
+       are drawn as small capitals. See openNewAgentDialog in app.js. -->
+  <div class="modal-backdrop agent-new-backdrop hidden" id="agent-new-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-new-title">
+    <form class="modal agent-new" id="agent-new-form" novalidate>
       <div class="modal-head"><h2 class="modal-title" id="agent-new-title" data-i18n="agent.new.title"></h2><button type="button" class="secondary modal-close" id="agent-new-close" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
       <div class="modal-body">
-      <p class="app-dialog-text" data-i18n="agent.new.text"></p>
-      <label class="agent-new-field">
-        <span data-i18n="agent.new.name"></span>
-        <input type="text" class="app-dialog-input" id="agent-new-name" autocomplete="off" spellcheck="false" maxlength="50" />
-      </label>
-      <label class="agent-new-field">
-        <span data-i18n="agent.new.category"></span>
-        <select id="agent-new-category"></select>
-      </label>
-      <label class="agent-new-field">
-        <span data-i18n="agent.new.description"></span>
-        <textarea class="app-dialog-input" id="agent-new-description" rows="3" maxlength="300" data-i18n-placeholder="agent.new.description.placeholder"></textarea>
-      </label>
+        <div class="config-identity-head">
+          <div class="config-avatar-wrap">
+            <span class="avatar-picker-preview agent-new-picture" id="agent-new-picture"></span>
+            <input type="file" id="agent-new-file" accept="image/*" hidden />
+            <button type="button" class="secondary agent-new-pen" id="agent-new-picture-btn" data-i18n-title="agent.avatar.edit" data-i18n-aria-label="agent.avatar.edit" aria-haspopup="menu"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M225.9,74.78,181.21,30.09a14,14,0,0,0-19.8,0L38.1,153.41a13.94,13.94,0,0,0-4.1,9.9V208a14,14,0,0,0,14,14H92.69a13.94,13.94,0,0,0,9.9-4.1L225.9,94.58a14,14,0,0,0,0-19.8ZM94.1,209.41a2,2,0,0,1-1.41.59H48a2,2,0,0,1-2-2V163.31a2,2,0,0,1,.59-1.41L136,72.48,183.51,120ZM217.41,86.1,192,111.51,144.49,64,169.9,38.58a2,2,0,0,1,2.83,0l44.68,44.69a2,2,0,0,1,0,2.83Z"/></g></svg></button>
+          </div>
+          <div class="config-identity-fields">
+            <div class="config-identity-field">
+              <span class="config-identity-caption" id="agent-new-name-caption" data-i18n="agent.new.name"></span>
+              <input type="text" id="agent-new-name" autocomplete="off" spellcheck="false" maxlength="50" aria-labelledby="agent-new-name-caption" />
+            </div>
+            <div class="config-identity-field">
+              <span class="config-identity-caption" id="agent-new-category-caption" data-i18n="agent.new.category"></span>
+              <button type="button" class="secondary agent-new-pick" id="agent-new-category-btn" aria-haspopup="dialog" aria-describedby="agent-new-category-caption">
+                <span class="config-category-icon" id="agent-new-category-icon" aria-hidden="true"></span>
+                <span class="agent-new-pick-name" id="agent-new-category-name"></span>
+                <svg class="agent-new-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="config-identity-field" data-edit-zone="reduced">
+          <span class="config-identity-caption"><span id="agent-new-description-caption" data-i18n="agent.new.description"></span><span class="config-identity-count" id="agent-new-description-count" aria-live="polite"></span></span>
+          <textarea id="agent-new-description" rows="2" maxlength="300" aria-labelledby="agent-new-description-caption" data-i18n-placeholder="agent.new.description.placeholder"></textarea>
+        </div>
+        <div class="config-identity-field">
+          <span class="config-identity-caption" id="agent-new-model-caption" data-i18n="agent.new.engine"></span>
+          <button type="button" class="secondary agent-new-pick is-engine" id="agent-new-model-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-pop" aria-describedby="agent-new-model-caption">
+            <span class="agent-new-logo" id="agent-new-model-logo" aria-hidden="true"></span>
+            <span class="agent-new-pick-name" id="agent-new-model-name" data-i18n="chat.model"></span>
+            <span class="agent-new-pick-meta" id="agent-new-model-meta"></span>
+            <svg class="agent-new-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
+          </button>
+        </div>
       </div>
-      <div class="modal-foot app-dialog-actions">
+      <div class="modal-foot">
         <button type="button" class="secondary" id="agent-new-cancel" data-i18n="common.cancel"></button>
         <button type="submit" id="agent-new-ok" data-i18n="agent.new.create"></button>
       </div>
     </form>
+    <div class="chat-menu-anchor agent-new-model-anchor" id="agent-new-model-anchor"></div>
   </div>
 
   <!-- The picture of an agent, from its profile (2026-10-13): an image
-       imported then framed, the current one framed again, removed — or drawn
-       by the image service from what the agent does and an optional wish;
-       that section only shows when a service can draw. Before #crop-modal:
+       imported then framed, the current one framed again, removed.
+       Before #crop-modal:
        the framing window opens over this one. See "Agent profile" in app.js. -->
   <div class="modal-backdrop bkm-backdrop hidden" id="avatar-modal" role="dialog" aria-modal="true" aria-labelledby="avatar-modal-title">
     <div class="modal bkm avm">
@@ -2862,28 +2903,14 @@
       <div class="modal-body bkm-body">
         <div class="avm-preview">
           <span class="avm-picture" id="avatar-modal-picture"></span>
-          <span class="avm-busy hidden" id="avatar-modal-busy" aria-hidden="true"></span>
         </div>
         <div class="bkm-actions avm-actions">
-          <button type="button" id="avatar-import-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg><span data-i18n="profile.avatar.import"></span></button>
+          <button type="button" id="avatar-gallery-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M112.6,158.43a58,58,0,1,0-57.2,0A93.83,93.83,0,0,0,5.21,196.72a6,6,0,0,0,10.05,6.56,82,82,0,0,1,137.48,0,6,6,0,0,0,10-6.56A93.83,93.83,0,0,0,112.6,158.43ZM38,108a46,46,0,1,1,46,46A46.06,46.06,0,0,1,38,108Zm211,97a6,6,0,0,1-8.3-1.74A81.8,81.8,0,0,0,172,166a6,6,0,0,1,0-12,46,46,0,1,0-17.08-88.73,6,6,0,1,1-4.46-11.14,58,58,0,0,1,50.14,104.3,93.83,93.83,0,0,1,50.19,38.29A6,6,0,0,1,249,205Z"/></g></svg><span data-i18n="avatars.short"></span></button>
+          <button type="button" class="secondary" id="avatar-import-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg><span data-i18n="profile.avatar.import"></span></button>
           <button type="button" class="secondary" id="avatar-crop-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,192a6,6,0,0,1-6,6H198v34a6,6,0,0,1-12,0V198H64a6,6,0,0,1-6-6V70H24a6,6,0,0,1,0-12H58V24a6,6,0,0,1,12,0V186H232A6,6,0,0,1,238,192ZM96,70h90v90a6,6,0,0,0,12,0V64a6,6,0,0,0-6-6H96a6,6,0,0,0,0,12Z"/></g></svg><span data-i18n="profile.avatar.crop"></span></button>
           <button type="button" class="secondary" id="avatar-remove-btn" data-i18n-title="profile.avatar.remove" data-i18n-aria-label="profile.avatar.remove"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg></button>
         </div>
         <input type="file" id="avatar-modal-input" accept="image/*" hidden />
-        <section class="bkm-section avm-gen hidden" id="avatar-gen">
-          <div class="bkm-section-head"><h3 class="bkm-section-title" data-i18n="profile.avatar.gen.title"></h3></div>
-          <label class="agent-new-field">
-            <span data-i18n="profile.avatar.gen.label"></span>
-            <textarea class="app-dialog-input" id="avatar-gen-text" rows="3" maxlength="600" data-i18n-placeholder="profile.avatar.gen.placeholder"></textarea>
-          </label>
-          <div class="bkm-actions" id="avatar-gen-actions">
-            <button type="button" id="avatar-gen-btn"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M196.89,130.94,144.4,111.6,125.06,59.11a13.92,13.92,0,0,0-26.12,0L79.6,111.6,27.11,130.94a13.92,13.92,0,0,0,0,26.12L79.6,176.4l19.34,52.49a13.92,13.92,0,0,0,26.12,0L144.4,176.4l52.49-19.34a13.92,13.92,0,0,0,0-26.12Zm-4.15,14.86-55.08,20.3a6,6,0,0,0-3.56,3.56l-20.3,55.08a1.92,1.92,0,0,1-3.6,0L89.9,169.66a6,6,0,0,0-3.56-3.56L31.26,145.8a1.92,1.92,0,0,1,0-3.6l55.08-20.3a6,6,0,0,0,3.56-3.56l20.3-55.08a1.92,1.92,0,0,1,3.6,0l20.3,55.08a6,6,0,0,0,3.56,3.56l55.08,20.3a1.92,1.92,0,0,1,0,3.6ZM146,40a6,6,0,0,1,6-6h18V16a6,6,0,0,1,12,0V34h18a6,6,0,0,1,0,12H182V64a6,6,0,0,1-12,0V46H152A6,6,0,0,1,146,40ZM246,88a6,6,0,0,1-6,6H230v10a6,6,0,0,1-12,0V94H208a6,6,0,0,1,0-12h10V72a6,6,0,0,1,12,0V82h10A6,6,0,0,1,246,88Z"/></g></svg><span data-i18n="profile.avatar.gen.go"></span></button>
-          </div>
-          <div class="bkm-actions hidden" id="avatar-gen-result">
-            <button type="button" id="avatar-gen-use" data-i18n="profile.avatar.gen.use"></button>
-            <button type="button" class="secondary" id="avatar-gen-again" data-i18n="profile.avatar.gen.again"></button>
-          </div>
-        </section>
       </div>
     </div>
   </div>
@@ -3000,6 +3027,10 @@
              addresses, whether Allkin answers from the Internet, Tailscale,
              the firewall —, whose foot opens the Network window. -->
         <button type="button" class="header-windows header-tool hidden" id="header-network-btn" data-header-tool="network" data-i18n-title="network.title" data-i18n-aria-label="network.title"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M232,114H134V86h10a14,14,0,0,0,14-14V40a14,14,0,0,0-14-14H112A14,14,0,0,0,98,40V72a14,14,0,0,0,14,14h10v28H24a6,6,0,0,0,0,12H58v36H48a14,14,0,0,0-14,14v32a14,14,0,0,0,14,14H80a14,14,0,0,0,14-14V176a14,14,0,0,0-14-14H70V126H186v36H176a14,14,0,0,0-14,14v32a14,14,0,0,0,14,14h32a14,14,0,0,0,14-14V176a14,14,0,0,0-14-14H198V126h34a6,6,0,0,0,0-12ZM110,72V40a2,2,0,0,1,2-2h32a2,2,0,0,1,2,2V72a2,2,0,0,1-2,2H112A2,2,0,0,1,110,72ZM82,176v32a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V176a2,2,0,0,1,2-2H80A2,2,0,0,1,82,176Zm128,0v32a2,2,0,0,1-2,2H176a2,2,0,0,1-2-2V176a2,2,0,0,1,2-2h32A2,2,0,0,1,210,176Z"/></g></svg></button>
+        <!-- Updates (2026-12-22, web/updates.js): lit when Allkin or an
+             integration has a new version; there once the server has said
+             where things stand. -->
+        <button type="button" class="header-windows header-tool hidden" id="header-updates-btn" data-header-tool="updates" data-unavailable="1" data-i18n-title="updates.title" data-i18n-aria-label="updates.title" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,1,0,230,128,102.12,102.12,0,0,0,128,26Zm0,192a90,90,0,1,1,90-90A90.1,90.1,0,0,1,128,218Zm36.24-102.24a6,6,0,1,1-8.48,8.48L134,102.49V168a6,6,0,0,1-12,0V102.49l-21.76,21.75a6,6,0,0,1-8.48-8.48l32-32a6,6,0,0,1,8.48,0Z"/></g></svg></button>
         <!-- Notifications: what waits for the user (an approval, a form, an
              error) and what happened while they looked elsewhere (an agent's
              reply, an action…). The badge counts the unread ones; the window
@@ -3018,111 +3049,19 @@
       </div>
     </div>
 
-    <!-- ---- The conversation's band ----
-         A toolbar fixed under the header: everything that is triggered or
-         set around the thread, each command in one place.
-
-         From left to right: the agent's picture; what answers — the AI
-         provider and the model, a click changes the model; then icon
-         buttons, each glyph in the colour of its family: what one opens
-         (files, history), two menus (Session, Display), the agent's
-         configuration. Effort and thinking stay in the send bar: they
-         qualify the message about to leave. See "Bandeau de la conversation"
-         in app.js. -->
-    <div class="chat-strip hidden" id="chat-strip" role="toolbar" data-i18n-aria-label="chat.strip.label">
-      <!-- The agent's picture is its menu (2026-10-16): profile, files,
-           history, settings — openStripAgentMenu in app.js. -->
-      <button type="button" class="strip-avatar" id="strip-avatar" aria-haspopup="menu" aria-expanded="false" data-i18n-aria-label="chat.strip.agent" data-i18n-title="chat.strip.agent"></button>
-      <!-- What answers: the AI provider of the agent's account, then the
-           model; a click opens the list of models (renderModelPicker). -->
-      <div class="chat-menu-anchor strip-model">
-        <button type="button" id="model-picker-btn" class="strip-model-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-picker">
-          <span class="strip-model-provider" id="model-picker-provider"></span>
-          <span class="strip-model-sep" aria-hidden="true">—</span>
-          <span class="strip-model-name" id="model-picker-label" data-i18n="chat.model"></span>
-          <svg class="strip-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
-        </button>
-        <!-- The provider first (the agent's AI account, renderProviderPicker),
-             then the models of that provider. -->
-        <div class="chat-pop model-pop hidden" id="model-pop" role="dialog" data-i18n-aria-label="chat.model">
-          <span class="pop-label" data-i18n="chat.provider"></span>
-          <div class="provider-picker" id="provider-picker" role="radiogroup" data-i18n-aria-label="chat.provider"></div>
-          <div class="pop-sep"></div>
-          <span class="pop-label" data-i18n="chat.model"></span>
-          <div class="model-picker" id="model-picker"></div>
-          <p class="pop-note" id="model-note"></p>
-        </div>
-      </div>
-
-      <div class="strip-actions">
-        <!-- The context gauge (2026-12-18, web/context-gauge.js): its icon is
-             a bar, how full the model's context is — green, yellow, orange,
-             red —; a click shows what fills it, as the engine says it. -->
-        <div class="chat-menu-anchor strip-context">
-          <button type="button" class="strip-btn strip-context-btn" id="strip-context-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="strip-context-pop">
-            <span class="context-gauge" id="strip-context-bar" data-level="none" aria-hidden="true"><span></span></span>
-            <span class="strip-context-percent" id="strip-context-percent" aria-hidden="true"></span>
-          </button>
-          <div class="chat-pop context-pop hidden" id="strip-context-pop" role="dialog" data-i18n-aria-label="chat.context.label"></div>
-        </div>
-        <!-- One control, two functions (2026-10-16): Sessions opens the list
-             of the agent's sessions — the active ones, to move between them
-             or open one in its own window (2026-11-02), the archived ones to
-             resume —; "+" starts a new session beside the others. The pages
-             of the agent (files, history, settings) are in the picture's menu. -->
-        <div class="chat-menu-anchor strip-split">
-          <button type="button" class="strip-btn strip-split-main" id="strip-session-btn" style="--hue-light: #4f46e5; --hue-dark: #a5b4fc" aria-haspopup="true" aria-expanded="false" aria-controls="strip-session-pop" data-i18n-title="chat.strip.sessions.tip" data-i18n-aria-label="chat.strip.sessions">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,42H40A14,14,0,0,0,26,56V200a14,14,0,0,0,14,14H216a14,14,0,0,0,14-14V56A14,14,0,0,0,216,42Zm2,158a2,2,0,0,1-2,2H40a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2H216a2,2,0,0,1,2,2ZM182,96a6,6,0,0,1-6,6H80a6,6,0,0,1,0-12h96A6,6,0,0,1,182,96Zm0,32a6,6,0,0,1-6,6H80a6,6,0,0,1,0-12h96A6,6,0,0,1,182,128Zm0,32a6,6,0,0,1-6,6H80a6,6,0,0,1,0-12h96A6,6,0,0,1,182,160Z"/></g></svg>
-            <span class="strip-split-label" data-i18n="chat.strip.sessions"></span>
-            <svg class="strip-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
-          </button>
-          <button type="button" class="strip-btn strip-split-side" id="new-session-btn" style="--hue-light: #4f46e5; --hue-dark: #a5b4fc" data-i18n-title="chat.session.new" data-i18n-aria-label="chat.session.new">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
-          </button>
-          <div class="chat-pop hidden" id="strip-session-pop" role="menu" data-i18n-aria-label="chat.strip.sessions">
-            <span class="pop-label" data-i18n="chat.session.open"></span>
-            <div class="strip-sessions" id="strip-sessions-active"></div>
-            <span class="pop-label" data-i18n="chat.session.resume"></span>
-            <div class="strip-sessions" id="strip-sessions"></div>
-            <button type="button" class="pop-item pop-link" id="sessions-menu-btn" role="menuitem" data-i18n="chat.session.all"></button>
-            <div class="pop-sep"></div>
-            <!-- Compacts in place, as Claude Code's /compact: the engine
-                 summarises, the session goes on from that summary. -->
-            <button type="button" class="pop-item" id="compact-session-btn" role="menuitem">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M198,136a6,6,0,0,1-6,6H64a6,6,0,0,1,0-12H192A6,6,0,0,1,198,136Zm34-54H24a6,6,0,0,0,0,12H232a6,6,0,0,0,0-12Zm-80,96H104a6,6,0,0,0,0,12h48a6,6,0,0,0,0-12Z"/></g></svg>
-              <span data-i18n-html="chat.session.compactHtml"></span>
-            </button>
-            <div class="pop-sep"></div>
-            <!-- The setting is kept on the agent: it holds for its next
-                 conversations too, and the thread's banner recalls it. -->
-            <label class="pop-toggle" id="auto-approve-label" data-i18n-title="chat.autoApprove.tip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208,42H48A14,14,0,0,0,34,56v56c0,51.94,25.12,83.4,46.2,100.64,22.73,18.6,45.27,24.89,46.22,25.15a6,6,0,0,0,3.16,0c.95-.26,23.49-6.55,46.22-25.15C196.88,195.4,222,163.94,222,112V56A14,14,0,0,0,208,42Zm2,70c0,37.76-13.94,68.39-41.44,91.06A131.17,131.17,0,0,1,128,225.72a130.94,130.94,0,0,1-40.56-22.66C59.94,180.39,46,149.76,46,112V56a2,2,0,0,1,2-2H208a2,2,0,0,1,2,2ZM172.24,99.76a6,6,0,0,1,0,8.48l-56,56a6,6,0,0,1-8.48,0l-24-24a6,6,0,0,1,8.48-8.48L112,151.51l51.76-51.75A6,6,0,0,1,172.24,99.76Z"/></g></svg>
-              <span data-i18n="chat.autoApprove"></span>
-              <input type="checkbox" id="auto-approve-checkbox" />
-              <span class="switch" aria-hidden="true"></span>
-            </label>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <div class="chat-messages-wrap" id="chat-messages-wrap">
       <div class="chat-messages" id="chat-messages" data-i18n-data-empty="chat.empty"></div>
     </div>
 
-    <!-- Pied de la conversation. Fond transparent : les messages défilent
-         DERRIÈRE, et un dégradé les estompe au passage plutôt qu'une barre
-         opaque qui couperait la page en deux.
-
-         Une seule zone, pleine largeur : le champ de saisie occupe le haut,
-         les commandes se rangent dessous — sessions et pièces jointes à
-         gauche, le modèle employé à droite. Le champ n'a plus à partager sa
-         ligne avec des boutons, il peut donc grandir avec le texte. -->
-    <!-- ---- The send bar ----
-         The most visible piece of the page: a full, raised surface, ringed by
-         the accent, on a base that keeps it apart from the thread. At the
-         left what will answer the message (effort, thinking); at the right
-         the attachment, then Send. -->
+    <!-- ---- The send box (2026-12-20, style G) ----
+         The conversation has no band above its thread any more: what it
+         held lives in and under the box. The box is one line — the "+" at
+         its left (a file, the agent's rights and competences, the sessions,
+         Compact, the agent's pages: web/composer-menu.js), the field, then
+         the goal and Send. Under the box, outside it: the model in bold
+         with its settings and the AI provider under it (a click opens the
+         choice of the account, the model, the effort and the thinking),
+         the work folder, and the context gauge at the right. -->
     <form id="chat-form" class="chat-input-bar">
       <div class="chat-composer">
         <!-- The files of the message (2026-11-04, style C « Plateau »):
@@ -3134,6 +3073,9 @@
           <span data-i18n="chat.files.drop"></span>
         </div>
         <div id="attachment-list" class="attachment-list hidden"></div>
+        <!-- Recordings turned into text (2026-12-21, web/voice-note.js): each
+             may still leave with the message as a sound. -->
+        <div id="voice-offers" class="voice-offers hidden"></div>
         <!-- Up and down the thread (2026-10-16): two round buttons floating
              at the left of the box, top above bottom, each shown only while
              there is somewhere to go (updateChatScrollArrows). With a mouse
@@ -3148,71 +3090,84 @@
           </button>
         </div>
         <input type="file" id="file-input" multiple hidden />
-        <!-- Le rappel clavier a quitté le texte d'invite : lu une fois, il
-             encombrait ensuite chaque visite. Il reste dans l'infobulle. -->
-        <textarea id="chat-input" rows="1" data-i18n-placeholder="chat.input.placeholder"
-                  data-i18n-title="chat.input.tip"></textarea>
-
-        <div class="chat-composer-actions">
-
-          <!-- The two settings of the model that will answer: pills always
-               shown, which SAY what applies. Each opens its list above the
-               bar. They only show when the chosen model offers them; the
-               model itself is chosen in the conversation's band. -->
-          <!-- The work folder of the conversation (2026-10-30, web/work-folder.js):
-               where the agent works — its own folder, or one the user chose. -->
-          <div class="chat-menu-anchor hidden" id="work-folder-anchor">
-            <button type="button" id="work-folder-btn" class="composer-pill work-folder-pill" aria-haspopup="true" aria-expanded="false" data-i18n-title="chat.workFolder.tip">
-              <span class="work-folder-glyph" id="work-folder-glyph" aria-hidden="true"></span>
-              <span class="pill-value" id="work-folder-value" data-i18n="chat.workFolder.own"></span>
-              <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
+        <div class="composer-line">
+          <button type="button" id="plus-btn" class="composer-plus" aria-haspopup="menu" aria-expanded="false" data-i18n-title="chat.plus.tip" data-i18n-aria-label="chat.plus.tip">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+          </button>
+          <textarea id="chat-input" rows="1" data-i18n-placeholder="chat.input.placeholder"
+                    data-i18n-title="chat.input.tip" enterkeyhint="send"></textarea>
+          <!-- In the field's place while a voice is recorded. -->
+          <div class="voice-bar hidden" id="voice-bar" role="group" data-i18n-aria-label="chat.voice.recording">
+            <button type="button" class="pill-icon-btn" id="voice-drop" data-i18n-title="chat.voice.drop" data-i18n-aria-label="chat.voice.drop"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg></button>
+            <span class="voice-dot" aria-hidden="true"></span>
+            <span class="voice-time" id="voice-time" role="timer"></span>
+            <canvas class="voice-level" id="voice-level" aria-hidden="true"></canvas>
+            <span class="voice-writing" id="voice-writing" role="status"></span>
+            <button type="button" class="pill-icon-btn" id="voice-keep" data-i18n-title="chat.voice.keep" data-i18n-aria-label="chat.voice.keep"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,76.24l-128,128a6,6,0,0,1-8.48,0l-56-56a6,6,0,0,1,8.48-8.48L96,191.51,219.76,67.76a6,6,0,0,1,8.48,8.48Z"/></g></svg></button>
+          </div>
+          <div class="composer-line-end">
+            <!-- The goal (2026-12-16, web/goal.js): lit, what is sent is the goal
+                 of the conversation; while one is under way, it unfolds its strip. -->
+            <button type="button" id="goal-btn" class="pill-icon-btn hidden" aria-pressed="false" data-i18n-title="chat.goal.give" data-i18n-aria-label="chat.goal.give">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z"/></g></svg>
+            </button>
+            <!-- A voice recording (2026-12-21, web/voice-note.js): kept, it joins the
+                 tray of files. Enter sends; no button does. -->
+            <button type="button" id="voice-btn" class="pill-icon-btn" data-i18n-title="chat.voice.record" data-i18n-aria-label="chat.voice.record">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,174a46.06,46.06,0,0,0,46-46V64a46,46,0,0,0-92,0v64A46.06,46.06,0,0,0,128,174ZM94,64a34,34,0,0,1,68,0v64a34,34,0,0,1-68,0Zm40,141.75V240a6,6,0,0,1-12,0V205.75A78.09,78.09,0,0,1,50,128a6,6,0,0,1,12,0,66,66,0,0,0,132,0,6,6,0,0,1,12,0A78.09,78.09,0,0,1,134,205.75Z"/></g></svg>
+            </button>
+            <!-- There while the agent works, and only then (setThinking). -->
+            <button type="button" id="stop-btn" class="pill-icon-btn hidden" data-i18n-title="chat.stop" data-i18n-aria-label="chat.stop">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M200,42H56A14,14,0,0,0,42,56V200a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V56A14,14,0,0,0,200,42Zm2,158a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2H200a2,2,0,0,1,2,2Z"/></g></svg>
             </button>
           </div>
-          <div class="chat-menu-anchor" id="reasoning-row-effort">
-            <button type="button" id="effort-btn" class="composer-pill" aria-haspopup="true" aria-expanded="false" aria-controls="effort-pop"
-                    data-i18n-title="chat.effort.tip">
-              <span class="pill-name" data-i18n="chat.effort"></span>
-              <span class="pill-value" id="effort-value"></span>
-              <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
-            </button>
-            <div class="chat-pop chat-pop--up hidden" id="effort-pop" role="menu" data-i18n-aria-label="chat.effort">
-              <span class="pop-label" data-i18n="chat.effort"></span>
-              <div class="pop-choices" id="effort-choices" role="radiogroup" data-i18n-aria-label="chat.effort"></div>
-              <p class="pop-note" data-i18n-html="chat.effort.noteHtml"></p>
-            </div>
-          </div>
-          <div class="chat-menu-anchor" id="reasoning-row-thinking">
-            <button type="button" id="thinking-btn" class="composer-pill" aria-haspopup="true" aria-expanded="false" aria-controls="thinking-pop"
-                    data-i18n-title="chat.thinking.tip">
-              <span class="pill-name" data-i18n="chat.thinking"></span>
-              <span class="pill-value" id="thinking-value"></span>
-              <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
-            </button>
-            <div class="chat-pop chat-pop--up hidden" id="thinking-pop" role="menu" data-i18n-aria-label="chat.thinking">
-              <span class="pop-label" data-i18n="chat.thinking"></span>
-              <div class="pop-choices" id="thinking-choices" role="radiogroup" data-i18n-aria-label="chat.thinking"></div>
-              <p class="pop-note" data-i18n="chat.thinking.note"></p>
-            </div>
-          </div>
+        </div>
+      </div>
 
-          <!-- The goal (2026-12-16, web/goal.js): lit, what is sent is the goal
-               of the conversation; while one is under way, it unfolds its strip. -->
-          <button type="button" id="goal-btn" class="pill-icon-btn hidden" aria-pressed="false" data-i18n-title="chat.goal.give" data-i18n-aria-label="chat.goal.give">
-            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M220.06,84a102.06,102.06,0,1,1-24.31-32.27l24-24a6,6,0,0,1,8.48,8.49l-96,96a6,6,0,1,1-8.48-8.49l29.39-29.4a42,42,0,1,0,16.78,31.24,6,6,0,1,1,12-.68A54,54,0,1,1,161.7,85.83l25.54-25.55a89.91,89.91,0,1,0,22,28.93A6,6,0,1,1,220.06,84Z"/></g></svg>
-          </button>
-          <!-- The attachment at the left of Send (2026-10-16): seen, and second to it. -->
-          <button type="button" id="attach-btn" class="pill-icon-btn" data-i18n-title="chat.attach" data-i18n-aria-label="chat.attach">
-            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M208.25,123.76a6,6,0,0,1,0,8.49l-82.06,82a54,54,0,0,1-76.36-76.39L149.1,37.14a38,38,0,1,1,53.77,53.72L103.59,191.54a22,22,0,1,1-31.15-31.09l83.28-84.67a6,6,0,0,1,8.56,8.42L81,168.91a10,10,0,1,0,14.11,14.18L194.35,82.4a26,26,0,1,0-36.74-36.8L58.33,146.28a42,42,0,1,0,59.37,59.44l82.06-82A6,6,0,0,1,208.25,123.76Z"/></g></svg>
-          </button>
-
-          <button type="submit" id="send-btn" class="pill-icon-btn" data-i18n-title="chat.send">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,116.24a6,6,0,0,1-8.48,0L134,54.49V216a6,6,0,0,1-12,0V54.49L60.24,116.24a6,6,0,0,1-8.48-8.48l72-72a6,6,0,0,1,8.48,0l72,72A6,6,0,0,1,204.24,116.24Z"/></g></svg>
-          </button>
-          <button type="button" id="stop-btn" class="pill-icon-btn hidden" data-i18n-title="chat.stop">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M200,42H56A14,14,0,0,0,42,56V200a14,14,0,0,0,14,14H200a14,14,0,0,0,14-14V56A14,14,0,0,0,200,42Zm2,158a2,2,0,0,1-2,2H56a2,2,0,0,1-2-2V56a2,2,0,0,1,2-2H200a2,2,0,0,1,2,2Z"/></g></svg>
+      <div class="chat-composer-foot" id="chat-composer-foot">
+        <!-- The work folder of the conversation (2026-10-30, web/work-folder.js):
+             where the agent works — its own folder, or one the user chose. -->
+        <div class="chat-menu-anchor hidden" id="work-folder-anchor">
+          <button type="button" id="work-folder-btn" class="composer-pill work-folder-pill" aria-haspopup="true" aria-expanded="false" data-i18n-title="chat.workFolder.tip">
+            <span class="work-folder-glyph" id="work-folder-glyph" aria-hidden="true"></span>
+            <span class="pill-value" id="work-folder-value" data-i18n="chat.workFolder.own"></span>
+            <svg class="pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M212.24,100.24l-80,80a6,6,0,0,1-8.48,0l-80-80a6,6,0,0,1,8.48-8.48L128,167.51l75.76-75.75a6,6,0,0,1,8.48,8.48Z"/></g></svg>
           </button>
         </div>
-
+        <span class="composer-foot-grow"></span>
+        <!-- What answers: the model in bold, its effort after it; the AI
+             account and the rest in its tooltip. -->
+        <div class="chat-menu-anchor composer-model" id="composer-model-anchor">
+          <button type="button" id="model-picker-btn" class="composer-model-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-pop">
+            <span class="composer-model-name" id="model-picker-label" data-i18n="chat.model"></span>
+            <span class="composer-model-settings" id="model-picker-settings"></span>
+          </button>
+          <!-- The account (a select box: its logo and its name), the models
+               of its provider, then the effort and the thinking. -->
+          <div class="chat-pop chat-pop--up model-pop hidden" id="model-pop" role="dialog" data-i18n-aria-label="chat.model">
+            <div class="provider-picker" id="provider-picker"></div>
+            <div class="model-picker" id="model-picker"></div>
+            <div class="model-reasoning" id="model-reasoning">
+              <div class="model-reasoning-row" id="reasoning-row-effort">
+                <span class="model-reasoning-name" data-i18n="chat.effort"></span>
+                <div class="seg-switch" id="effort-choices" role="radiogroup" data-i18n-aria-label="chat.effort"></div>
+              </div>
+              <div class="model-reasoning-row" id="reasoning-row-thinking">
+                <span class="model-reasoning-name" data-i18n="chat.thinking"></span>
+                <div class="seg-switch" id="thinking-choices" role="radiogroup" data-i18n-aria-label="chat.thinking"></div>
+              </div>
+            </div>
+            <p class="pop-note hidden" id="model-note"></p>
+          </div>
+        </div>
+        <!-- The context gauge (2026-12-18, web/context-gauge.js): its icon is
+             a ring, how full the model's context is — green, yellow, orange,
+             red —; a click opens the menu of what fills it. -->
+        <div class="chat-menu-anchor composer-context">
+          <button type="button" class="composer-context-btn" id="context-gauge-btn" aria-haspopup="menu" aria-expanded="false">
+            <svg class="context-ring" id="context-gauge-ring" data-level="none" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle class="context-ring-track" cx="10" cy="10" r="8.25" /><circle class="context-ring-fill" cx="10" cy="10" r="8.25" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 10 10)" /></svg>
+          </button>
+        </div>
       </div>
     </form>
 
@@ -3226,32 +3181,31 @@
          "Agent profile" in app.js. -->
     <div class="profile-view hidden" id="profile-view">
       <div class="profile-scroll" id="profile-scroll">
-      <div class="page-bar" id="profile-bar">
-        <span class="page-bar-avatar" id="profile-bar-avatar" aria-hidden="true"></span>
-        <span class="page-bar-text" id="profile-bar-name"></span>
-        <span class="page-bar-meta" id="profile-bar-meta"></span>
-        <!-- The last audit (2026-10-15): its date and score, a click opens the report. -->
-        <button type="button" class="profile-audit-chip hidden" id="profile-audit-chip" data-i18n-title="profile.audit.last.tip"></button>
-        <div class="page-bar-actions">
-          <button type="button" class="secondary" id="profile-chat-btn" data-i18n-title="profile.chat.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,0,0,38.35,176.69L26.73,211.56a14,14,0,0,0,17.71,17.71l34.87-11.62A102,102,0,1,0,128,26Zm0,192a90,90,0,0,1-45.06-12.08,6.09,6.09,0,0,0-3-.81,6.2,6.2,0,0,0-1.9.31L40.65,217.88a2,2,0,0,1-2.53-2.53L50.58,178a6,6,0,0,0-.5-4.91A90,90,0,1,1,128,218Z"/></g></svg><span data-i18n="profile.chat"></span></button>
-          <button type="button" class="secondary" id="profile-audit-btn" data-i18n-title="profile.audit.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z"/></g></svg><span data-i18n="profile.audit"></span></button>
-          <button type="button" class="secondary" id="profile-settings-btn" data-i18n-title="profile.settings.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,82a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162ZM214,130.84c.06-1.89.06-3.79,0-5.68L229.33,106a6,6,0,0,0,1.11-5.29A105.34,105.34,0,0,0,219.76,74.9a6,6,0,0,0-4.53-3l-24.45-2.71q-1.93-2.07-4-4l-2.72-24.46a6,6,0,0,0-3-4.53,105.65,105.65,0,0,0-25.77-10.66A6,6,0,0,0,150,26.68l-19.2,15.37c-1.89-.06-3.79-.06-5.68,0L106,26.67a6,6,0,0,0-5.29-1.11A105.34,105.34,0,0,0,74.9,36.24a6,6,0,0,0-3,4.53L69.23,65.22q-2.07,1.94-4,4L40.76,72a6,6,0,0,0-4.53,3,105.65,105.65,0,0,0-10.66,25.77A6,6,0,0,0,26.68,106l15.37,19.2c-.06,1.89-.06,3.79,0,5.68L26.67,150.05a6,6,0,0,0-1.11,5.29A105.34,105.34,0,0,0,36.24,181.1a6,6,0,0,0,4.53,3l24.45,2.71q1.94,2.07,4,4L72,215.24a6,6,0,0,0,3,4.53,105.65,105.65,0,0,0,25.77,10.66,6,6,0,0,0,5.29-1.11L125.16,214c1.89.06,3.79.06,5.68,0l19.21,15.38a6,6,0,0,0,3.75,1.31,6.2,6.2,0,0,0,1.54-.2,105.34,105.34,0,0,0,25.76-10.68,6,6,0,0,0,3-4.53l2.71-24.45q2.07-1.93,4-4l24.46-2.72a6,6,0,0,0,4.53-3,105.49,105.49,0,0,0,10.66-25.77,6,6,0,0,0-1.11-5.29Zm-3.1,41.63-23.64,2.63a6,6,0,0,0-3.82,2,75.14,75.14,0,0,1-6.31,6.31,6,6,0,0,0-2,3.82l-2.63,23.63A94.28,94.28,0,0,1,155.14,218l-18.57-14.86a6,6,0,0,0-3.75-1.31h-.36a78.07,78.07,0,0,1-8.92,0,6,6,0,0,0-4.11,1.3L100.87,218a94.13,94.13,0,0,1-17.34-7.17L80.9,187.21a6,6,0,0,0-2-3.82,75.14,75.14,0,0,1-6.31-6.31,6,6,0,0,0-3.82-2l-23.63-2.63A94.28,94.28,0,0,1,38,155.14l14.86-18.57a6,6,0,0,0,1.3-4.11,78.07,78.07,0,0,1,0-8.92,6,6,0,0,0-1.3-4.11L38,100.87a94.13,94.13,0,0,1,7.17-17.34L68.79,80.9a6,6,0,0,0,3.82-2,75.14,75.14,0,0,1,6.31-6.31,6,6,0,0,0,2-3.82l2.63-23.63A94.28,94.28,0,0,1,100.86,38l18.57,14.86a6,6,0,0,0,4.11,1.3,78.07,78.07,0,0,1,8.92,0,6,6,0,0,0,4.11-1.3L155.13,38a94.13,94.13,0,0,1,17.34,7.17l2.63,23.64a6,6,0,0,0,2,3.82,75.14,75.14,0,0,1,6.31,6.31,6,6,0,0,0,3.82,2l23.63,2.63A94.28,94.28,0,0,1,218,100.86l-14.86,18.57a6,6,0,0,0-1.3,4.11,78.07,78.07,0,0,1,0,8.92,6,6,0,0,0,1.3,4.11L218,155.13A94.13,94.13,0,0,1,210.85,172.47Z"/></g></svg><span data-i18n="profile.settings"></span></button>
+      <!-- The head of the page (2026-12-22, style A): no toolbar nor band — the
+           logo of the AI provider, the AI account as the title, the model and
+           the last audit under it; at the right the actions, and what the
+           agent consumed today, in billed tokens. The logo and the model open
+           the conversation's own window of the model (#model-pop, placed in
+           #profile-model-anchor meanwhile). See "The head of the profile" in app.js. -->
+      <header class="profile-head" id="profile-head">
+        <button type="button" class="profile-head-logo" id="profile-head-logo" aria-haspopup="dialog" aria-controls="model-pop"></button>
+        <div class="profile-head-text">
+          <h1 class="page-head-title" id="profile-head-name"></h1>
+          <div class="profile-head-line">
+            <button type="button" class="ghost profile-pick" id="profile-pick-model" aria-haspopup="dialog" aria-expanded="false" aria-controls="model-pop"></button>
+            <!-- The last audit (2026-10-15): its date and score, a click opens the report. -->
+            <button type="button" class="ghost profile-audit-chip hidden" id="profile-audit-chip" data-i18n-title="profile.audit.last.tip"></button>
+          </div>
         </div>
-      </div>
-      <!-- The header band (2026-11-24, style D2):
-           from one edge of the page to the other under the bar — the engine
-           (the AI account and the model, a button each) and what the agent
-           consumed, in billed tokens — on the banner's ground. See "The
-           header band" in app.js. -->
-      <section class="profile-head" id="profile-head">
-        <div class="profile-head-engine" id="profile-head-engine"></div>
-        <i class="profile-head-sep" aria-hidden="true"></i>
-        <div class="profile-head-usage" id="profile-head-usage"></div>
-        <!-- The band's ground: the System page's banner, or a picture of the
-             user's (POST /api/agents/:id/banner), chosen from this button. -->
-        <button type="button" class="profile-head-bg" id="profile-banner-btn" data-i18n-title="profile.banner.change" data-i18n-aria-label="profile.banner.change"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,144v64a6,6,0,0,1-6,6H40a6,6,0,0,1-6-6V144a6,6,0,0,1,12,0v58H210V144a6,6,0,0,1,12,0ZM92.24,76.24,122,46.49V144a6,6,0,0,0,12,0V46.49l29.76,29.75a6,6,0,0,0,8.48-8.48l-40-40a6,6,0,0,0-8.48,0l-40,40a6,6,0,0,0,8.48,8.48Z"/></g></svg></button>
-        <input type="file" id="profile-banner-input" accept="image/png,image/jpeg" hidden />
-      </section>
+        <div class="profile-head-end">
+          <div class="profile-head-actions">
+            <button type="button" class="secondary" id="profile-chat-btn" data-i18n-title="profile.chat.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26A102,102,0,0,0,38.35,176.69L26.73,211.56a14,14,0,0,0,17.71,17.71l34.87-11.62A102,102,0,1,0,128,26Zm0,192a90,90,0,0,1-45.06-12.08,6.09,6.09,0,0,0-3-.81,6.2,6.2,0,0,0-1.9.31L40.65,217.88a2,2,0,0,1-2.53-2.53L50.58,178a6,6,0,0,0-.5-4.91A90,90,0,1,1,128,218Z"/></g></svg><span data-i18n="profile.chat"></span></button>
+            <button type="button" class="secondary" id="profile-audit-btn" data-i18n-title="profile.audit.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z"/></g></svg><span data-i18n="profile.audit"></span></button>
+            <button type="button" class="secondary" id="profile-settings-btn" data-i18n-title="profile.settings.tip"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,82a46,46,0,1,0,46,46A46.06,46.06,0,0,0,128,82Zm0,80a34,34,0,1,1,34-34A34,34,0,0,1,128,162ZM214,130.84c.06-1.89.06-3.79,0-5.68L229.33,106a6,6,0,0,0,1.11-5.29A105.34,105.34,0,0,0,219.76,74.9a6,6,0,0,0-4.53-3l-24.45-2.71q-1.93-2.07-4-4l-2.72-24.46a6,6,0,0,0-3-4.53,105.65,105.65,0,0,0-25.77-10.66A6,6,0,0,0,150,26.68l-19.2,15.37c-1.89-.06-3.79-.06-5.68,0L106,26.67a6,6,0,0,0-5.29-1.11A105.34,105.34,0,0,0,74.9,36.24a6,6,0,0,0-3,4.53L69.23,65.22q-2.07,1.94-4,4L40.76,72a6,6,0,0,0-4.53,3,105.65,105.65,0,0,0-10.66,25.77A6,6,0,0,0,26.68,106l15.37,19.2c-.06,1.89-.06,3.79,0,5.68L26.67,150.05a6,6,0,0,0-1.11,5.29A105.34,105.34,0,0,0,36.24,181.1a6,6,0,0,0,4.53,3l24.45,2.71q1.94,2.07,4,4L72,215.24a6,6,0,0,0,3,4.53,105.65,105.65,0,0,0,25.77,10.66,6,6,0,0,0,5.29-1.11L125.16,214c1.89.06,3.79.06,5.68,0l19.21,15.38a6,6,0,0,0,3.75,1.31,6.2,6.2,0,0,0,1.54-.2,105.34,105.34,0,0,0,25.76-10.68,6,6,0,0,0,3-4.53l2.71-24.45q2.07-1.93,4-4l24.46-2.72a6,6,0,0,0,4.53-3,105.49,105.49,0,0,0,10.66-25.77,6,6,0,0,0-1.11-5.29Zm-3.1,41.63-23.64,2.63a6,6,0,0,0-3.82,2,75.14,75.14,0,0,1-6.31,6.31,6,6,0,0,0-2,3.82l-2.63,23.63A94.28,94.28,0,0,1,155.14,218l-18.57-14.86a6,6,0,0,0-3.75-1.31h-.36a78.07,78.07,0,0,1-8.92,0,6,6,0,0,0-4.11,1.3L100.87,218a94.13,94.13,0,0,1-17.34-7.17L80.9,187.21a6,6,0,0,0-2-3.82,75.14,75.14,0,0,1-6.31-6.31,6,6,0,0,0-3.82-2l-23.63-2.63A94.28,94.28,0,0,1,38,155.14l14.86-18.57a6,6,0,0,0,1.3-4.11,78.07,78.07,0,0,1,0-8.92,6,6,0,0,0-1.3-4.11L38,100.87a94.13,94.13,0,0,1,7.17-17.34L68.79,80.9a6,6,0,0,0,3.82-2,75.14,75.14,0,0,1,6.31-6.31,6,6,0,0,0,2-3.82l2.63-23.63A94.28,94.28,0,0,1,100.86,38l18.57,14.86a6,6,0,0,0,4.11,1.3,78.07,78.07,0,0,1,8.92,0,6,6,0,0,0,4.11-1.3L155.13,38a94.13,94.13,0,0,1,17.34,7.17l2.63,23.64a6,6,0,0,0,2,3.82,75.14,75.14,0,0,1,6.31,6.31,6,6,0,0,0,3.82,2l23.63,2.63A94.28,94.28,0,0,1,218,100.86l-14.86,18.57a6,6,0,0,0-1.3,4.11,78.07,78.07,0,0,1,0,8.92,6,6,0,0,0,1.3,4.11L218,155.13A94.13,94.13,0,0,1,210.85,172.47Z"/></g></svg><span data-i18n="profile.settings"></span></button>
+          </div>
+          <div class="profile-head-usage" id="profile-head-usage"></div>
+        </div>
+      </header>
       <div class="profile-page" id="profile-page">
         <section class="profile-tree" aria-labelledby="profile-tree-title">
           <h3 class="profile-section-title" id="profile-tree-title" data-i18n="profile.tree.title"></h3>
@@ -3259,18 +3213,10 @@
         </section>
       </div>
       </div>
-      <!-- Writing here starts a NEW conversation: the window becomes the
-           conversation, on a fresh session (sendFromProfile). The bar is the
-           conversation's, fixed at the foot of the page. -->
-      <form class="chat-input-bar profile-composer-bar" id="profile-composer">
-        <div class="chat-composer">
-          <textarea id="profile-input" rows="1" spellcheck="true" data-i18n-aria-label="profile.composer.label"></textarea>
-          <div class="chat-composer-actions">
-            <span class="profile-composer-note" data-i18n="profile.composer.note"></span>
-            <button type="submit" id="profile-send-btn" class="pill-icon-btn" data-i18n-title="profile.composer.send" data-i18n-aria-label="profile.composer.send"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,116.24a6,6,0,0,1-8.48,0L134,54.49V216a6,6,0,0,1-12,0V54.49L60.24,116.24a6,6,0,0,1-8.48-8.48l72-72a6,6,0,0,1,8.48,0l72,72A6,6,0,0,1,204.24,116.24Z"/></g></svg></button>
-          </div>
-        </div>
-      </form>
+      <!-- Where the window of the model opens on this page: out of what scrolls. -->
+      <div class="chat-menu-anchor profile-model-anchor" id="profile-model-anchor"></div>
+      <!-- The send box of the conversation is moved here while a profile is
+           shown (takeComposer): what is sent starts a new conversation. -->
     </div>
 
     <!-- History of an agent: its conversations one at a time. Two rows stay
@@ -3482,33 +3428,25 @@
          split screen as on a phone. See "Services" in app.js. -->
     <div class="hub-view hidden" id="services-view">
 
-      <!-- Same shape as the Plugins page: one compact bar, then a table with
-           one row per connected service. -->
+      <!-- The Missions page's drawing (2026-12-22): the title and how many
+           services there are, the search and Add at the right, then the services as tiles, a section per category. -->
       <div class="hub-page" id="services-browse">
-        <div class="hub-bar page-bar">
-          <div class="hub-chips" id="services-filters" role="group" data-i18n-aria-label="common.show"></div>
-          <label class="hub-search hub-bar-search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-head-title" data-i18n="nav.services"></h1>
+            <p class="page-head-count" id="services-count"></p>
+          </div>
+          <label class="hub-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
             <input type="search" id="services-search" data-i18n-placeholder="services.find" data-i18n-aria-label="services.find" autocomplete="off" />
           </label>
-          <div class="hub-bar-actions">
-            <button type="button" class="hub-bar-icon" id="services-repos-btn" data-i18n-title="repos.title" data-i18n-aria-label="repos.title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26C75.29,26,34,49.72,34,80v96c0,30.28,41.29,54,94,54s94-23.72,94-54V80C222,49.72,180.71,26,128,26Zm0,12c44.45,0,82,19.23,82,42s-37.55,42-82,42S46,102.77,46,80,83.55,38,128,38Zm82,138c0,22.77-37.55,42-82,42s-82-19.23-82-42V154.79C62,171.16,92.37,182,128,182s66-10.84,82-27.21Zm0-48c0,22.77-37.55,42-82,42s-82-19.23-82-42V106.79C62,123.16,92.37,134,128,134s66-10.84,82-27.21Z"/></g></svg>
-            </button>
-          </div>
-        </div>
+          <button type="button" class="page-head-primary" id="add-service-btn" aria-haspopup="dialog">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+            <span data-i18n="common.add"></span>
+          </button>
+        </header>
         <p id="services-error" class="hub-error hidden"></p>
-        <div class="pill-bands" id="services-list"></div>
-        <!-- The page's foot (style B, 2026-10-28): what the page shows at the left, the ways to add at the right. -->
-        <div class="page-foot">
-          <span class="page-foot-meta" id="services-count"></span>
-          <div class="page-foot-actions">
-            <button class="page-foot-primary" type="button" id="add-service-btn">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
-              <span data-i18n="services.add"></span>
-            </button>
-          </div>
-        </div>
+        <div class="services-list" id="services-list"></div>
       </div>
 
       <div class="hub-page hub-detail hidden" id="service-config-view">
@@ -3875,38 +3813,34 @@
     </div>
 
     <!-- Actions ("Scheduled tasks" until 2026-10-22): those on a schedule and
-         those on an event of the journal, in one table with two views
-         (2026-10-16): the current actions and the finished ones (a past date,
-         a deleted agent). The bar says which one is shown, the chips switch,
-         every column sorts, and the finished ones go in one gesture. A click
-         on a row opens the window of the action — see "Actions" in app.js. -->
+         those on an event of the journal. Since 2026-12-22 the head of the
+         Missions page — the title and how many are current, the search and Add
+         at the right —, no toolbar nor foot, then a table per part: the
+         current actions and, when there are some, the finished ones (a past
+         date, a deleted agent), with the button that deletes them all. Every
+         column sorts; a click on a row opens the page of the action — see
+         "Actions" in app.js. -->
     <div class="services-view hidden" id="cron-view">
-      <div class="page-bar">
-        <span class="page-bar-text" id="cron-bar-title"></span>
-        <div class="hub-chips" id="cron-filters" role="group" data-i18n-aria-label="common.show"></div>
-        <div class="page-bar-actions">
-          <!-- On the finished view only; off while there is nothing to delete. -->
-          <button type="button" class="hidden" id="cron-purge-btn" data-i18n-title="cron.deleteFinished">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M216,50H174V40a22,22,0,0,0-22-22H104A22,22,0,0,0,82,40V50H40a6,6,0,0,0,0,12H50V208a14,14,0,0,0,14,14H192a14,14,0,0,0,14-14V62h10a6,6,0,0,0,0-12ZM94,40a10,10,0,0,1,10-10h48a10,10,0,0,1,10,10V50H94ZM194,208a2,2,0,0,1-2,2H64a2,2,0,0,1-2-2V62H194ZM110,104v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Zm48,0v64a6,6,0,0,1-12,0V104a6,6,0,0,1,12,0Z"/></g></svg>
-            <span class="page-bar-label" data-i18n="cron.deleteFinished"></span>
-          </button>
+      <header class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-head-title" data-i18n="nav.cron"></h1>
+          <p class="page-head-count" id="cron-count"></p>
         </div>
-      </div>
+        <label class="hub-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+          <input type="search" id="cron-search" data-i18n-placeholder="cron.find" data-i18n-aria-label="cron.find" autocomplete="off" />
+        </label>
+        <button type="button" class="page-head-primary" id="add-cron-btn">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+          <span data-i18n="common.add"></span>
+        </button>
+      </header>
       <div class="cron-page cron-page--table">
         <p id="cron-error" class="error hidden"></p>
         <!-- Shown only when the machine and this device are not in the same
              time zone: tasks run at the times of the machine. -->
         <p class="option-note option-warning hidden" id="cron-timezone"></p>
         <div class="cron-list" id="cron-list"></div>
-      </div>
-      <!-- The page's foot (style B, 2026-10-28): the way to add an action. -->
-      <div class="page-foot">
-        <div class="page-foot-actions">
-          <button type="button" class="page-foot-primary" id="add-cron-btn">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
-            <span class="page-bar-label" data-i18n="cron.new"></span>
-          </button>
-        </div>
       </div>
     </div>
 
@@ -3944,31 +3878,30 @@
     </div>
 
     <!-- Competences (web/skills.js): the skills an agent may load on demand.
-         Same page as Tools: one bar, one table; a detail page with the agents
-         that own the competence and its documentation. -->
+         The Integrations page's drawing (2026-12-22): the title and how many
+         there are, the search and Refresh at the right, then the competences
+         as tiles, by category, each with the pictures of its agents; a page
+         per competence with its documentation. -->
     <div class="hub-view hidden" id="skills-view">
       <div class="hub-page" id="skills-browse">
-        <!-- The bar (2026-10-14): the search at the left, Refresh at the right.
-             A refresh reads the repositories again and brings every competence
-             they offer, followed in the window of the Tools page. -->
-        <div class="hub-bar page-bar">
-          <label class="hub-search hub-bar-search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-head-title" data-i18n="nav.skills"></h1>
+            <p class="page-head-count" id="skills-count"></p>
+          </div>
+          <label class="hub-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
             <input type="search" id="skills-search" data-i18n-placeholder="skills.find" data-i18n-aria-label="skills.find" autocomplete="off" />
           </label>
-          <div class="hub-bar-actions">
-            <button type="button" class="page-bar-primary" id="skills-refresh-btn" data-i18n-title="skills.refresh" data-i18n-aria-label="skills.refresh">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z"/></g></svg>
-              <span data-i18n="common.refresh"></span>
-            </button>
-          </div>
-        </div>
+          <!-- Reads the repositories again and updates the competences here,
+               followed in a window (refreshSkillCatalogue). -->
+          <button type="button" class="secondary page-head-tool" id="skills-refresh-btn" data-i18n-title="skills.refresh" data-i18n-aria-label="skills.refresh">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z"/></g></svg>
+            <span class="page-head-tool-label" data-i18n="common.refresh"></span>
+          </button>
+        </header>
         <p id="skills-error" class="hub-error hidden"></p>
-        <div class="pill-bands" id="skills-list"></div>
-        <!-- The page's foot (style B, 2026-10-28): how many competences the page shows. -->
-        <div class="page-foot">
-          <span class="page-foot-meta" id="skills-count"></span>
-        </div>
+        <div class="skills-list" id="skills-list"></div>
       </div>
 
       <!-- One competence: here, or offered by a repository and not brought
@@ -4013,37 +3946,35 @@
     </div>
 
     <!-- Shortcuts (web/shortcuts.js): what the user keeps one click away —
-         a web link, an element of Allkin, a script an agent wrote. One bar,
-         then the Mosaïque of tiles (2026-10-22); the editor and the windows
-         of the runs are built by the script. -->
+         a web link, an element of Allkin, a script an agent wrote. The
+         Missions page's drawing (2026-12-22): the title and how many there
+         are, the search, how they are arranged and Add at the right, then the
+         shortcuts as tiles; the editor and the windows of the runs are built
+         by the script. -->
     <div class="hub-view hidden" id="shortcuts-view">
       <div class="hub-page" id="shortcuts-browse">
-        <div class="hub-bar page-bar">
-          <label class="hub-search hub-bar-search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-head-title" data-i18n="nav.shortcuts"></h1>
+            <p class="page-head-count" id="shortcuts-count"></p>
+          </div>
+          <label class="hub-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
             <input type="search" id="shortcuts-search" data-i18n-placeholder="shortcuts.find" data-i18n-aria-label="shortcuts.find" autocomplete="off" />
           </label>
-          <div class="hub-bar-actions">
-            <!-- How they are arranged: by section or in one set, the user's
-                 order or by name (openShortcutsOrganizeMenu). -->
-            <button type="button" class="secondary" id="shortcuts-organize-btn" aria-haspopup="menu" data-i18n-title="shortcuts.organize" data-i18n-aria-label="shortcuts.organize">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M40,86H74.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12H133.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12Zm64-24A18,18,0,1,1,86,80,18,18,0,0,1,104,62ZM216,170H197.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12h98.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12Zm-48,24a18,18,0,1,1,18-18A18,18,0,0,1,168,194Z"/></g></svg>
-              <span class="page-bar-label" data-i18n="shortcuts.organize"></span>
-            </button>
-          </div>
-        </div>
+          <!-- By section or in one set, the user's order or by name
+               (openShortcutsOrganizeMenu). -->
+          <button type="button" class="secondary page-head-tool" id="shortcuts-organize-btn" aria-haspopup="menu" data-i18n-title="shortcuts.organize" data-i18n-aria-label="shortcuts.organize">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M40,86H74.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12H133.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12Zm64-24A18,18,0,1,1,86,80,18,18,0,0,1,104,62ZM216,170H197.4a30,30,0,0,0-58.8,0H40a6,6,0,0,0,0,12h98.6a30,30,0,0,0,58.8,0H216a6,6,0,0,0,0-12Zm-48,24a18,18,0,1,1,18-18A18,18,0,0,1,168,194Z"/></g></svg>
+            <span class="page-head-tool-label" data-i18n="shortcuts.organize"></span>
+          </button>
+          <button type="button" class="page-head-primary" id="shortcut-new-btn" aria-haspopup="menu">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+            <span data-i18n="common.add"></span>
+          </button>
+        </header>
         <p id="shortcuts-error" class="hub-error hidden"></p>
-        <div class="pill-bands" id="shortcuts-list"></div>
-        <!-- The page's foot (style B, 2026-10-28): what the page shows at the left, the ways to add at the right. -->
-        <div class="page-foot">
-          <span class="page-foot-meta" id="shortcuts-count"></span>
-          <div class="page-foot-actions">
-            <button type="button" class="page-foot-primary" id="shortcut-new-btn" aria-haspopup="menu">
-              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
-              <span class="page-bar-label" data-i18n="shortcuts.new"></span>
-            </button>
-          </div>
-        </div>
+        <div class="shortcuts-list" id="shortcuts-list"></div>
       </div>
     </div>
 
@@ -4051,29 +3982,25 @@
          the sheets to send and the missions sent. Each sheet opens in its own
          window (#mission-view). -->
     <div class="services-view hidden" id="missions-view">
-      <div class="page-bar">
+      <!-- In place of the toolbar (2026-12-21, style C « Grand titre »): the
+           page's title, how many are in progress under it, the search and Add
+           at the right (the search under the title on a phone). No foot. -->
+      <header class="page-head missions-head">
+        <div class="page-head-text">
+          <h1 class="page-head-title" data-i18n="nav.missions"></h1>
+          <p class="page-head-count" id="missions-head-count"></p>
+        </div>
         <label class="hub-search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
           <input type="search" id="missions-search" data-i18n-placeholder="mission.search" data-i18n-aria-label="mission.search" autocomplete="off" />
         </label>
-      </div>
+        <button type="button" class="page-head-primary" id="mission-add-btn" aria-haspopup="dialog">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+          <span data-i18n="common.add"></span>
+        </button>
+      </header>
       <div class="cron-page missions-page">
         <div class="missions-list" id="missions-list"></div>
-      </div>
-      <!-- The page's foot (style B, 2026-10-28): the counters, the way to write a mission. -->
-      <div class="page-foot">
-        <p class="page-foot-meta" id="missions-count"></p>
-        <div class="page-foot-actions">
-          <!-- A mission written by a form (2026-12-20): the forms there are. -->
-          <button type="button" class="secondary" id="mission-models-btn" aria-haspopup="menu">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H128a6,6,0,0,1,0-12h88A6,6,0,0,1,222,128ZM128,70h88a6,6,0,0,0,0-12H128a6,6,0,0,0,0,12Zm88,116H128a6,6,0,0,0,0,12h88a6,6,0,0,0,0-12ZM83.76,43.76,56,71.51,44.24,59.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,135.51,44.24,123.76a6,6,0,1,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Zm0,64L56,199.51,44.24,187.76a6,6,0,0,0-8.48,8.48l16,16a6,6,0,0,0,8.48,0l32-32a6,6,0,0,0-8.48-8.48Z"/></g></svg>
-            <span class="page-bar-label" data-i18n="mission.models"></span>
-          </button>
-          <button type="button" class="page-foot-primary" id="new-mission-btn">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
-            <span class="page-bar-label" data-i18n="mission.new"></span>
-          </button>
-        </div>
       </div>
     </div>
 
@@ -4151,8 +4078,8 @@
          this order. The question — a field that sends it to an agent holding
          the competence "Allkin administration", chosen at the head of the
          field (style E « Question »); with no such
-         agent, the offer to give the competence to one —; the keyboard
-         shortcuts; and, in the page bar, three buttons — the documentation
+         agent, the offer to give the competence to one —; the commands of a
+         conversation; the keyboard shortcuts; and, in the page bar, three buttons — the documentation
          and the forum, each in a tab of Allkin, and the project on GitHub, in
          the browser (their addresses: allkin.config.json, "support", read
          from GET /api/support). See "The Help page" in app.js. -->
@@ -4199,6 +4126,10 @@
           </p>
         </section>
 
+        <!-- The commands typed in the send box: renderSlashHelp, slash-commands.js. -->
+        <h3 class="hp-label" id="help-commands" data-i18n="help.commands"></h3>
+        <div class="hp-shortcuts-group" id="help-commands-list"></div>
+
         <h3 class="hp-label" id="help-shortcuts" data-i18n="help.shortcuts"></h3>
         <div class="hp-shortcuts" id="help-shortcuts-list"></div>
 
@@ -4213,37 +4144,27 @@
          and plugins-store.ts. -->
     <div class="hub-view hidden" id="plugins-view">
 
-      <!-- One compact bar: search, actions. Below, the integrations
-           installed here as tiles (2026-11-03; a table of everything the
-           repositories offered until then): what the repositories offer is
-           in the window of the Add button (openPluginBrowser). -->
+      <!-- The Missions page's drawing (2026-12-22): the title and how many
+           integrations are installed here, the search and Add at the right,
+           then the integrations as tiles. What the repositories offer is in
+           the window of the Add button (openPluginBrowser). -->
       <div class="hub-page" id="plugins-browse">
-        <div class="hub-bar page-bar">
-          <label class="hub-search hub-bar-search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
+        <header class="page-head">
+          <div class="page-head-text">
+            <h1 class="page-head-title" data-i18n="nav.plugins"></h1>
+            <p class="page-head-count" id="plugins-count"></p>
+          </div>
+          <label class="hub-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M228.24,219.76l-51.38-51.38a86.15,86.15,0,1,0-8.48,8.48l51.38,51.38a6,6,0,0,0,8.48-8.48ZM38,112a74,74,0,1,1,74,74A74.09,74.09,0,0,1,38,112Z"/></g></svg>
             <input type="search" id="plugins-search" data-i18n-placeholder="plugins.find" data-i18n-aria-label="plugins.find" autocomplete="off" />
           </label>
-          <div class="hub-bar-actions">
-            <button type="button" class="hidden" id="plugins-update-all-btn"></button>
-            <!-- The source of the catalogue and its freshness live in the tooltip: a line nobody reads twice. -->
-            <button type="button" class="hub-bar-icon" id="plugins-repos-btn" data-i18n-title="repos.title" data-i18n-aria-label="repos.title">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M128,26C75.29,26,34,49.72,34,80v96c0,30.28,41.29,54,94,54s94-23.72,94-54V80C222,49.72,180.71,26,128,26Zm0,12c44.45,0,82,19.23,82,42s-37.55,42-82,42S46,102.77,46,80,83.55,38,128,38Zm82,138c0,22.77-37.55,42-82,42s-82-19.23-82-42V154.79C62,171.16,92.37,182,128,182s66-10.84,82-27.21Zm0-48c0,22.77-37.55,42-82,42s-82-19.23-82-42V106.79C62,123.16,92.37,134,128,134s66-10.84,82-27.21Z"/></g></svg>
-            </button>
-            <button type="button" class="hub-bar-icon" id="plugins-refresh-btn" data-i18n-aria-label="plugins.refresh">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M238,56v48a6,6,0,0,1-6,6H184a6,6,0,0,1,0-12h32.55l-30.38-27.8c-.06-.06-.12-.13-.19-.19a82,82,0,1,0-1.7,117.65,6,6,0,0,1,8.24,8.73A93.46,93.46,0,0,1,128,222h-1.28A94,94,0,1,1,194.37,61.4L226,90.35V56a6,6,0,1,1,12,0Z"/></g></svg>
-            </button>
-          </div>
-        </div>
+          <button type="button" class="page-head-primary" id="plugins-add-btn" aria-haspopup="dialog">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg>
+            <span data-i18n="common.add"></span>
+          </button>
+        </header>
         <p id="plugins-error" class="hub-error hidden"></p>
-        <div class="pl-mosaic" id="plugins-list"></div>
-        <!-- The page's foot (style B, 2026-10-28): what the page shows at the left, the ways to add at the right. -->
-        <div class="page-foot">
-          <span class="page-foot-meta" id="plugins-count"></span>
-          <div class="page-foot-actions">
-            <!-- Add (2026-11-03): the window of what the repositories offer, a list and the sheet of the chosen one. -->
-            <button class="page-foot-primary" type="button" id="plugins-add-btn" data-i18n-title="plugins.add.tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M222,128a6,6,0,0,1-6,6H134v82a6,6,0,0,1-12,0V134H40a6,6,0,0,1,0-12h82V40a6,6,0,0,1,12,0v82h82A6,6,0,0,1,222,128Z"/></g></svg><span data-i18n="plugins.add"></span></button>
-          </div>
-        </div>
+        <div class="plugins-list" id="plugins-list"></div>
       </div>
 
       <!-- An installed plugin. -->
@@ -4656,17 +4577,6 @@
 
 
 
-<template id="session-row-template">
-  <div class="session-row">
-    <div class="session-row-text">
-      <span class="session-row-title"></span>
-      <span class="session-row-date"></span>
-    </div>
-    <span class="session-row-badge"></span>
-    <div class="session-row-actions"></div>
-  </div>
-</template>
-
 <!-- Mise à jour en cours : une modale sans échappatoire (ni croix, ni clic sur
      le fond, ni Échap). Couper une mise à jour au milieu laisserait le dépôt
      entre deux états ; puisqu'on ne sait pas l'annuler, on ne propose pas de
@@ -4829,16 +4739,13 @@
 </template>
 
 <template id="sessions-dialog-template">
-  <div class="modal-backdrop">
-    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="sessions-dialog-title">
-      <div class="modal-head"><h2 class="modal-title" id="sessions-dialog-title" data-i18n="sessions.title"></h2><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
-      <div class="modal-body">
-      <p class="dim" data-i18n="sessions.text"></p>
-      <div class="session-list" id="sessions-dialog-list"></div>
-      <p id="sessions-dialog-error" class="error hidden"></p>
-      </div>
+  <div class="modal-backdrop sw-backdrop">
+    <div class="modal modal-wide sw" role="dialog" aria-modal="true" aria-labelledby="sessions-dialog-title">
+      <div class="modal-head"><span class="modal-icon" aria-hidden="true"></span><h2 class="modal-title" id="sessions-dialog-title"></h2><span class="modal-head-meta"></span><button type="button" class="secondary modal-close modal-cancel" data-i18n-title="common.close" data-i18n-aria-label="common.close"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><g transform="scale(0.09375)" fill="currentColor" stroke="none"><path d="M204.24,195.76a6,6,0,1,1-8.48,8.48L128,136.49,60.24,204.24a6,6,0,0,1-8.48-8.48L119.51,128,51.76,60.24a6,6,0,0,1,8.48-8.48L128,119.51l67.76-67.75a6,6,0,0,1,8.48,8.48L136.49,128Z"/></g></svg></button></div>
+      <div class="modal-body"></div>
       <div class="modal-foot">
-        <button type="button" class="secondary modal-cancel" data-i18n="common.close"></button>
+        <button type="button" class="secondary sw-cleanup modal-foot-aside" aria-haspopup="menu" disabled></button>
+        <button type="button" class="sw-new"></button>
       </div>
     </div>
   </div>
@@ -4948,6 +4855,8 @@
 <script src="/work-folder.js"></script>
 <script src="/goal.js"></script>
 <script src="/context-gauge.js"></script>
+<script src="/composer-menu.js"></script>
+<script src="/sessions-window.js"></script>
 <script src="/work-file.js"></script>
 <script src="/folder-watch.js"></script>
 <script src="/slash-commands.js"></script>
@@ -4959,9 +4868,13 @@
 <script src="/ssh.js"></script>
 <script src="/system.js"></script>
 <script src="/bubbles.js"></script>
+<script src="/updates.js"></script>
 <script src="/audio-player.js"></script>
+<script src="/voice-note.js"></script>
+<script src="/file-preview.js"></script>
 <script src="/machine.js"></script>
 <script src="/system-launcher.js"></script>
 <script src="/icon-picker.js"></script>
+<script src="/avatar-gallery.js"></script>
 </body>
 </html>

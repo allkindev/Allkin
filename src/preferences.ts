@@ -73,6 +73,10 @@ export interface Preferences {
    *  again (2026-11-16). Off by default: the sign-in address goes to the site,
    *  and whoever opens it may attach the machine to their own tailnet. */
   remoteTailscale: boolean;
+  /** The machine may be reached at its address on the site, https://<address>.ui.allk.in,
+   *  through the site's relay (relay-tunnel.ts, 2026-12-21). Off by default: it opens the
+   *  machine to whoever signs in to the account on the site. */
+  remoteAddress: boolean;
 }
 
 export interface ShortcutsView {
@@ -113,8 +117,8 @@ export const DEFAULTS: Preferences = {
   newAgentRights: {
     systemAccess: "none",
     canTalkToAgents: true,
-    showAgentExchanges: false,
-    showServiceCalls: false,
+    showAgentExchanges: true,
+    showServiceCalls: true,
     canBrowseWeb: false,
     canSchedule: false,
     servicesReadOnly: false,
@@ -133,6 +137,7 @@ export const DEFAULTS: Preferences = {
   shortcutsView: { group: "kind", sort: "custom" },
   remoteActions: false,
   remoteTailscale: false,
+  remoteAddress: false,
 };
 
 export const MAX_AWAKE_AGENTS = [0, 2, 3, 5, 10, 20] as const;
@@ -205,8 +210,8 @@ const DEFINITIONS: { [K in keyof Preferences]: Check<Preferences[K]> } = {
     {
       systemAccess: "none",
       canTalkToAgents: true,
-      showAgentExchanges: false,
-      showServiceCalls: false,
+      showAgentExchanges: true,
+      showServiceCalls: true,
       canBrowseWeb: false,
       canSchedule: false,
       servicesReadOnly: false,
@@ -251,6 +256,7 @@ const DEFINITIONS: { [K in keyof Preferences]: Check<Preferences[K]> } = {
   ),
   remoteActions: bool,
   remoteTailscale: bool,
+  remoteAddress: bool,
 };
 
 /** How long the preferences read from config.json are trusted: some are read

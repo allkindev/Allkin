@@ -1,3 +1,4 @@
+import { fetchAvatarPicture, listAvatarLibraries } from "../avatars-repo.js";
 import { createRequire } from "node:module";
 import { migrateRelations } from "../relations-migration.js";
 import { ClaudeLoginError, startClaudeLogin, submitClaudeLoginCode } from "./claude-login.js";
@@ -12,6 +13,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import rateLimit from "express-rate-limit";
 import multer from "multer";
 import { ZipArchive } from "archiver";
+import { ArchiveListingError, listArchive } from "../archive-listing.js";
 import { ARCHIVE_FORMATS, ArchiveError, createArchive, extractArchive, type ArchiveFormat } from "../agent-archive.js";
 import { parse as parseCookie, serialize as serializeCookie } from "cookie";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -112,7 +114,6 @@ import { parseTypedCommand } from "../engine-commands.js";
 import { parseGoalCommand, type GoalCommand } from "../goals-store.js";
 import type { GoalRefusal } from "../goal-tool.js";
 import { GoalError, type GoalRunner } from "./goals.js";
-import { resolveImageGen } from "../image-gen/index.js";
 import { CAPABILITY_IDS, capableProviderIds, isCapabilityId, modelChoice, providerFor, resolveCapability, servedCapabilities, type CapabilityId } from "../capabilities/index.js";
 import { SpeechError, speechProviderFor } from "../speech/index.js";
 import { capableServices, pluginService } from "../service-capabilities.js";
@@ -210,7 +211,7 @@ import {
 import { accountStatuses } from "../account-status.js";
 import { registerShortcutRoutes } from "./shortcut-routes.js";
 import { readMachineAccount, testAccountConnection } from "../anthropic-account.js";
-import { clearPluginUpdateNotifications, ignorePluginUpdate, ignoredPluginUpdate, notifyPluginUpdates, startPluginUpdateWatch } from "../plugin-update-watch.js";
+import { clearPluginUpdateNotifications, ignorePluginUpdate, ignoredPluginUpdate, notifyPluginUpdates, recordSkillUpdates, startPluginUpdateWatch } from "../plugin-update-watch.js";
 import { listWorkspaces, removeWorkspace, renameWorkspace, saveWorkspace, setWorkspaceAutoSave } from "../workspaces-store.js";
 import { forgetOpenTabs, readOpenTabs, writeOpenTabs } from "../open-tabs-store.js";
 import { provisionBundledPlugins, reinstallBundledPlugin } from "../bundled-plugins.js";
@@ -224,7 +225,6 @@ import {
 } from "../notifications-store.js";
 import {
   avatarExtForMimeType,
-  avatarPrompt,
   findAgentAvatar,
   findAgentBanner,
   MAX_AVATAR_BYTES,
@@ -287,7 +287,8 @@ import {
   type JournalTarget,
 } from "../journal.js";
 import { describeUserAgent } from "../user-agent.js";
-import { forgetSocket as forgetComputerSocket, handleComputerSocketMessage, listComputers, onComputersChanged } from "./computers.js";
+import { forgetSocket as forgetComputerSocket, getComputer, handleComputerSocketMessage, listComputers, onComputersChanged } from "./computers.js";
+import { cleanComputerText } from "../computers-protocol.js";
 import { registerBrowserRoutes } from "./browser-routes.js";
 import { journalSettingsChange } from "../settings-journal.js";
 import { accountState, startLink, pollLink, disconnect as disconnectAllkinAccount, refreshAccount, hasSubscriberAccess, AllkinAccountError } from "../allkin-account.js";
@@ -305,6 +306,7 @@ import {
   readMission,
   removeMissionFile,
   removeMissionHistoryEntry,
+  clearMissionHistory,
   summarize,
   updateMission,
   type Mission,
@@ -341,6 +343,7 @@ import { createFolderWatches } from "./folder-watch.js";
 import { clearWorkFile, createWorkFiles, getWorkFile, setWorkFile, WorkFileError } from "./work-file.js";
 import { registerMachineRoutes } from "./machine-routes.js";
 import { registerNetworkRoutes } from "./network.js";
+import { registerUpdatesRoutes } from "./updates-routes.js";
 import { registerSshRoutes } from "./ssh-routes.js";
 import { registerSystemRoutes } from "./system-routes.js";
 import { registerHomeRoutes } from "./home-routes.js";
@@ -396,11 +399,10 @@ import {
 import { isPluginWebPath, proxyPluginRequest, proxyPluginUpgrade, resolvePluginTarget } from "./plugin-proxy.js";
 import { checkForUpdate, readUpdateState, startUpdate, localVersion } from "./updater.js";
 import { PENDING, readValidation } from "../validation-status.js";
-import { readZipEntries } from "../zip-reader.js";
-import { execFile } from "node:child_process";
 import { AllkinFsError, listAllkinEntries, resolveAllkinPath } from "./allkin-fs.js";
 import { ensurePrivateDir } from "../private-dir.js";
-import { clearWorkFolder, getWorkFolder, listWorkFolderChoices, setWorkFolder, WorkFolderError } from "../work-folder.js";
+import { clearWorkFolder, getComputerFolder, getWorkFolder, listWorkFolderChoices, recentWorkFolders, setComputerFolder, setWorkFolder, WorkFolderError } from "../work-folder.js";
+import { computerFolderRefusal } from "../computer-folder.js";
 import { ALLKIN_SCOPE, allkinLock, allkinReadOnly, allkinRefusal, systemRefusesReading, type AllkinLock } from "../allkin-files.js";
 import { readDistributionConfig, requiresActivation, syncsSystemPassword, usesUserApiKey } from "../distribution.js";
 import { TERMS_VERSION, acceptsCurrentTerms, pendingTerms, termsAcceptance } from "../terms.js";
@@ -2368,6 +2370,16 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       "autoApproveFrom",
     ] as const;
     const avant = getAgent(req.params.agentId as string);
+    /* The window of the model, opened from the profile (2026-12-22): the model,
+       the effort and the thinking together and nothing else. Taken as the
+       conversation's window does — the live sessions follow, no worker is
+       stopped, a turn under way goes on. */
+    const asked = Object.keys(req.body ?? {});
+    if (avant && asked.length === 3 && ["model", "effort", "thinking"].every((key) => typeof req.body[key] === "string")) {
+      supervisor.setReasoning(avant.id, "", req.body.effort, req.body.thinking, req.body.model);
+      res.json({ agent: getAgent(avant.id), restarted: false });
+      return;
+    }
     const accountId: string | null | undefined =
       typeof req.body?.accountId === "string" ? req.body.accountId : req.body?.accountId === null ? null : undefined;
     if (accountId && !getAiAccount(accountId)) {
@@ -2606,36 +2618,6 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     res.sendFile(avatar.path, { dotfiles: "allow" }, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });
-  });
-
-  /* An avatar drawn by the image service (the agent's profile, 2026-10-13):
-     the picture goes back to the page, which has it framed and then saved by
-     the route above — nothing is written here. `text`: what the user wants,
-     optional. Uses one generation of the service's quota. */
-  app.post("/api/agents/:agentId/avatar/generate", requireValidIds("agentId"), async (req: Request, res: Response) => {
-    const agent = getAgent(req.params.agentId as string);
-    if (!agent) {
-      res.status(404).json({ error: t("http.agents.unknown") });
-      return;
-    }
-    const gen = resolveImageGen();
-    if (!gen) {
-      res.status(400).json({ error: t("http.settings.imageGen.notConfigured") });
-      return;
-    }
-    const wish = typeof req.body?.text === "string" ? req.body.text.trim().slice(0, 600) : "";
-    const started = Date.now();
-    try {
-      const image = await gen.provider.generate(gen.service, gen.model, { prompt: avatarPrompt(agent, wish), shape: "square" });
-      const mime = image.ext === "jpg" ? "image/jpeg" : `image/${image.ext}`;
-      res.json({
-        model: gen.model,
-        durationMs: Date.now() - started,
-        dataUrl: `data:${mime};base64,${image.bytes.toString("base64")}`,
-      });
-    } catch (error) {
-      res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
-    }
   });
 
   app.delete("/api/agents/:agentId/avatar", requireValidIds("agentId"), (req: Request, res: Response) => {
@@ -3817,6 +3799,45 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     }
   });
 
+  /* The gallery of avatars (2026-12-22): the libraries of the repositories,
+     their names in the user's language, and their pictures one by one. */
+  app.get("/api/avatars", async (_req: Request, res: Response) => {
+    try {
+      const language = currentLanguage();
+      const libraries = await listAvatarLibraries();
+      res.json({
+        libraries: libraries.map((l) => ({
+          id: l.id,
+          kind: l.kind,
+          name: l.locales[language] ?? l.name,
+          items: l.items.map((i) => ({
+            id: i.id,
+            name: i.locales[language] ?? i.name,
+            ground: i.ground ?? null,
+            url: `/api/avatars/${l.id}/${i.id}?v=${l.files.find((f) => f.path === i.file)?.sha256.slice(0, 12) ?? ""}`,
+          })),
+        })),
+      });
+    } catch (error) {
+      sendPluginError(res, error);
+    }
+  });
+
+  app.get("/api/avatars/:libraryId/:itemId", async (req: Request, res: Response) => {
+    try {
+      const picture = await fetchAvatarPicture(String(req.params.libraryId), String(req.params.itemId));
+      if (!picture) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader("Cache-Control", "private, max-age=86400");
+      res.setHeader("Content-Security-Policy", INERT_DOCUMENT_POLICY);
+      res.type(picture.type).send(picture.data);
+    } catch (error) {
+      sendPluginError(res, error);
+    }
+  });
+
   app.get("/api/plugin-catalogue/:pluginId/readme", async (req: Request, res: Response) => {
     try {
       res.json({ markdown: await fetchCatalogueReadme(String(req.params.pluginId)) });
@@ -4277,6 +4298,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
             for (const agent of listAgents()) if (agent.skillIds?.includes(id)) supervisor.stopAgent(agent.id);
           },
         );
+        recordSkillUpdates(tracking.sync.updated);
       }
       const installed = new Map(listSkills().map((k) => [k.id, k]));
       res.json({
@@ -5447,7 +5469,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
 
     // The work folder of the session (work-folder.ts) or its work file
     // (server/work-file.ts): the composer's pill.
-    const workFolder = agent.plugin ? null : getWorkFolder(agentId, sessionId);
+    const workFolder = conversationFolder(agent, sessionId);
     const workFile = agent.plugin ? null : getWorkFile(agentId, sessionId);
 
     res.json({ agent, sessionId, events, pendingApprovals, pendingForms, work, workFolder, workFile, goal: goals.view(agentId, sessionId), now: Date.now() });
@@ -5568,14 +5590,24 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
 
   // Each session with whether a turn of hers is in flight (2026-11-02): the
   // Sessions menu and window say which ones work while several run.
-  app.get("/api/agents/:agentId/sessions", requireValidIds("agentId"), (req: Request, res: Response) => {
-    const agentId = req.params.agentId as string;
+  /** The sessions of an agent and where each one stands: the agent at work in
+   *  it, how many replies wait to be read (2026-11-09: the green dot of its
+   *  row), and whether a cleanup must leave it — an active one at work, with a
+   *  reply not read or a goal under way. */
+  function sessionsWithState(agentId: string) {
     const working = new Set(supervisor.getWork(agentId).map((work) => work.sessionId));
     const sessions = listSessions(agentId);
-    // And how many replies wait to be read in each (2026-11-09): the green
-    // dot of a session's row, under its agent in the sidebar.
     const unread = unreadBySession(agentId, sessions);
-    res.json({ sessions: sessions.map((session) => ({ ...session, working: working.has(session.id), unread: unread.get(session.id) ?? 0 })) });
+    return sessions.map((session) => {
+      const state = { working: working.has(session.id), unread: unread.get(session.id) ?? 0 };
+      const held = session.status === "active" && (state.working || state.unread > 0 || goals.isOpen(agentId, session.id));
+      return { ...session, ...state, held };
+    });
+  }
+
+  app.get("/api/agents/:agentId/sessions", requireValidIds("agentId"), (req: Request, res: Response) => {
+    const agentId = req.params.agentId as string;
+    res.json({ sessions: sessionsWithState(agentId) });
   });
 
   // Answers a command waiting for approval from outside its conversation (the
@@ -5622,16 +5654,57 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     return { agentId, sessionId };
   }
 
+  /* A folder of one of the user's computers (computer-folder.ts, 2026-12-21):
+     chosen in the window of their system by Allkin Client, which gives its
+     `scope`. What the page says is checked for what can be — the right of the
+     agent, a computer reachable that serves folders, a folder that is not a
+     whole disk —; that the scope is real, the client says at each use. */
+  function setConversationComputerFolder(at: { agentId: string; sessionId: string }, body: Record<string, unknown>, res: Response): void {
+    const refuse = (status: number, code: "computerRight" | "computerUnreachable" | "not-absolute" | "too-wide" | "protected" | "not-found") =>
+      res.status(status).json({ error: t(`http.workFolder.${code}` as MessageKey), code });
+    if (!resolveRights(getAgent(at.agentId)).canUseComputers) return void refuse(403, "computerRight");
+    const computer = typeof body.computerId === "string" ? getComputer(body.computerId) : undefined;
+    if (!computer?.capabilities.folders) return void refuse(409, "computerUnreachable");
+    const scope = typeof body.scope === "string" && /^[A-Za-z0-9_-]{16,200}$/.test(body.scope) ? body.scope : "";
+    const path = cleanComputerText(body.path, 1_000);
+    if (!scope || !path || path !== body.path) return void refuse(400, "not-found");
+    const refusal = computerFolderRefusal(path, computer.os);
+    if (refusal) return void refuse(400, refusal);
+    const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+    const folder = setComputerFolder(at.agentId, at.sessionId, { computer: { id: computer.id, name: computer.name }, scope, name, path, mode: body.mode === "write" ? "write" : "read" });
+    appendHistoryEvent(resolveSessionFilePath(at.agentId, at.sessionId), {
+      type: "work_folder",
+      timestamp: folder.setAt,
+      workFolder: { path: folder.path, mode: folder.mode, computer: computer.name },
+    });
+    dropWorkFile(at.agentId, at.sessionId);
+    logEvent("session.folder.set", {
+      target: { kind: "session", id: at.sessionId, agentId: at.agentId },
+      data: { path: folder.path, mode: folder.mode, computer: computer.name },
+    });
+    res.json({ workFolder: folder });
+  }
+  /** The work folder of a conversation, of this machine or of a computer:
+   *  the second only while the agent may use the user's computers. */
+  function conversationFolder(agent: AgentMeta, sessionId: string) {
+    if (agent.plugin) return null;
+    return getWorkFolder(agent.id, sessionId) ?? (resolveRights(agent).canUseComputers ? getComputerFolder(agent.id, sessionId) : null);
+  }
+
   app.get("/api/agents/:agentId/sessions/:sessionId/work-folder", requireValidIds("agentId", "sessionId"), (req: Request, res: Response) => {
     const at = workFolderSession(req, res);
     if (!at) return;
-    res.json({ workFolder: getWorkFolder(at.agentId, at.sessionId) });
+    res.json({ workFolder: conversationFolder(getAgent(at.agentId)!, at.sessionId) });
   });
 
   app.put("/api/agents/:agentId/sessions/:sessionId/work-folder", requireValidIds("agentId", "sessionId"), (req: Request, res: Response) => {
     const at = workFolderSession(req, res);
     if (!at) return;
     const { path, mode } = req.body ?? {};
+    if (req.body?.place === "computer") {
+      setConversationComputerFolder(at, req.body as Record<string, unknown>, res);
+      return;
+    }
     let folder;
     try {
       folder = setWorkFolder(at.agentId, at.sessionId, typeof path === "string" ? path : "", mode === "read" ? "read" : "write");
@@ -5711,6 +5784,11 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     if (!at) return;
     dropWorkFile(at.agentId, at.sessionId);
     res.json({ workFile: null });
+  });
+
+  // The last folders used, whichever agent they were given to.
+  app.get("/api/work-folder/recent", (_req: Request, res: Response) => {
+    res.json({ folders: recentWorkFolders().map(({ path, mode }) => ({ path, mode })) });
   });
 
   // The folders of the server the picker shows: their names only, and why
@@ -5797,6 +5875,38 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       res.json({ ok: true });
     }
   );
+
+  // Deletes several sessions for good, in one go (the "Cleanup" of the
+  // Sessions window): each named with the date its list showed. An archived
+  // one goes unless it was resumed since; an active one only while nothing
+  // holds it (sessionsWithState). One that spoke since the list was read
+  // stays. Answers what was deleted.
+  app.post("/api/agents/:agentId/sessions/cleanup", requireValidIds("agentId"), (req: Request, res: Response) => {
+    const agentId = req.params.agentId as string;
+    const asked: unknown = req.body?.sessions;
+    const valid = (s: unknown): s is { id: string; status: string; updatedAt: string } => {
+      const { id, status, updatedAt } = (s ?? {}) as Record<string, unknown>;
+      return typeof id === "string" && isValidId(id) && (status === "active" || status === "closed") && typeof updatedAt === "string";
+    };
+    if (!Array.isArray(asked) || !asked.every(valid)) {
+      res.status(400).json({ error: t("http.common.invalidParameter", { name: "sessions" }) });
+      return;
+    }
+    const wanted = new Map(asked.map((s) => [s.id, s]));
+    const deleted = sessionsWithState(agentId)
+      .filter((session) => {
+        const seen = wanted.get(session.id);
+        return seen !== undefined && !session.held && seen.status === session.status && seen.updatedAt === session.updatedAt;
+      })
+      .map((session) => session.id);
+    for (const sessionId of deleted) {
+      goals.forget(agentId, sessionId);
+      supervisor.closeSession(agentId, sessionId);
+      deleteSessionPermanently(agentId, sessionId);
+      logEvent("session.deleted", { target: { kind: "session", id: sessionId, agentId } });
+    }
+    res.json({ deleted });
+  });
 
   // Resumes an archived session: it comes back out of the history beside the
   // agent's other active sessions, which stay as they are (2026-11-02: several
@@ -6147,13 +6257,56 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
   });
 
   /**
-   * What an archive holds, without extracting it: names and sizes. Zip
-   * through the central directory (zip-reader.ts), tar families through the
-   * system tar. Capped: a backup of thousands of files is listed, not read.
+   * What an archive holds, without extracting it: names and sizes
+   * (archive-listing.ts). Three more places below, for the preview of an
+   * attached file: an agent's folder, a mission's sheet, a file sent to the
+   * server and not to the agent yet.
    */
+  const archiveRefused = (res: Response, error: unknown): void => {
+    if (error instanceof ArchiveListingError) res.status(error.status).json({ error: error.message });
+    else res.status(fileErrorStatus(error, 500)).json({ error: fileErrorText(error) });
+  };
+
+  app.get("/api/agents/:agentId/data/archive", requireValidIds("agentId"), async (req: Request, res: Response) => {
+    try {
+      res.json(await listArchive(resolveDataPath(req.params.agentId as string, typeof req.query.path === "string" ? req.query.path : "")));
+    } catch (error) {
+      archiveRefused(res, error);
+    }
+  });
+
+  app.get("/api/missions/:missionId/files/:fileId/archive", async (req: Request, res: Response) => {
+    try {
+      const mission = readMission(req.params.missionId as string);
+      const file = mission?.files.find((f) => f.id === req.params.fileId);
+      if (!mission || !file) {
+        res.status(404).json({ error: t("http.files.notFound") });
+        return;
+      }
+      res.json(await listArchive(missionFilePath(mission.id, file)));
+    } catch (error) {
+      archiveRefused(res, error);
+    }
+  });
+
+  app.get("/api/uploads/:agentId/:sessionId/:uploadId/archive", requireValidIds("agentId", "sessionId", "uploadId"), async (req: Request, res: Response) => {
+    try {
+      const { agentId, sessionId, uploadId } = req.params as Record<string, string>;
+      // One file per upload, in a folder of its own.
+      const dir = join(UPLOADS_DIR, agentId as string, sessionId as string, uploadId as string);
+      const [name] = readdirSync(dir);
+      if (!name) {
+        res.status(404).json({ error: t("http.files.notFound") });
+        return;
+      }
+      res.json(await listArchive(join(dir, name)));
+    } catch (error) {
+      archiveRefused(res, error);
+    }
+  });
+
   app.get("/api/allkin/fs/archive", async (req: Request, res: Response) => {
     const path = typeof req.query.path === "string" ? req.query.path : "";
-    const MAX_ENTRIES = 2000;
     try {
       const filePath = resolveAllkinPath(path);
       // A secret, a file of the system, a socket: listed, never served.
@@ -6168,32 +6321,9 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       }
       // A refusal of the system, before tar says it in its own words.
       accessSync(filePath, fsConstants.R_OK);
-      const lower = filePath.toLowerCase();
-      let entries: Array<{ name: string; size: number; dir: boolean }> = [];
-      let format: string;
-      if (/\.(zip|allkin|jar|docx|xlsx|pptx|odt|ods|odp)$/.test(lower)) {
-        format = "zip";
-        entries = readZipEntries(filePath).map((e) => ({ name: e.name, size: e.size, dir: e.isDirectory }));
-      } else if (/\.(tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz)$/.test(lower)) {
-        format = "tar";
-        const out = await new Promise<string>((resolvePromise, reject) => {
-          execFile("tar", ["-tvf", filePath], { maxBuffer: 16 * 1024 * 1024, timeout: 30_000 }, (error, stdout) => {
-            if (error) reject(error);
-            else resolvePromise(String(stdout));
-          });
-        });
-        // drwxr-xr-x user/group     size date time name
-        for (const line of out.split("\n")) {
-          const m = line.match(/^(\S)\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+)$/);
-          if (m) entries.push({ name: m[3], size: Number(m[2]), dir: m[1] === "d" });
-        }
-      } else {
-        res.status(415).json({ error: t("http.files.archiveUnsupported") });
-        return;
-      }
-      res.json({ format, total: entries.length, truncated: entries.length > MAX_ENTRIES, entries: entries.slice(0, MAX_ENTRIES) });
+      res.json(await listArchive(filePath));
     } catch (error) {
-      res.status(fileErrorStatus(error, 500)).json({ error: fileErrorText(error) });
+      archiveRefused(res, error);
     }
   });
 
@@ -6296,11 +6426,6 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     res.json({ capabilities: CAPABILITY_IDS.map(capabilityState) });
   });
 
-  // Kept for the page that only asks whether drawing is possible (the avatar window).
-  app.get("/api/image-gen", (_req: Request, res: Response) => {
-    res.json({ ready: resolveImageGen() !== null });
-  });
-
   /* The service that serves a capability, and its model; `serviceId` empty
      switches the capability off for every agent. One service per capability:
      switched on from a service's page, it leaves the one that had it. */
@@ -6329,6 +6454,32 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     current.models = models;
     writeConfig(current);
     res.json(capabilityState(capability));
+  });
+
+  /* What the user says at the microphone of the send box, in words
+     (2026-12-21): by the service in force for "speech.transcribe", whichever
+     agent the conversation is with — the user speaks, no agent acts. The
+     sound is neither kept nor logged here. */
+  const speechUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+  app.post("/api/speech/transcribe", keepRequestContext(speechUpload.single("file")), async (req: Request, res: Response) => {
+    if (!req.file) {
+      res.status(400).json({ error: t("http.common.noFile") });
+      return;
+    }
+    const gen = resolveCapability("speech.transcribe");
+    if (!gen) {
+      res.status(409).json({ error: t("http.capabilities.notConfigured"), code: "no-transcription" });
+      return;
+    }
+    try {
+      const { text } = await gen.provider.transcribe(gen.service, gen.model, {
+        file: { bytes: req.file.buffer, filename: basename(req.file.originalname), mime: req.file.mimetype },
+        oneSpeaker: true,
+      });
+      res.json({ text: text.trim() });
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   /* A try: an image or a speech, given to the browser without being saved
@@ -6562,7 +6713,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     }
   });
 
-  /* ---- AI accounts (see ai-accounts.ts): the list of Settings › Agents › AI provider. ---- */
+  /* ---- AI accounts (see ai-accounts.ts): the list of Settings › AI provider. ---- */
   app.get("/api/accounts", (_req: Request, res: Response) => {
     res.json({ accounts: listAiAccounts(), providerChoice: usesUserApiKey(), machineAccount: readMachineAccount(), envKeyDetected: envKeyDetected(), canRestart: Boolean(process.env.INVOCATION_ID) });
   });
@@ -7288,6 +7439,17 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     res.json({ ok: true });
   });
 
+  // The whole history at once (2026-12-21): the sheets to send, the permanent
+  // missions and the agents' conversations are not touched.
+  app.delete("/api/missions/history", (_req: Request, res: Response) => {
+    const count = clearMissionHistory();
+    if (count) {
+      logEvent("mission.history.cleared", { data: { count } });
+      broadcastActivity({ type: "mission_history_cleared" });
+    }
+    res.json({ ok: true, count });
+  });
+
   app.get("/api/missions/:missionId", (req: Request, res: Response) => {
     try {
       const mission = readMission(req.params.missionId as string);
@@ -7365,6 +7527,22 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
       });
       broadcastMission(mission, req);
       res.status(201).json(mission);
+    } catch (error) {
+      missionError(res, error);
+    }
+  });
+
+  /* A file waiting on a sheet, for its preview (2026-12-21): sent as any
+     stored file is — only harmless types in place, the rest as a download. */
+  app.get("/api/missions/:missionId/files/:fileId", (req: Request, res: Response) => {
+    try {
+      const mission = readMission(req.params.missionId as string);
+      const file = mission?.files.find((f) => f.id === req.params.fileId);
+      if (!mission || !file) {
+        res.status(404).json({ error: t("http.files.notFound") });
+        return;
+      }
+      sendStoredFile(res, missionFilePath(mission.id, file), req.query.download === "1");
     } catch (error) {
       missionError(res, error);
     }
@@ -7479,6 +7657,11 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     } catch (error) {
       res.status(409).json({ error: error instanceof Error ? error.message : String(error) });
     }
+  });
+
+  /* The Updates window of the tab bar (2026-12-22, server/updates-routes.ts). */
+  registerUpdatesRoutes(app, {
+    agentsAtWork: () => Object.values(supervisor.getAgentStatuses()).filter((status) => status !== "idle").length,
   });
 
   // ---- Export / import d'un agent ----

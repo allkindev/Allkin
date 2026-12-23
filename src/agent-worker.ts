@@ -50,7 +50,8 @@ import { createPdfFetchedHook, createPdfMcpServer, PDF_SERVER_NAME, READ_PDF_TOO
 import { createOfficeMcpServer, OFFICE_SERVER_NAME, OFFICE_TOOL_NAMES } from "./office-tool.js";
 import { createLibraryMcpServer, LIBRARY_SERVER_NAME, LIBRARY_TOOL_NAMES } from "./library-tool.js";
 import { createGoalMcpServer, GOAL_SERVER_NAME, START_GOAL_TOOL_NAME, type StartGoal } from "./goal-tool.js";
-import { getWorkFolder, workFolderBlocks, workFolderSearchBlocked } from "./work-folder.js";
+import { getComputerFolder, getWorkFolder, workFolderBlocks, workFolderSearchBlocked } from "./work-folder.js";
+import type { ComputerFolderAccess } from "./computer-folder.js";
 import type { WorkFolderRoot } from "./file-tools-hook.js";
 import { resolveCapability } from "./capabilities/index.js";
 import { resolveImageGen } from "./image-gen/index.js";
@@ -281,7 +282,16 @@ function getOrCreateSession(
   /* The Chrome of one of the user's PCs (lot 2, 2026-11-06): `where` may
      name a computer when the session reaches them — the right, and a human
      on both sides (`computers` above). */
-  const browserOnComputers = computers ? { name: async (id: string) => (await computers.list()).find((c) => c.id === id)?.name } : undefined;
+  /* The folder of one of those PCs the user confined this conversation to
+     (computer-folder.ts, 2026-12-21), read at every call: while it is set,
+     nothing else of any PC is reached — its browser neither. */
+  const computerFolder: ComputerFolderAccess | undefined = computers ? { current: () => getComputerFolder(agentId, sessionId), approvedWrites: new Set() } : undefined;
+  const browserOnComputers = computers
+    ? {
+        name: async (id: string) => (await computers.list()).find((c) => c.id === id)?.name,
+        confined: () => computerFolder?.current()?.name ?? null,
+      }
+    : undefined;
   const browserActs = Boolean(browser) && rights.canActInBrowser && (!supervised || agentMeta?.autoApproveAll === true);
   // What the last snapshot named, shared by the tools and the card.
   const browserRefs: BrowserRefNames = { names: new Map(), url: "", title: "" };
@@ -360,6 +370,7 @@ function getOrCreateSession(
             // The screen (lot 3): the second switch of the right.
             screen: rights.canUseComputerScreen,
             refNames: computerRefNames,
+            ...(computerFolder ? { folder: computerFolder } : {}),
             dataDir: ensureAgentDataDir(agentId),
             // Shown in the thread at once, like a command of the machine, or a generated image.
             onExecuted: (record) => send({ type: "command_executed", sessionId, ...record }),
@@ -536,7 +547,7 @@ function getOrCreateSession(
     extraAllowedTools,
     postToolHooks: rights.canBrowseWeb ? [{ matcher: "WebFetch", hooks: [createPdfFetchedHook(pdf)] }] : [],
     canRunCommands: rights.systemAccess === "admin",
-    ...(computers ? { computers, computerRefNames } : {}),
+    ...(computers ? { computers, computerRefNames, ...(computerFolder ? { computerFolder } : {}) } : {}),
     ...(browserActs ? { browser: { refs: browserRefs } } : {}),
     canManageAgents: rights.canManageAgents,
     canRemember: rights.canRemember,

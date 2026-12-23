@@ -113,6 +113,8 @@ export default {
   "http.workFolder.protected": "This folder stays out of reach of the agents: Allkin's files, the private folder, secrets or the system's files.",
   "http.workFolder.no-read": "Allkin's user may not read this folder.",
   "http.workFolder.pluginAgent": "An integration's agent works in its own workspace only.",
+  "http.workFolder.computerRight": "This agent may not use your computers: turn on “Your computers” in its rights first.",
+  "http.workFolder.computerUnreachable": "This computer is not reachable, or Allkin Client does not offer a folder on it.",
   "http.agents.sessions.compactNotActive": "Only the active conversation can be compacted.",
   "http.agents.uploads.invalidIds": "Invalid agentId/sessionId.",
   // ---- Files of an agent, files of ~/.allkin ----
@@ -120,6 +122,7 @@ export default {
   "http.files.missingContent": "Missing content.",
   "http.files.isFolder": "This path is a folder.",
   "http.files.shareNoRun": "A script cannot be run from the shared folder: copy it into the folder of an agent.",
+  "http.files.archiveUnreadable": "The content of this archive could not be read: the file may be damaged.",
   "http.files.archiveUnsupported": "This file is not an archive Allkin can list (zip or tar).",
   "http.files.previewPagesOnly": "Only an HTML page has a preview.",
   "http.files.nothingToDelete": "Nothing to delete.",

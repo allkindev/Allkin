@@ -235,132 +235,132 @@ function machineLeadRows() {
 
 // ---- Asking first ----
 
-/** A window that asks, with a list of what the action stops: true when confirmed. */
-function machineDialog({ title, lead, list = [], warnings = [], okLabel }) {
-  return new Promise((resolve) => {
-    const backdrop = document.createElement("div");
-    backdrop.className = "modal-backdrop machine-dialog-backdrop";
-    backdrop.setAttribute("role", "dialog");
-    backdrop.setAttribute("aria-modal", "true");
-    const modal = document.createElement("div");
-    modal.className = "modal machine-dialog";
-    const head = document.createElement("div");
-    head.className = "modal-head";
-    const h2 = document.createElement("h2");
-    h2.className = "modal-title";
-    h2.textContent = title;
-    head.append(h2, modalCloseButton());
-    const body = document.createElement("div");
-    body.className = "modal-body";
-    const p = document.createElement("p");
-    p.className = "machine-dialog-lead";
-    p.textContent = lead;
-    body.appendChild(p);
-    for (const warning of warnings) {
-      const box = document.createElement("p");
-      box.className = "machine-dialog-warning";
-      box.innerHTML = journalGlyph("warning");
-      box.append(warning);
-      body.appendChild(box);
-    }
-    if (list.length) {
-      const h3 = document.createElement("h3");
-      h3.className = "machine-dialog-h3";
-      h3.textContent = t("machine.stops.title");
-      const ul = document.createElement("ul");
-      ul.className = "machine-stops";
-      for (const item of list) {
-        const li = document.createElement("li");
-        li.innerHTML = journalGlyph(item.glyph);
-        const lines = document.createElement("span");
-        const b = document.createElement("b");
-        b.textContent = item.title;
-        lines.appendChild(b);
-        if (item.text) {
-          const span = document.createElement("span");
-          span.textContent = item.text;
-          lines.appendChild(span);
-        }
-        li.appendChild(lines);
-        ul.appendChild(li);
-      }
-      body.append(h3, ul);
-    }
-    const foot = document.createElement("div");
-    foot.className = "modal-foot";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "secondary modal-cancel";
-    cancel.textContent = t("common.cancel");
-    const ok = document.createElement("button");
-    ok.type = "button";
-    ok.textContent = okLabel;
-    foot.append(cancel, ok);
-    modal.append(head, body, foot);
-    backdrop.appendChild(modal);
-    document.body.appendChild(backdrop);
-    const finish = (value) => {
-      document.removeEventListener("keydown", onKey, true);
-      backdrop.remove();
-      resolve(value);
-    };
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        finish(false);
-      }
-    };
-    onModalDismiss(backdrop, () => finish(false));
-    backdrop.addEventListener("mousedown", (e) => {
-      if (e.target === backdrop) finish(false);
+/** The word typed to restart the machine, the same in every language. */
+const MACHINE_REBOOT_WORD = "reboot";
+
+/** What a restart of the machine interrupts, in one line — the agents at work,
+ *  what waits for the user, then the containers and virtual machines once the
+ *  server counted them (`guests`, by engine: libvirt's are virtual machines,
+ *  the others' are counted as containers). */
+function machineStopsText(guests = {}) {
+  const { libvirt, ...others } = guests ?? {};
+  const containers = Object.values(others).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  const vms = Number(libvirt) || 0;
+  const working = state.agents.filter((agent) => agent.status === "working").length;
+  const waits = notifState.pending.filter((p) => p.kind === "approval" || p.kind === "form").length;
+  const parts = [];
+  if (working) parts.push(tn("machine.stops.agents", working));
+  if (waits) parts.push(tn("machine.stops.waits", waits));
+  if (containers) parts.push(tn("machine.stops.containers", containers));
+  if (vms) parts.push(tn("machine.stops.vms", vms));
+  if (!parts.length) return t("machine.stops.none");
+  return t("machine.stops.line", { list: new Intl.ListFormat(I18n.locale, { style: "long", type: "conjunction" }).format(parts) });
+}
+
+/** The confirmation of a restart of the machine (2026-12-22): what it
+ *  interrupts, a warning when Allkin will not come back by itself, and the
+ *  word to type, which alone lights the button. The Session window unfolds it
+ *  in its entry, confirmMachineReboot() shows it in a window of its own.
+ *  `onAccepted` runs once the server took the request. */
+function machineRebootForm(info, onAccepted) {
+  const form = document.createElement("form");
+  form.className = "machine-reboot";
+  const stops = document.createElement("p");
+  stops.className = "machine-reboot-stops";
+  stops.textContent = machineStopsText();
+  form.appendChild(stops);
+  // Without the count, the line says what the page knows.
+  void api("/api/machine/stops")
+    .then(({ guests }) => {
+      stops.textContent = machineStopsText(guests);
+    })
+    .catch(() => {});
+  if (!info.allkin.service || info.allkin.enabled === false) {
+    const warning = document.createElement("p");
+    warning.className = "machine-reboot-warning";
+    warning.title = t(info.allkin.service ? "machine.reboot.notEnabled" : "machine.reboot.notService");
+    warning.innerHTML = journalGlyph("warning");
+    const text = document.createElement("span");
+    text.textContent = t("machine.reboot.noReturn");
+    warning.appendChild(text);
+    form.appendChild(warning);
+  }
+  const row = document.createElement("div");
+  row.className = "machine-reboot-row";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.autocapitalize = "none";
+  input.spellcheck = false;
+  input.setAttribute("autocorrect", "off");
+  input.placeholder = t("machine.reboot.type", { word: MACHINE_REBOOT_WORD });
+  input.setAttribute("aria-label", input.placeholder);
+  const ok = document.createElement("button");
+  ok.type = "submit";
+  ok.textContent = t("machine.reboot.ok");
+  ok.disabled = true;
+  row.append(input, ok);
+  form.appendChild(row);
+  let sending = false;
+  const typed = () => input.value.trim().toLowerCase() === MACHINE_REBOOT_WORD;
+  const refresh = () => {
+    ok.disabled = sending || !typed();
+  };
+  input.addEventListener("input", refresh);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (sending || !typed()) return;
+    sending = true;
+    refresh();
+    await machinePost("/api/machine/reboot", () => {
+      onAccepted();
+      showMachineRestart("machine", info);
     });
-    document.addEventListener("keydown", onKey, true);
-    ok.addEventListener("click", () => finish(true));
-    requestAnimationFrame(() => ok.focus());
+    sending = false;
+    refresh();
   });
+  return form;
 }
 
-/** What a restart of the machine stops: the agents at work, what waits for
- *  the user, the containers and virtual machines, the page itself. */
-async function machineStops() {
-  const list = [];
-  const working = state.agents.filter((agent) => agent.status === "working");
-  if (working.length) {
-    list.push({ glyph: "users-three", title: tn("machine.stops.agents", working.length), text: t("machine.stops.agents.text", { names: working.map((a) => a.name).join(", ") }) });
-  }
-  const waits = notifState.pending.filter((p) => p.kind === "approval" || p.kind === "form");
-  if (waits.length) {
-    list.push({ glyph: "seal-warning", title: tn("machine.stops.waits", waits.length), text: waits.map((w) => w.name).filter(Boolean).slice(0, 3).join(", ") });
-  }
-  let viaTailscale = Boolean(net.info?.viaTailscale);
-  try {
-    const stops = await api("/api/machine/stops");
-    viaTailscale = Boolean(stops.viaTailscale);
-    const guests = stops.guests ?? {};
-    const total = Object.values(guests).reduce((sum, n) => sum + (Number(n) || 0), 0);
-    if (total) list.push({ glyph: "desktop", title: tn("machine.stops.guests", total), text: t("machine.stops.guests.text") });
-  } catch {
-    // Without the count, the window still asks.
-  }
-  if (viaTailscale) list.push({ glyph: "plugs", title: t("machine.stops.tailscale"), text: t("machine.stops.tailscale.text") });
-  return list;
-}
-
+/** The same confirmation in a window of its own: from the System page and the
+ *  menus, where there is no entry to unfold. */
 async function confirmMachineReboot() {
   const info = await loadMachine({ fresh: true });
-  if (!info) return;
-  const warnings = [];
-  if (!info.allkin.service) warnings.push(t("machine.reboot.notService"));
-  else if (info.allkin.enabled === false) warnings.push(t("machine.reboot.notEnabled"));
-  const ok = await machineDialog({
-    title: t("machine.reboot.confirm.title"),
-    lead: t("machine.reboot.confirm.lead", { name: info.hostname }),
-    list: await machineStops(),
-    warnings,
-    okLabel: t("machine.menu.reboot.ok"),
+  if (!info || document.querySelector(".machine-reboot-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop machine-dialog-backdrop machine-reboot-backdrop";
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+  backdrop.setAttribute("aria-label", t("machine.reboot.confirm.title"));
+  const modal = document.createElement("div");
+  modal.className = "modal machine-reboot-dialog";
+  const head = document.createElement("div");
+  head.className = "modal-head";
+  const h2 = document.createElement("h2");
+  h2.className = "modal-title";
+  h2.textContent = t("machine.reboot.confirm.title");
+  head.append(h2, modalCloseButton());
+  const body = document.createElement("div");
+  body.className = "modal-body";
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    backdrop.remove();
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    close();
+  };
+  body.appendChild(machineRebootForm(info, close));
+  modal.append(head, body);
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+  onModalDismiss(backdrop, close);
+  backdrop.addEventListener("mousedown", (e) => {
+    if (e.target === backdrop) close();
   });
-  if (!ok) return;
-  await machinePost("/api/machine/reboot", () => showMachineRestart("machine", info));
+  document.addEventListener("keydown", onKey, true);
+  requestAnimationFrame(() => body.querySelector("input").focus());
 }
 
 async function confirmAllkinRestart() {

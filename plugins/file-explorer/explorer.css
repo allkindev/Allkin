@@ -69,15 +69,17 @@ button.data-header-btn.active .icon { stroke: var(--accent); }
   gap: var(--sp-2);
   height: 2.2rem;
   padding: 0 0.4rem 0 0.7rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  border-radius: var(--ctl-radius);
+  border: 1px solid var(--search-line, var(--border));
+  background: var(--search-ground, var(--bg));
+  color: var(--search-ink, var(--text-dim));
   transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 .data-filter:focus-within {
-  background: var(--bg-alt);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 0 1px var(--accent);
+  border-color: var(--focus-border);
+  box-shadow: var(--focus-ring);
 }
-.data-filter > svg { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--text-faint); }
+.data-filter > svg { width: 1rem; height: 1rem; flex-shrink: 0; color: inherit; }
 .data-filter input[type="search"] {
   flex: 1;
   min-width: 0;

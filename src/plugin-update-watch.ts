@@ -36,12 +36,14 @@ interface WatchState {
   ignored: Record<string, string>;
   /** Versions déjà annoncées : lue ou effacée, une annonce ne revient pas. */
   announced: Record<string, string>;
+  /** The last time a check replaced installed skills, and which ones. */
+  skills?: { at: string; ids: string[] };
 }
 
 function readState(): WatchState {
   try {
     const parsed = JSON.parse(readFileSync(STATE_PATH, "utf-8")) as Partial<WatchState>;
-    return { ignored: parsed.ignored ?? {}, announced: parsed.announced ?? {} };
+    return { ignored: parsed.ignored ?? {}, announced: parsed.announced ?? {}, ...(Array.isArray(parsed.skills?.ids) ? { skills: parsed.skills } : {}) };
   } catch {
     return { ignored: {}, announced: {} };
   }
@@ -63,6 +65,16 @@ export function ignorePluginUpdate(pluginId: string, version: string): void {
 /** The version of this plugin set aside with "Ignore", if any. */
 export function ignoredPluginUpdate(pluginId: string): string | undefined {
   return readState().ignored[pluginId];
+}
+
+/** Keeps which skills a check has just replaced: the Updates window says it. */
+export function recordSkillUpdates(ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  writeState({ ...readState(), skills: { at: new Date().toISOString(), ids: [...ids] } });
+}
+
+export function lastSkillUpdates(): { at: string; ids: string[] } | null {
+  return readState().skills ?? null;
 }
 
 /** Le plugin vient d'être mis à jour (ou désinstallé) : ses annonces tombent. */
@@ -126,7 +138,7 @@ export async function checkPluginUpdates(): Promise<void> {
     // Every skill of the repositories comes here on its own (2026-10-14): a
     // new one, or a newer version, arrives with this check. The agents that
     // own a replaced one read its new text at their next start.
-    await syncSkillsFromCatalogue(skillsOfCatalogue(catalogue));
+    recordSkillUpdates((await syncSkillsFromCatalogue(skillsOfCatalogue(catalogue))).updated);
   } catch (error) {
     // Hors ligne, dépôt injoignable : on réessaiera au prochain passage.
     console.error("[plugins] unable to check for updates:", error instanceof Error ? error.message : error);

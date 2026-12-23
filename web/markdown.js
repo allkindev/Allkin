@@ -242,7 +242,9 @@ function mdInline(text) {
   out = out
     .replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    // Never the star of a wildcard (*.example.com, /zone/*) nor of a product
+    // (2 * 3 * 4): words that lean out open and close on their own characters.
+    .replace(/(^|[^*])\*(?![\s.])([^*\n]*[^*\s/])\*/g, "$1<em>$2</em>")
     .replace(/(^|[^\w])_([^_\n]+)_(?![\w])/g, "$1<em>$2</em>")
     .replace(/~~([^~]+)~~/g, "<del>$1</del>");
 

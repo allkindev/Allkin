@@ -176,7 +176,7 @@ export interface HistoryEvent {
   memory?: MemoryRecord;
   /** "work_folder" events only: the folder the user chose for the
    *  conversation (work-folder.ts), null when removed. */
-  workFolder?: { path: string; mode: "read" | "write" } | null;
+  workFolder?: { path: string; mode: "read" | "write"; computer?: string } | null;
   /** "work_file" events only: the file the user chose for the conversation
    *  (server/work-file.ts), null when removed. */
   workFile?: { scope: string; path: string; name: string } | null;

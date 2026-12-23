@@ -38,6 +38,7 @@ import { ALLKIN_DIR, readConfig } from "./config.js";
 import { logEvent } from "./journal.js";
 import { checkAction, MACHINE_ACTIONS, MachineError, machineState, runAction, type MachineAction } from "./machine.js";
 import { preferences } from "./preferences.js";
+import { relayState, updateRelay } from "./relay-tunnel.js";
 
 /** The pace while the commands are on; the site may ask for another. */
 const SYNC_MS = 30_000;
@@ -128,7 +129,9 @@ function codeOf(error: unknown): string {
 /** What the site is told of the machine: everything the member area shows,
  *  or — the commands off — only that they are. */
 async function statusForSite(): Promise<Record<string, unknown>> {
-  if (!preferences().remoteActions) return { version: version(), remoteActions: false };
+  // The address on the site (relay-tunnel.ts) is told either way: the member area says why it does not answer.
+  const relay = { remoteAddress: preferences().remoteAddress, relay: relayState() };
+  if (!preferences().remoteActions) return { version: version(), remoteActions: false, ...relay };
   const state = await machineState();
   // Without remoteTailscale the site never sees a sign-in address, nor is offered the action.
   const tailscaleFromSite = preferences().remoteTailscale;
@@ -143,13 +146,17 @@ async function statusForSite(): Promise<Record<string, unknown>> {
     tailscale: tailscaleFromSite ? state.tailscale : { ...state.tailscale, authUrl: "" },
     remoteActions: true,
     actions: tailscaleFromSite ? state.actions : state.actions.filter((action) => action !== "reconnect-tailscale"),
+    ...relay,
   };
 }
 
 /** One exchange with the site: the state and the results go, the commands
  *  waiting come back into the queue. Returns the delay before the next one. */
 async function exchange(): Promise<number> {
-  if (!readConfig().allkinAccount?.token) return SYNC_MS;
+  if (!readConfig().allkinAccount?.token) {
+    updateRelay(null);
+    return SYNC_MS;
+  }
   const sent = results;
   results = [];
   let res: Response;
@@ -163,6 +170,7 @@ async function exchange(): Promise<number> {
   }
   // The token revoked on the site: refreshAccount forgets the account here.
   if (res.status === 401) {
+    updateRelay(null);
     await refreshAccount().catch(() => {});
     return SYNC_MS;
   }
@@ -174,7 +182,9 @@ async function exchange(): Promise<number> {
     return Math.min(QUIET_MS, SYNC_MS * 2 ** Math.min(failures, 4));
   }
   failures = 0;
-  const data = (await readSiteJson(res)) as { interval?: unknown; commands?: unknown };
+  const data = (await readSiteJson(res)) as { interval?: unknown; commands?: unknown; relay?: { url?: unknown } | null };
+  // The relay the site names when the machine has an address; nothing, and the tunnel closes.
+  updateRelay(data.relay && typeof data.relay === "object" ? data.relay.url : null);
   const remote = preferences().remoteActions;
   for (const command of Array.isArray(data.commands) ? data.commands.slice(0, 5) : []) {
     const id = Number((command as { id?: unknown })?.id);
@@ -189,7 +199,8 @@ async function exchange(): Promise<number> {
     else queue.push({ id, action });
   }
   const interval = Number(data.interval) * 1000;
-  if (!remote) return QUIET_MS;
+  // The address switched on, the site's answer opens or closes the tunnel within an exchange.
+  if (!remote) return preferences().remoteAddress ? SYNC_MS : QUIET_MS;
   return Number.isFinite(interval) && interval >= 15_000 ? Math.min(interval, QUIET_MS) : SYNC_MS;
 }
 

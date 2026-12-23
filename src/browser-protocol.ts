@@ -33,6 +33,8 @@ export function browserKey(agentId: string, computerId?: string): string {
 export type BrowserFailureCode =
   /** The browser is not downloaded on this machine (Settings › Browser and computers installs it). */
   | "not-installed"
+  /** The browser is downloaded but Chrome closed as it started (a sandbox the system refuses, a missing library): the message says what Chrome wrote. */
+  | "start-failed"
   /** As many browsers open as the setting allows; one must close first. */
   | "busy"
   /** The address is on the list of forbidden sites (Settings › Browser and computers). */
@@ -101,6 +103,8 @@ export const BROWSER_LIMITS = {
   downloadWaitMs: 45_000,
   /** What the thread keeps of a result. */
   outputChars: 4_000,
+  /** How long a navigation waits for the check of a bot protection to let the browser through, before saying it is blocked. */
+  wallWaitMs: 8_000,
   /** The viewport of the agent's browser: what the live view shows. */
   viewport: { width: 1280, height: 800 },
 } as const;
@@ -168,6 +172,8 @@ export interface BrowserActResult {
   snapshot?: string;
   screenshot?: BrowserScreenshotResult;
   dialog?: BrowserDialog;
+  /** A step opened a tab, which is now the active one: the result is its page. */
+  newTab?: true;
 }
 
 export interface BrowserScreenshotResult {
@@ -219,6 +225,10 @@ export interface BrowserStatus {
   installed: boolean;
   /** The executable, when installed. */
   executable?: string;
+  /** Which browser the agents get: the machine's Google Chrome, or Playwright's Chromium; its version. */
+  browser?: { kind: "chrome" | "chromium"; version: string };
+  /** Google Chrome is not on the machine and Allkin can install it (Debian or Ubuntu, x64). */
+  chromeInstallable?: true;
   /** A download under way: its progress, 0 to 100, and the last line. */
   installing?: { percent: number; line: string };
   /** Why the last launch failed, when it did (missing libraries…). */
@@ -228,11 +238,22 @@ export interface BrowserStatus {
   idleMinutes: number;
 }
 
+/** A ref of a snapshot: `e12` in the page itself, `f2e12` inside its second
+ *  frame (a cookie banner, an embedded sign-in form, a captcha). Until
+ *  2026-12-23 only the first form was known: nothing inside a frame could be
+ *  found nor acted on. */
+export const SNAPSHOT_REF = "(?:f\\d+)?e\\d+";
+
+/** The refs a snapshot holds. */
+export function snapshotRefs(snapshot: string): Set<string> {
+  return new Set([...snapshot.matchAll(new RegExp(`\\[ref=(${SNAPSHOT_REF})\\]`, "g"))].map((m) => m[1]!));
+}
+
 /** The names of the elements of the last snapshot, by ref: what the card
  *  says a step acts on (« click [e12] button "Next" »). */
 export function snapshotRefNames(snapshot: string): Map<string, string> {
   const names = new Map<string, string>();
-  const line = /^\s*-\s+([a-z]+)(?:\s+"((?:[^"\\]|\\.)*)")?[^\n]*?\[ref=(e\d+)\]/gm;
+  const line = new RegExp(`^\\s*-\\s+([a-z]+)(?:\\s+"((?:[^"\\\\]|\\\\.)*)")?[^\\n]*?\\[ref=(${SNAPSHOT_REF})\\]`, "gm");
   let m: RegExpExecArray | null;
   while ((m = line.exec(snapshot))) {
     const name = m[2] ? ` "${m[2].length > 60 ? m[2].slice(0, 57) + "…" : m[2]}"` : "";

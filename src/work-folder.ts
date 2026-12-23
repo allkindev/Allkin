@@ -29,8 +29,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { ALLKIN_DIR } from "./config.js";
-import { agentDir } from "./agents-store.js";
+import { agentDir, listAgents } from "./agents-store.js";
 import { allkinHolds, allkinLock, systemRefusesReading } from "./allkin-files.js";
+import type { ComputerFolder } from "./computer-folder.js";
 import { PRIVATE_DIR } from "./private-dir.js";
 import { allkinPlaces } from "./allkin-places.js";
 import { fileURLToPath } from "node:url";
@@ -41,7 +42,8 @@ const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export type WorkFolderMode = "read" | "write";
 
 export interface WorkFolder {
-  /** Where the folder is: this server (the PC, through Allkin Client, comes later). */
+  /** Where the folder is: this server. A folder of one of the user's
+   *  computers is another thing, kept in the same file (computer-folder.ts). */
   place: "server";
   /** Absolute, links followed. */
   path: string;
@@ -155,16 +157,18 @@ function storePath(agentId: string): string {
   return join(agentDir(agentId), FILE_NAME);
 }
 
-function readStore(agentId: string): Record<string, WorkFolder> {
+type StoredFolder = WorkFolder | ComputerFolder;
+
+function readStore(agentId: string): Record<string, StoredFolder> {
   try {
     const parsed = JSON.parse(readFileSync(storePath(agentId), "utf8")) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, WorkFolder>) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, StoredFolder>) : {};
   } catch {
     return {};
   }
 }
 
-function writeStore(agentId: string, store: Record<string, WorkFolder>): void {
+function writeStore(agentId: string, store: Record<string, StoredFolder>): void {
   const path = storePath(agentId);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
@@ -192,6 +196,25 @@ export function setWorkFolder(agentId: string, sessionId: string, given: string,
   const store = readStore(agentId);
   store[sessionId] = entry;
   writeStore(agentId, store);
+  rememberFolder(entry);
+  return entry;
+}
+
+/** The folder of one of the user's computers this session is confined to, or
+ *  null. Whether that computer is there now, and still gives it, is checked
+ *  at each use (computers-tool.ts, and Allkin Client itself). */
+export function getComputerFolder(agentId: string, sessionId: string): ComputerFolder | null {
+  const entry = readStore(agentId)[sessionId];
+  if (!entry || entry.place !== "computer" || !entry.computer?.id || typeof entry.scope !== "string" || typeof entry.path !== "string") return null;
+  return { ...entry, mode: entry.mode === "write" ? "write" : "read" };
+}
+
+/** Confines a session to a folder of a computer; checked by the caller (server/http.ts). */
+export function setComputerFolder(agentId: string, sessionId: string, folder: Omit<ComputerFolder, "place" | "setAt">): ComputerFolder {
+  const entry: ComputerFolder = { place: "computer", ...folder, setAt: new Date().toISOString() };
+  const store = readStore(agentId);
+  store[sessionId] = entry;
+  writeStore(agentId, store);
   return entry;
 }
 
@@ -202,6 +225,81 @@ export function clearWorkFolder(agentId: string, sessionId: string): boolean {
   delete store[sessionId];
   writeStore(agentId, store);
   return true;
+}
+
+/* ---- The last folders used (2026-12-21) ----
+   One list for every agent and every device: what the menu of the pill
+   offers again. The latest choice first, a folder once, with the access it
+   was last given. A list of names, never a grant: a folder chosen from it is
+   checked like any other. */
+
+export interface RecentWorkFolder {
+  path: string;
+  mode: WorkFolderMode;
+  at: string;
+}
+
+const RECENT_PATH = join(ALLKIN_DIR, "work-folders-recent.json");
+/** Kept on the disk; more than what is shown, so that a folder gone for a
+ *  while (a disk not mounted) does not empty the menu. */
+const RECENT_KEPT = 20;
+const RECENT_SHOWN = 6;
+
+/** The latest first, each folder once. */
+function sortedRecents(entries: RecentWorkFolder[]): RecentWorkFolder[] {
+  const seen = new Set<string>();
+  return [...entries]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .filter((entry) => !seen.has(entry.path) && Boolean(seen.add(entry.path)))
+    .slice(0, RECENT_KEPT);
+}
+
+function readRecents(): RecentWorkFolder[] {
+  if (existsSync(RECENT_PATH)) {
+    try {
+      const parsed = JSON.parse(readFileSync(RECENT_PATH, "utf8")) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((e): e is RecentWorkFolder => Boolean(e) && typeof e.path === "string" && typeof e.at === "string")
+        .map((e) => ({ path: e.path, mode: e.mode === "read" ? "read" : "write", at: e.at }));
+    } catch {
+      return [];
+    }
+  }
+  // No list yet: the folders the conversations were given before there was one.
+  const before = listAgents().flatMap((agent) => Object.values(readStore(agent.id)));
+  return sortedRecents(
+    before
+      .filter((entry) => entry?.place === "server" && typeof entry.path === "string" && typeof entry.setAt === "string")
+      .map((entry) => ({ path: entry.path, mode: entry.mode === "read" ? "read" : "write", at: entry.setAt })),
+  );
+}
+
+/** Puts a folder just chosen at the head of the list. The choice stands even
+ *  when the list cannot be written. */
+function rememberFolder(folder: WorkFolder): void {
+  try {
+    const entries = sortedRecents([{ path: folder.path, mode: folder.mode, at: folder.setAt }, ...readRecents()]);
+    const temp = `${RECENT_PATH}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify(entries, null, 2) + "\n", { mode: 0o600 });
+    renameSync(temp, RECENT_PATH);
+  } catch (error) {
+    console.error("[work-folder] the last folders could not be kept:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** The last folders used, those that may still be chosen. */
+export function recentWorkFolders(): RecentWorkFolder[] {
+  const shown: RecentWorkFolder[] = [];
+  for (const entry of readRecents()) {
+    if (shown.length >= RECENT_SHOWN) break;
+    try {
+      if (checkWorkFolder(entry.path) === entry.path) shown.push(entry);
+    } catch {
+      // Gone, or out of reach since: not offered, and offered again if it comes back.
+    }
+  }
+  return shown;
 }
 
 /* ---- The folders a picker shows ---- */

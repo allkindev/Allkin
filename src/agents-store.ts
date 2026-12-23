@@ -120,12 +120,12 @@ export interface AgentMeta {
    *  off. Only a human sets it; never brought by an import. No effect without
    *  canTalkToAgents. */
   canTalkToAllAgents?: boolean;
-  /** Affiche les échanges avec les autres agents dans le fil de conversation.
-   *  Réglage d'affichage : le serveur enregistre et diffuse ces échanges dans
-   *  tous les cas, seule leur visibilité change. */
+  /** Shows the exchanges with the other agents, and the commands that ran, in
+   *  the thread. Display only: the server records and broadcasts them in every
+   *  case. Shown when absent (2026-12-21), `false` hides them. */
   showAgentExchanges?: boolean;
-  /** Afficher dans le fil les appels aux services externes. Comme
-   *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
+  /** Shows the calls to the external services in the thread. Like
+   *  showAgentExchanges: display only, no effect on the rights, shown when absent. */
   showServiceCalls?: boolean;
   /**
    * Auto-approbation des commandes, retenue d'une session à l'autre.
@@ -229,6 +229,9 @@ export interface SessionMeta {
    *  session terminée, déplacée dans l'historique — un pur enregistrement,
    *  jamais reprise même si son id revient (voir archiveSession). */
   status: "active" | "closed";
+  /** Nothing was ever written in it. Its title is then "": the interface
+   *  names it in its own language. */
+  empty: boolean;
 }
 
 // Utilisé pour valider tout identifiant (agentId/sessionId) reçu depuis une
@@ -564,8 +567,8 @@ export interface CreateAgentInput {
   /** Every agent, whatever the list (a copy keeps it; see AgentMeta). */
   canTalkToAllAgents?: boolean;
   showAgentExchanges?: boolean;
-  /** Afficher dans le fil les appels aux services externes. Comme
-   *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
+  /** Shows the calls to the external services in the thread. Like
+   *  showAgentExchanges: display only, no effect on the rights, shown when absent. */
   showServiceCalls?: boolean;
   autoApproveAll?: boolean;
   /** Profondeur de raisonnement du SDK — voir AgentSession. Deux champs plats
@@ -631,8 +634,9 @@ export function createAgent(input: CreateAgentInput, origin: { via?: "duplicate"
     ...(input.canRemember === false ? { canRemember: false } : {}),
     ...(input.allowedAgentIds ? { allowedAgentIds: input.allowedAgentIds } : {}),
     ...(input.canTalkToAllAgents ? { canTalkToAllAgents: true } : {}),
-    ...(input.showAgentExchanges ? { showAgentExchanges: true } : {}),
-    ...(input.showServiceCalls ? { showServiceCalls: true } : {}),
+    // Shown when absent (2026-12-21): only a refusal is written.
+    ...(input.showAgentExchanges === false ? { showAgentExchanges: false } : {}),
+    ...(input.showServiceCalls === false ? { showServiceCalls: false } : {}),
     ...(input.autoApproveAll ? { autoApproveAll: true } : {}),
     // Only what the worker takes (reasoning.ts): a tool's manifest may say anything.
     ...(cleanEffort(input.effort) ? { effort: input.effort } : {}),
@@ -729,8 +733,8 @@ export function restoreAgent(input: RestoreAgentInput): AgentMeta {
     ...(input.meta.canManageAgents ? { canManageAgents: true } : {}),
     ...(input.meta.canTalkToAgents === false ? { canTalkToAgents: false } : {}),
     ...(input.meta.allowedAgentIds ? { allowedAgentIds: input.meta.allowedAgentIds } : {}),
-    ...(input.meta.showAgentExchanges ? { showAgentExchanges: true } : {}),
-    ...(input.meta.showServiceCalls ? { showServiceCalls: true } : {}),
+    ...(input.meta.showAgentExchanges === false ? { showAgentExchanges: false } : {}),
+    ...(input.meta.showServiceCalls === false ? { showServiceCalls: false } : {}),
     ...(input.meta.autoApproveAll ? { autoApproveAll: true } : {}),
     // Only what the worker takes (reasoning.ts): an archive may come from another version.
     ...(cleanEffort(input.meta.effort) ? { effort: input.meta.effort } : {}),
@@ -797,8 +801,8 @@ export interface AgentRightsPatch {
   allowedAgentIds?: string[] | null;
   canTalkToAllAgents?: boolean;
   showAgentExchanges?: boolean;
-  /** Afficher dans le fil les appels aux services externes. Comme
-   *  showAgentExchanges : une préférence d'affichage, aucun effet sur les droits. */
+  /** Shows the calls to the external services in the thread. Like
+   *  showAgentExchanges: display only, no effect on the rights, shown when absent. */
   showServiceCalls?: boolean;
   autoApproveAll?: boolean;
   /** See AgentMeta.autoApproveFrom. */
@@ -866,7 +870,9 @@ export function updateAgent(agentId: string, patch: UpdateAgentInput, options: U
           memoryReview: current.memoryReview,
           allowedAgentIds: current.allowedAgentIds,
           canTalkToAllAgents: current.canTalkToAllAgents,
-          showAgentExchanges: current.showAgentExchanges,
+          // Display only, not a right: set from its conversation like any agent's.
+          showAgentExchanges: patch.showAgentExchanges ?? current.showAgentExchanges,
+          showServiceCalls: patch.showServiceCalls ?? current.showServiceCalls,
           canSchedule: current.canSchedule,
           canBrowseWeb: current.canBrowseWeb,
           canUseSubagents: current.canUseSubagents,
@@ -1075,7 +1081,7 @@ function sessionTitle(events: HistoryEvent[]): string {
   if (given) return given.slice(0, SESSION_TITLE_MAX);
   const first = events.find((e) => e.type === "session_start" || e.type === "user_message");
   const text = first?.context ?? first?.text ?? "";
-  return text.slice(0, SESSION_TITLE_MAX) || "(session vide)";
+  return text.slice(0, SESSION_TITLE_MAX);
 }
 
 function listSessionFiles(dir: string, status: SessionMeta["status"]): SessionMeta[] {
@@ -1094,6 +1100,7 @@ function listSessionFiles(dir: string, status: SessionMeta["status"]): SessionMe
         updatedAt: stat.mtime.toISOString(),
         title: sessionTitle(events),
         status,
+        empty: events.length === 0,
       };
     });
 }

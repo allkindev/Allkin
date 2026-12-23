@@ -10,6 +10,7 @@
  *                          plugins/<id>/    integrations (plugins)
  *                          skills/<id>/     competences (skills)
  *                          services/<id>/   declarative services
+ *                          avatars/<id>/    libraries of avatars (2026-12-22)
  *
  * It is built into Allkin: listed first, read by everyone, never removed nor
  * edited from the interface (Settings › System › Repositories shows it
@@ -23,8 +24,8 @@
  *   · local: a folder of this machine, read live — no catalogue to generate.
  *     This is what a plugin being written is installed from.
  *
- * Every repository has the same layout, whatever it holds — one, two or all
- * four folders —:
+ * Every repository has the same layout, whatever it holds — one or
+ * several of these folders —:
  *
  *   agents/<id>/agent.json     …and the files of an exported agent
  *   plugins/<id>/plugin.json   …and the files of the plugin

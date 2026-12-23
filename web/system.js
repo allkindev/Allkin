@@ -764,7 +764,7 @@ function systemWaitsBody(waits, extra = []) {
             body: JSON.stringify({ sessionId: p.sessionId, requestId: p.requestId, approved }),
           });
           tr.classList.add("is-done");
-          resolveProposalCard(p.requestId);
+          resolveProposalCard(p.requestId, approved);
           showToast(t(approved ? "notifications.approved" : "notifications.refused", { name: agent.name }));
         } catch (err) {
           approve.disabled = deny.disabled = false;
