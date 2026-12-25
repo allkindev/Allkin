@@ -790,6 +790,10 @@ const JOURNAL_TYPES = {
     tone: "warn",
     detail: (e) => [journalValue("reason", e.data?.reason), ...journalActionDetail(e)],
   },
+  // A device of Home Assistant did what an action waits for (src/ha-watch.ts).
+  "homeassistant.state": {
+    params: (e) => ({ name: journalTargetName(e), device: String(e.data?.name ?? e.data?.entity ?? ""), state: String(e.data?.state ?? "") }),
+  },
   // A mailbox an action waits on received mail (src/mail-watch.ts).
   "mail.received": {
     count: (e) => Number(e.data?.count) || 0,

@@ -181,6 +181,13 @@ export const JOURNAL_EVENTS = {
      never goes in. */
   "homeassistant.command": { cat: "computers", level: "info" },
   "homeassistant.failed": { cat: "computers", level: "warning", coalesce: ["reason"] },
+  /* A device of a Home Assistant installation did what an action waits for
+     (ha-watch.ts, 2026-12-23): the action as target, the service, the entity,
+     its new state and the one before. Written only for the devices an action
+     watches; it is what starts an action "in the house" — never chosen among
+     the events. A notification that could not be sent back is
+     `homeassistant.failed` with the reason "notify". */
+  "homeassistant.state": { cat: "computers", level: "info", coalesce: ["entity", "state"] },
   /* The screen (lot 3): a look (`tree`, `find_text`, `screenshot`, `zoom`)
      or a sequence of gestures (`act`, `steps`, `done`); never the image nor
      the tree. Not coalesced: every sequence was approved, every one a line. */
@@ -472,6 +479,11 @@ export function canTriggerAction(type: unknown): type is JournalType {
  *  a webhook" waits for it, about itself — never chosen among the events. */
 export const WEBHOOK_EVENT = "webhook.called" satisfies JournalType;
 
+/** The line a watched device of Home Assistant writes when it does what an
+ *  action "in the house" waits for, about that action (ha-watch.ts) — never
+ *  chosen among the events. */
+export const HA_EVENT = "homeassistant.state" satisfies JournalType;
+
 /** The line a mailbox that received mail writes: the mailboxes are watched
  *  only while an action waits for it (mail-watch.ts). */
 export const MAIL_EVENT = "mail.received" satisfies JournalType;
@@ -479,6 +491,6 @@ export const MAIL_EVENT = "mail.received" satisfies JournalType;
 /** The types an action may be set to wait for, in the order of the catalogue. */
 export function actionTriggerTypes(): { type: JournalType; cat: JournalCategory; level: JournalLevel }[] {
   return (Object.keys(JOURNAL_EVENTS) as JournalType[])
-    .filter((type) => canTriggerAction(type) && type !== WEBHOOK_EVENT)
+    .filter((type) => canTriggerAction(type) && type !== WEBHOOK_EVENT && type !== HA_EVENT)
     .map((type) => ({ type, cat: JOURNAL_EVENTS[type].cat, level: JOURNAL_EVENTS[type].level }));
 }

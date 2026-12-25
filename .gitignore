@@ -14,10 +14,6 @@ allkin.config.local.json
 # n'appartient au projet.
 _upload_/
 
-# Worktrees of development sessions: each one is a checkout of its own, with
-# its own branch — nothing in it belongs here.
-/.claude/worktrees/
-
 # Development records: working material, never committed.
 /dev/
 

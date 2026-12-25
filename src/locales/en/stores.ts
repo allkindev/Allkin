@@ -253,6 +253,8 @@ export default {
   "stores.triggers.eventInvalid": "This event cannot start an action.",
   "stores.triggers.filterInvalid": "This filter is not valid.",
   "stores.triggers.webhookKeyInvalid": "This address cannot be used: ask for a new one.",
+  "stores.triggers.haInvalid": "This device cannot be watched: choose it again.",
+  "stores.triggers.haService": "This Home Assistant service is not there any more.",
   "stores.triggers.cooldownInvalid": "Choose how long to wait between two runs.",
   "stores.triggers.maxPerHourInvalid": "Between 1 and {max} runs an hour.",
   "stores.triggers.tooMany": "{max} actions on an event at most.",

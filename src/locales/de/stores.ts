@@ -254,6 +254,8 @@ const de: Record<keyof typeof en, string> = {
   "stores.triggers.eventInvalid": "Dieses Ereignis kann keine Aktion auslösen.",
   "stores.triggers.filterInvalid": "Dieser Filter ist ungültig.",
   "stores.triggers.webhookKeyInvalid": "Diese Adresse kann nicht verwendet werden: Fordern Sie eine neue an.",
+  "stores.triggers.haInvalid": "Dieses Gerät kann nicht überwacht werden: Wählen Sie es erneut.",
+  "stores.triggers.haService": "Diesen Home-Assistant-Dienst gibt es nicht mehr.",
   "stores.triggers.cooldownInvalid": "Wähle, wie lange zwischen zwei Ausführungen gewartet wird.",
   "stores.triggers.maxPerHourInvalid": "Zwischen 1 und {max} Ausführungen pro Stunde.",
   "stores.triggers.tooMany": "Höchstens {max} Aktionen auf ein Ereignis.",

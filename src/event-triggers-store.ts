@@ -25,9 +25,10 @@ import { join } from "node:path";
 import { ALLKIN_DIR, ensureAllkinDir } from "./config.js";
 import { getAgent } from "./agents-store.js";
 import { isMissionId, readMission } from "./missions-store.js";
-import { canTriggerAction, WEBHOOK_EVENT, type JournalLevel, type JournalType } from "./journal-events.js";
+import { canTriggerAction, HA_EVENT, WEBHOOK_EVENT, type JournalLevel, type JournalType } from "./journal-events.js";
 import type { JournalActorKind, JournalTarget } from "./journal.js";
 import { t } from "./i18n.js";
+import { getService, PROVIDER_PRESETS } from "./services-store.js";
 
 export const EVENT_TRIGGERS_PATH = join(ALLKIN_DIR, "event-triggers.json");
 
@@ -102,6 +103,90 @@ export interface EventTrigger {
    *  browser, a bookmark — and the preview of a link pasted somewhere).
    *  Without it, a POST only. */
   webhookGet?: boolean;
+  /** An action "in the house" (2026-12-23): the device of a Home Assistant
+   *  installation it watches, and what that device must do (ha-watch.ts). */
+  ha?: HaWatch;
+}
+
+/** What an action "in the house" waits for. The names are the ones Home
+ *  Assistant showed when the action was saved, kept for the page. */
+export interface HaWatch {
+  /** The Home Assistant service of Allkin whose installation is watched. */
+  serviceId: string;
+  /** The entity's id there (`binary_sensor.front_door`). */
+  entity: string;
+  name?: string;
+  /** `to`: it takes the state `state`; `any`: its state changes; `above` /
+   *  `below`: its number crosses `value`. */
+  mode: "to" | "any" | "above" | "below";
+  state?: string;
+  stateName?: string;
+  value?: number;
+  unit?: string;
+  /** With `to`: only once it has kept that state for so many minutes. */
+  forMinutes?: number;
+  /** The notify service of that installation the agent's answer is sent to
+   *  (`notify.mobile_app_phone`); none: it stays in the conversation. */
+  notify?: string;
+  notifyName?: string;
+}
+
+/** An action started by a device of Home Assistant: it waits for the line
+ *  the watch writes, about itself. */
+export const isHaTrigger = (trigger: Pick<EventTrigger, "event">): boolean => trigger.event.type === HA_EVENT;
+
+export const HA_FOR_MINUTES_MAX = 1440;
+const HA_ENTITY = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+const HA_NOTIFY = /^notify\.[a-z0-9_]+$/;
+
+/** A Home Assistant service of this machine, by its id. */
+export function isHaService(serviceId: unknown): serviceId is string {
+  const service = typeof serviceId === "string" ? getService(serviceId) : undefined;
+  return Boolean(service && PROVIDER_PRESETS[service.provider]?.homeAssistant);
+}
+
+/** What the page may set of the device an action watches; `previous` stands
+ *  for a change that leaves it out. */
+function parseHa(raw: unknown, previous?: HaWatch): HaWatch {
+  if (raw === undefined || raw === null) {
+    if (previous) return previous;
+    fail("ha", t("stores.triggers.haInvalid"));
+  }
+  const r = asRecord(raw);
+  const text = (value: unknown, max: number): string => (typeof value === "string" ? value.trim().slice(0, max) : "");
+  if (!isHaService(r.serviceId)) fail("ha", t("stores.triggers.haService"));
+  const entity = text(r.entity, 255);
+  const mode = (["to", "any", "above", "below"] as const).find((one) => one === r.mode);
+  if (!HA_ENTITY.test(entity) || !mode) fail("ha", t("stores.triggers.haInvalid"));
+  const watch: HaWatch = { serviceId: r.serviceId as string, entity, mode: mode! };
+  const name = text(r.name, 200);
+  if (name) watch.name = name;
+  if (mode === "to") {
+    const state = text(r.state, 255);
+    if (!state) fail("ha", t("stores.triggers.haInvalid"));
+    watch.state = state;
+    const stateName = text(r.stateName, 200);
+    if (stateName) watch.stateName = stateName;
+    if (r.forMinutes !== undefined && r.forMinutes !== null && r.forMinutes !== "" && r.forMinutes !== 0) {
+      const minutes = Number(r.forMinutes);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > HA_FOR_MINUTES_MAX) fail("ha", t("stores.triggers.haInvalid"));
+      watch.forMinutes = minutes;
+    }
+  } else if (mode === "above" || mode === "below") {
+    const value = typeof r.value === "number" ? r.value : typeof r.value === "string" && r.value.trim() ? Number(r.value.trim().replace(",", ".")) : NaN;
+    if (!Number.isFinite(value)) fail("ha", t("stores.triggers.haInvalid"));
+    watch.value = value;
+    const unit = text(r.unit, 20);
+    if (unit) watch.unit = unit;
+  }
+  const notify = text(r.notify, 255);
+  if (notify) {
+    if (!HA_NOTIFY.test(notify)) fail("ha", t("stores.triggers.haInvalid"));
+    watch.notify = notify;
+    const notifyName = text(r.notifyName, 200);
+    if (notifyName) watch.notifyName = notifyName;
+  }
+  return watch;
 }
 
 /** An action started by a call of its own address: it waits for the line that
@@ -218,7 +303,7 @@ function parseEvent(raw: unknown): EventFilter {
   if (!r.type) fail("event", t("stores.triggers.eventRequired"));
   // The line of a webhook is never chosen as an event: an action "on a
   // webhook" is set as such (parseInput), and waits for its own calls only.
-  if (!canTriggerAction(r.type) || r.type === WEBHOOK_EVENT) fail("event", t("stores.triggers.eventInvalid"));
+  if (!canTriggerAction(r.type) || r.type === WEBHOOK_EVENT || r.type === HA_EVENT) fail("event", t("stores.triggers.eventInvalid"));
   const filter: EventFilter = { type: r.type as JournalType };
   if (r.level !== undefined && r.level !== null && r.level !== "") {
     if (r.level !== "warning" && r.level !== "error") fail("level", t("stores.triggers.filterInvalid"));
@@ -276,7 +361,14 @@ function parseInput(raw: unknown, id: string, previous?: EventTrigger): Pick<Eve
   // On a webhook (`trigger: "webhook"`, or an action that is one and is not
   // moved to an event): the event is its own address being called.
   const webhook = r.trigger === "webhook" || (r.trigger === undefined && previous !== undefined && isWebhookTrigger(previous));
-  const event: EventFilter = webhook ? { type: WEBHOOK_EVENT, target: { kind: "task", id } } : parseEvent(r.event !== undefined || !previous || isWebhookTrigger(previous) ? r.event : previous.event);
+  // In the house (`trigger: "ha"`): the event is the watch's own line, about this action.
+  const house = r.trigger === "ha" || (r.trigger === undefined && previous !== undefined && isHaTrigger(previous));
+  const own = previous !== undefined && (isWebhookTrigger(previous) || isHaTrigger(previous));
+  const event: EventFilter = webhook
+    ? { type: WEBHOOK_EVENT, target: { kind: "task", id } }
+    : house
+      ? { type: HA_EVENT, target: { kind: "task", id } }
+      : parseEvent(r.event !== undefined || !previous || own ? r.event : previous.event);
   return {
     label: parseLabel(pick("label")),
     ...(mission
@@ -317,6 +409,7 @@ export function createEventTrigger(raw: unknown, requestedBy: string): EventTrig
     trigger.webhookToken = webhookKeyFor(asRecord(raw).webhookKey, all);
     if (asRecord(raw).webhookGet === true) trigger.webhookGet = true;
   }
+  if (isHaTrigger(trigger)) trigger.ha = parseHa(asRecord(raw).ha);
   all.push(trigger);
   writeAll(all);
   return trigger;
@@ -340,6 +433,8 @@ export function updateEventTrigger(id: string, raw: unknown): { before: EventTri
     delete after.webhookToken;
     delete after.webhookGet;
   }
+  if (isHaTrigger(after)) after.ha = parseHa(asRecord(raw).ha, isHaTrigger(before) ? before.ha : undefined);
+  else delete after.ha;
   all[index] = after;
   writeAll(all);
   return { before, after };
@@ -437,7 +532,8 @@ export function describeEventTrigger(trigger: EventTrigger): string {
     trigger.event.actor ? `by ${trigger.event.actor}` : "",
     trigger.event.target ? `target ${trigger.event.target.kind} ${trigger.event.target.id}` : "",
   ].filter(Boolean);
-  const on = isWebhookTrigger(trigger) ? "its own address being called (a webhook)" : filters.length ? `${trigger.event.type} (${filters.join(", ")})` : trigger.event.type;
+  const house = trigger.ha ? `${trigger.ha.entity} of the Home Assistant service ${trigger.ha.serviceId} ${trigger.ha.mode === "to" ? `taking the state "${trigger.ha.state}"` : trigger.ha.mode === "any" ? "changing state" : `going ${trigger.ha.mode} ${trigger.ha.value}`}` : "";
+  const on = house ? house : isWebhookTrigger(trigger) ? "its own address being called (a webhook)" : filters.length ? `${trigger.event.type} (${filters.join(", ")})` : trigger.event.type;
   const does = trigger.missionId ? `sends the mission ${trigger.missionId}` : `${trigger.agentId}: ${trigger.instruction.replace(/\s+/g, " ")}`;
-  return `[${trigger.id}] ${trigger.label} — on ${isWebhookTrigger(trigger) ? on : `the event “${on}”`} → ${does}${trigger.untilDone ? " — until it is done" : ""} (for ${trigger.requestedBy})`;
+  return `[${trigger.id}] ${trigger.label} — on ${isWebhookTrigger(trigger) || house ? on : `the event “${on}”`} → ${does}${trigger.untilDone ? " — until it is done" : ""} (for ${trigger.requestedBy})`;
 }

@@ -17622,6 +17622,48 @@ button.option-row.settings-found:focus-visible { background: color-mix(in srgb, 
 .act-hook-methods { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 .act-hook-note svg[class] { color: var(--text-faint); }
 
+/* ---- In the house: a device of Home Assistant (2026-12-23, web/action-house.js) ---- */
+/* Home Assistant's own logo: a picture in its colours, never on a tile. */
+.act-ev-ico.act-house-logo { background: none; }
+.act-house-logo svg { width: 100%; height: 100%; }
+.act-house-logo.is-mini { --s: 18px; }
+.act-house-where { gap: 6px; font-size: var(--text-xs); }
+.act-house-where span { margin-right: 0; }
+/* A device: its name and room, its state at the right. */
+.act-wrap button.act-res.act-house-res { grid-template-columns: auto minmax(0, 1fr) auto; }
+.act-house-state { max-width: 14rem; overflow: hidden; color: var(--text-dim); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.act-house-state.is-on { color: var(--text); font-weight: 600; }
+.act-house-state.is-off { color: var(--text-faint); }
+.act-wrap button.act-res.act-house-res.is-picked,
+.act-wrap button.act-res.act-house-res.is-picked:hover {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent); border-radius: var(--ctl-radius) var(--ctl-radius) 0 0;
+  background: var(--accent-soft);
+}
+/* What the chosen device must do, under its row. */
+.act-house-how {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--sp-2);
+  margin-bottom: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(2.125rem + var(--sp-3) + var(--sp-2));
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); border-top: 0; border-radius: 0 0 var(--ctl-radius) var(--ctl-radius);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.act-house-how-label { margin-right: var(--sp-1); color: var(--text-dim); font-size: var(--text-sm); }
+.act-house-br { flex-basis: 100%; height: 0; }
+.act-house-wait { flex: 1 1 0; min-width: 12rem; color: var(--text-dim); font-size: var(--text-sm); }
+.act-house-value { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--text-sm); }
+.act-wrap input.act-house-number { width: 6rem; height: var(--page-ctl-h); text-align: right; }
+.act-wrap button.act-btn.act-house-done { margin-left: auto; }
+.act-house-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); padding: var(--sp-8) var(--sp-4); color: var(--text-dim); font-size: var(--text-sm); text-align: center; }
+.act-house-empty > .act-glyph { width: 24px; height: 24px; color: var(--text-faint); }
+.act-house-empty .act-house-logo { --s: 2.5rem; }
+.act-house-empty p { max-width: 30rem; }
+.act-house-empty b { color: var(--text); font-weight: 600; }
+.act-wrap button.act-third:has(+ .act-third) { border-radius: 0; }
+@container actview (max-width: 46rem) {
+  .act-house-how { padding-left: var(--sp-3); }
+  .act-wrap button.act-btn.act-house-done { flex: 1 1 100%; justify-content: center; margin-left: 0; }
+  .act-house-state { max-width: 8rem; }
+}
+
 /* ---- Narrow: a phone, a pane of the split screen ---- */
 @container actview (max-width: 46rem) {
   .act-long { display: none; }

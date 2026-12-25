@@ -254,6 +254,8 @@ const fr: Record<keyof typeof en, string> = {
   "stores.triggers.eventInvalid": "Cet événement ne peut pas déclencher d'action.",
   "stores.triggers.filterInvalid": "Ce filtre n'est pas valable.",
   "stores.triggers.webhookKeyInvalid": "Cette adresse ne peut pas servir : demandez-en une nouvelle.",
+  "stores.triggers.haInvalid": "Cet appareil ne peut pas être surveillé : choisissez-le de nouveau.",
+  "stores.triggers.haService": "Ce service Home Assistant n'existe plus.",
   "stores.triggers.cooldownInvalid": "Choisissez le délai entre deux exécutions.",
   "stores.triggers.maxPerHourInvalid": "Entre 1 et {max} exécutions par heure.",
   "stores.triggers.tooMany": "{max} actions sur événement au plus.",

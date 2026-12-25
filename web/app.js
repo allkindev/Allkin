@@ -17051,7 +17051,9 @@ function cronOrigin(job) {
 
 /** Started by a call of its own address (2026-11-17): kept with the actions on an event. */
 const isWebhookAction = (job) => job?.trigger === "webhook";
-const isEventAction = (job) => job?.trigger === "event" || isWebhookAction(job);
+/** Started by a device of Home Assistant (2026-12-23): kept with them too. */
+const isHouseAction = (job) => job?.trigger === "ha";
+const isEventAction = (job) => job?.trigger === "event" || isWebhookAction(job) || isHouseAction(job);
 
 /** The name of a type of the journal (`journal.name.<type>`): the menu of the
  *  window, the list. A type this page does not know shows its code. */
@@ -17074,6 +17076,7 @@ function cronEventFilters(event) {
 function cronWhen(job) {
   if (!isEventAction(job)) return job.description;
   if (isWebhookAction(job)) return t("cron.webhook.on");
+  if (isHouseAction(job)) return job.ha ? t("cron.ha.on", { said: actionHouseSaid(job.ha) }) : t("cron.ha.pill");
   return [t("cron.event.on", { event: actionEventName(job.event?.type) }), ...cronEventFilters(job.event ?? {})].join(" · ");
 }
 
@@ -17342,7 +17345,7 @@ function fillCronCell(td, id, job) {
         // No time: the event it waits for, lit while it runs; the last run in the tooltip.
         when.classList.add("cron-when-pill", "cron-when-event");
         when.classList.toggle("is-running", Boolean(job.running));
-        when.textContent = job.running ? t("cron.event.running") : job.waiting ? tn("cron.event.waiting", job.waiting) : t(isWebhookAction(job) ? "cron.webhook.pill" : "cron.event.pill");
+        when.textContent = job.running ? t("cron.event.running") : job.waiting ? tn("cron.event.waiting", job.waiting) : t(isWebhookAction(job) ? "cron.webhook.pill" : isHouseAction(job) ? "cron.ha.pill" : "cron.event.pill");
         const last = job.lastRun ? new Date(job.lastRun.at).toLocaleString(I18n.locale) : "";
         when.title = !job.lastRun ? t("cron.event.neverRun") : job.lastRun.ok ? t("cron.event.lastRun", { when: last }) : t("cron.event.lastRunFailed", { when: last });
       } else if (job.nextRun) {

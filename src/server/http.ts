@@ -99,6 +99,8 @@ import {
   getEventTrigger,
   isEventTriggerId,
   isWebhookTrigger,
+  isHaTrigger,
+  isHaService,
   listEventTriggers,
   newWebhookKey,
   rotateTriggerWebhook,
@@ -162,6 +164,9 @@ import {
 } from "../agent-data.js";
 import { adminAvailable, AdminError, adminReadError, adminReadStream, adminRun } from "../allkin-admin.js";
 import { isMailbox } from "../mail-watch.js";
+import { readHouse } from "../ha-house.js";
+import { HaError } from "../ha-websocket.js";
+import { syncHaWatchSoon } from "../ha-watch.js";
 import {
   createService,
   getService,
@@ -2706,7 +2711,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     // The key of a webhook's address never leaves with the list (the json
     // replacer drops it too): GET /api/cron/:id/webhook gives the address.
     const { runs: _runs, webhookToken: _token, ...kept } = trigger;
-    const kind = isWebhookTrigger(trigger) ? ("webhook" as const) : ("event" as const);
+    const kind = isWebhookTrigger(trigger) ? ("webhook" as const) : isHaTrigger(trigger) ? ("ha" as const) : ("event" as const);
     if (trigger.missionId) {
       // A mission's action: its agent is the mission's, read now.
       const mission = missionExists(trigger.missionId) ? readMission(trigger.missionId) : null;
@@ -2765,6 +2770,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
     if (Boolean(before.untilDone) !== Boolean(after.untilDone)) changed.push("untilDone");
     if (JSON.stringify(before.event) !== JSON.stringify(after.event)) changed.push("event");
     if (Boolean(before.webhookGet) !== Boolean(after.webhookGet)) changed.push("methods");
+    if (JSON.stringify(before.ha ?? null) !== JSON.stringify(after.ha ?? null) && !changed.includes("event")) changed.push("event");
     if (before.cooldown !== after.cooldown) changed.push("cooldown");
     if (before.maxPerHour !== after.maxPerHour) changed.push("maxPerHour");
     return changed;
@@ -2773,11 +2779,15 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
   /** What a line of the journal says of an action of the event store: how it
    *  starts, and the event it waits for when it is one. */
   const triggerFacts = (trigger: EventTrigger): Record<string, string> =>
-    isWebhookTrigger(trigger) ? { trigger: "webhook" } : { trigger: "event", event: trigger.event.type };
-  const inEventStore = (body: Record<string, unknown>): boolean => body.trigger === "event" || body.trigger === "webhook";
+    isWebhookTrigger(trigger) ? { trigger: "webhook" } : isHaTrigger(trigger) ? { trigger: "ha" } : { trigger: "event", event: trigger.event.type };
+  const inEventStore = (body: Record<string, unknown>): boolean => body.trigger === "event" || body.trigger === "webhook" || body.trigger === "ha";
 
   /** The open pages read the list again: an action changed, or a run started or ended. */
-  const pushActions = () => broadcastActivity({ type: "actions_changed" });
+  const pushActions = () => {
+    broadcastActivity({ type: "actions_changed" });
+    // The devices an action watches follow the actions (ha-watch.ts).
+    syncHaWatchSoon();
+  };
   onActionsChanged(pushActions);
 
   app.get("/api/cron", (_req: Request, res: Response) => {
@@ -2914,7 +2924,7 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
           forgetEventTrigger(id);
           const changed = triggerChanges(before, after);
           // Moved between an event and a webhook: said as a change of trigger.
-          if (isWebhookTrigger(before) !== isWebhookTrigger(after) && !changed.includes("trigger")) changed.unshift("trigger");
+          if ((isWebhookTrigger(before) !== isWebhookTrigger(after) || isHaTrigger(before) !== isHaTrigger(after)) && !changed.includes("trigger")) changed.unshift("trigger");
           if (changed.length) logEvent("action.changed", { target: actionTargetOf(after, after.agentId), data: { ...triggerFacts(after), changed } });
           res.json({ job: after });
         }
@@ -4415,7 +4425,20 @@ export function startHttpServer(supervisor: AgentSupervisor, goals: GoalRunner):
   app.get("/api/services", (_req: Request, res: Response) => {
     // `serves`: the capabilities the service serves for the agents (its page says so).
     // `mailbox`: a service an action may wait on for mail (mail-watch.ts).
-    res.json({ services: listServices().map((service) => ({ ...service, serves: servedCapabilities(service.id), mailbox: isMailbox(service.provider) })), usage: serviceUsage() });
+    res.json({ services: listServices().map((service) => ({ ...service, serves: servedCapabilities(service.id), mailbox: isMailbox(service.provider), homeAssistant: isHaService(service.id) })), usage: serviceUsage() });
+  });
+
+  /* The devices of a Home Assistant installation, for the page of an action
+     "in the house" (ha-house.ts): read now, through the service's own
+     connection — nothing kept, nothing written. A failure is a code the page
+     words: `auth`, `unreachable`, `timeout`, `config`… */
+  app.get("/api/services/:serviceId/house", async (req: Request, res: Response) => {
+    try {
+      res.json(await readHouse(String(req.params.serviceId), currentLanguage()));
+    } catch (error) {
+      if (error instanceof HaError) res.status(error.code === "config" ? 400 : 502).json({ error: error.message, code: error.code });
+      else res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   // Pause / resume: a route of its own, since PATCH resets the two switches it

@@ -164,6 +164,7 @@ const ACTION_EVENTS = {
   "computer.stopped": ["computers", "hand-palm", 0],
   "homeassistant.command": ["home", "house-line", 0],
   "homeassistant.failed": ["home", "house-simple", 1],
+  "homeassistant.state": ["home", "house-line", 0],
   "browser.installed": ["browser", "package", 0],
   "browser.install.failed": ["browser", "warning-circle", 0],
   "browser.start.failed": ["browser", "warning-octagon", 0],

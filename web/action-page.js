@@ -56,13 +56,14 @@ const actEsc = (text) => String(text ?? "").replace(/&/g, "&amp;").replace(/</g,
  *  openActionPage takes it. */
 function newActionDraft(job = null, prefill = null) {
   const webhook = isWebhookAction(job);
-  const event = webhook ? null : ((isEventAction(job) ? job.event : prefill?.event) ?? null);
+  const house = isHouseAction(job);
+  const event = webhook || house ? null : ((isEventAction(job) ? job.event : prefill?.event) ?? null);
   const tomorrow = new Date(Date.now() + 86_400_000);
   const pad = (n) => String(n).padStart(2, "0");
   const values = job && !isEventAction(job) ? cronToForm(job.schedule) : { mode: "daily", time: "08:00" };
   const missionId = job?.mission?.id ?? prefill?.missionId ?? "";
   // A server older than the events offers the schedule only.
-  const trigger = webhook ? "webhook" : event && (isEventAction(job) || cronEventTypes !== null) ? "event" : job ? "schedule" : null;
+  const trigger = webhook ? "webhook" : house ? "ha" : event && (isEventAction(job) || cronEventTypes !== null) ? "event" : job ? "schedule" : null;
   const kind = missionId ? "mission" : !job || job.agent ? "agent" : "command";
   const agentId = kind === "agent" ? job?.agent?.id ?? prefill?.agentId ?? "" : "";
   return {
@@ -111,6 +112,8 @@ function newActionDraft(job = null, prefill = null) {
     webhookLater: false,
     // The owner's choice: a GET of the address starts the action too.
     webhookGet: job?.webhookGet === true,
+    // In the house: the device watched, and the panel's own state (action-house.js).
+    ...actionHouseDraft(job),
     query: "",
     family: "",
     cursor: 0,
@@ -276,7 +279,7 @@ function actionMissionName(d) {
 /** The name Allkin proposes, from what the sentence says. */
 function actionProposedName(d) {
   const when =
-    d.trigger === "webhook" ? t("cron.webhook.pill") : d.trigger === "event" ? (d.eventType ? actionEventName(d.eventType) : "") : d.trigger === "schedule" ? d.preview?.description ?? "" : "";
+    d.trigger === "webhook" ? t("cron.webhook.pill") : d.trigger === "ha" ? (actionHouseReady(d.ha) ? actionHouseSaid(d.ha) : "") : d.trigger === "event" ? (d.eventType ? actionEventName(d.eventType) : "") : d.trigger === "schedule" ? d.preview?.description ?? "" : "";
   const who = d.kind === "mission" ? (d.missionId ? actionMissionName(d) : "") : d.kind === "agent" ? actionAgentOf(d)?.name ?? "" : "";
   return [when, who].filter(Boolean).join(" → ").slice(0, 120);
 }
@@ -288,7 +291,7 @@ function actionNameOf(d) {
 /** What the sentence still lacks, as the keys of `actions.page.missing.*`. */
 function actionMissing(d) {
   const missing = [];
-  if (!d.trigger || (d.trigger === "event" && !d.eventType) || (d.trigger === "schedule" && !actionCronOf(d))) missing.push("when");
+  if (!d.trigger || (d.trigger === "event" && !d.eventType) || (d.trigger === "ha" && !actionHouseReady(d.ha)) || (d.trigger === "schedule" && !actionCronOf(d))) missing.push("when");
   if (d.kind === "agent") {
     if (!d.agentId) missing.push("agent");
     if (!d.instruction.trim()) missing.push("message");
@@ -299,6 +302,10 @@ function actionMissing(d) {
 }
 
 /* ---- Drawing ---- */
+
+/** Started by something that happens — an event, a webhook, a device of the
+ *  house —, not by the clock: never a command, and what happened comes as data. */
+const actionFromOutside = (d) => d.trigger === "event" || d.trigger === "webhook" || d.trigger === "ha";
 
 /** A hole of the sentence. */
 function actionHole(d, id, { icon = "", text, empty = false, caret = false }) {
@@ -313,6 +320,7 @@ function actionWhenHole(d) {
     return actionHole(d, "when", { icon: actionEventIcon(event.type, event), text: actEsc(actionEventSaid(event.type)) });
   }
   if (d.trigger === "webhook") return actionHole(d, "when", { icon: actionTile("webhooks-logo", "violet"), text: actEsc(t("actions.page.webhook.said")) });
+  if (d.trigger === "ha" && d.ha) return actionHole(d, "when", { icon: houseLogo(), text: actEsc(actionHouseReady(d.ha) ? actionHouseSaid(d.ha) : d.ha.name || d.ha.entity) });
   if (d.trigger === "schedule") {
     const said = d.preview?.description || (d.mode === "advanced" ? d.schedule.trim() || t("cron.form.repeat.cron") : t(`actions.page.mode.${d.mode}`));
     return actionHole(d, "when", { icon: actionTile("clock", "teal"), text: actEsc(said) });
@@ -373,7 +381,7 @@ function actionModeSwitch(d) {
   // Each way by its name, a shorter one where the page lacks room.
   const button = (view, glyph, long, short) =>
     `<button type="button" class="seg-switch-btn${d.view === view ? " active" : ""}" role="radio" aria-checked="${d.view === view}" data-view="${view}">${actionGlyph(glyph)}<span class="act-long">${actEsc(long)}</span><span class="act-short">${actEsc(short)}</span></button>`;
-  return `<div class="seg-switch act-seg act-mode" role="radiogroup">${button("schedule", "clock", t("actions.page.atTime"), t("actions.page.atTime.short"))}${button("event", "lightning", t("actions.page.onEvent"), t("actions.page.onEvent.short"))}${button("webhook", "webhooks-logo", t("actions.page.onWebhook.switch"), t("actions.page.onWebhook.switch"))}</div>`;
+  return `<div class="seg-switch act-seg act-mode" role="radiogroup">${button("schedule", "clock", t("actions.page.atTime"), t("actions.page.atTime.short"))}${button("event", "lightning", t("actions.page.onEvent"), t("actions.page.onEvent.short"))}${button("webhook", "webhooks-logo", t("actions.page.onWebhook.switch"), t("actions.page.onWebhook.switch.short"))}${button("ha", "house-line", t("actions.page.inHouse"), t("actions.page.inHouse.short"))}</div>`;
 }
 
 /** Nothing chosen yet: the two ways, side by side. */
@@ -393,7 +401,8 @@ function actionPanelBoth(d) {
       </section>`;
   const third = cronEventTypes === null
     ? ""
-    : `<button type="button" class="act-third" data-view="webhook">${actionTile("webhooks-logo", "violet")}<span class="act-third-text"><span class="act-third-title">${actEsc(t("actions.page.onWebhook"))}</span><span class="act-third-note">${actEsc(t("actions.page.onWebhook.note"))}</span></span>${actionGlyph("caret-right", "act-row-caret")}</button>`;
+    : `<button type="button" class="act-third" data-view="webhook">${actionTile("webhooks-logo", "violet")}<span class="act-third-text"><span class="act-third-title">${actEsc(t("actions.page.onWebhook"))}</span><span class="act-third-note">${actEsc(t("actions.page.onWebhook.note"))}</span></span>${actionGlyph("caret-right", "act-row-caret")}</button>
+      <button type="button" class="act-third" data-view="ha">${houseLogo()}<span class="act-third-text"><span class="act-third-title">${actEsc(t("actions.page.inHouse"))}</span><span class="act-third-note">${actEsc(t("actions.page.inHouse.note"))}</span></span>${actionGlyph("caret-right", "act-row-caret")}</button>`;
   return `<div class="act-halves${events ? "" : " is-one"}">
       <section class="act-half">
         <header class="act-hh">${actionTile("clock", "teal")}<div><h3>${actEsc(t("actions.page.atTime"))}</h3><p>${actEsc(t("actions.page.atTime.note"))}</p></div></header>
@@ -565,7 +574,7 @@ function actionPanelVerb(d) {
       <span class="act-verb-text"><span class="act-verb-title">${actEsc(t(`cron.form.type.${kind}`))}</span><span class="act-verb-note">${actEsc(t(`actions.page.kind.${kind}.note`))}</span>${off ? `<span class="act-verb-off">${actionGlyph("lock")}<span>${actEsc(t("actions.page.kind.command.off"))}</span></span>` : ""}</span>
       ${d.kind === kind ? `<span class="act-verb-check">${actionGlyph("check")}</span>` : ""}
     </button>`;
-  return `<div class="act-verbs">${card("agent", "bell-ringing", "cyan")}${card("mission", "paper-plane-tilt", "amber")}${card("command", "terminal-window", "slate", d.trigger === "event" || d.trigger === "webhook")}</div>`;
+  return `<div class="act-verbs">${card("agent", "bell-ringing", "cyan")}${card("mission", "paper-plane-tilt", "amber")}${card("command", "terminal-window", "slate", actionFromOutside(d))}</div>`;
 }
 
 function actionAgentRowsHtml(d) {
@@ -608,7 +617,7 @@ function actionPanelMission(d) {
 function actionPanelHtml(d) {
   if (!d.open) return "";
   const kind = d.open === "when" ? d.view : d.open;
-  const inner = { both: actionPanelBoth, schedule: actionPanelSchedule, event: actionPanelEvent, webhook: actionPanelWebhook, verb: actionPanelVerb, agent: actionPanelAgent, mission: actionPanelMission }[kind]?.(d);
+  const inner = { both: actionPanelBoth, schedule: actionPanelSchedule, event: actionPanelEvent, webhook: actionPanelWebhook, ha: actionPanelHouse, verb: actionPanelVerb, agent: actionPanelAgent, mission: actionPanelMission }[kind]?.(d);
   return inner ? `<div class="act-panel act-panel-${kind}" id="action-panel"><div class="act-panel-in">${inner}</div></div>` : "";
 }
 
@@ -621,12 +630,12 @@ function actionSayHtml(d) {
         <input type="text" class="act-say-text" data-field="command" value="${actEsc(d.command)}" placeholder="${actEsc(t("cron.form.command.placeholder"))}" autocomplete="off" spellcheck="false" aria-label="${actEsc(t("cron.form.command"))}">
       </div>${d.errors.command ? `<p class="field-error act-error" role="alert">${actEsc(d.errors.command)}</p>` : ""}`;
   }
-  const placeholder = t(d.trigger === "webhook" ? "actions.page.webhook.placeholder" : d.trigger === "event" ? "cron.form.message.eventPlaceholder" : "cron.form.message.placeholder");
+  const placeholder = t(d.trigger === "webhook" ? "actions.page.webhook.placeholder" : d.trigger === "event" || d.trigger === "ha" ? "cron.form.message.eventPlaceholder" : "cron.form.message.placeholder");
   return `<div class="act-say${d.instruction.trim() ? "" : " is-empty"}${d.errors.instruction ? " is-invalid" : ""}">
       <span class="act-say-q">${actionGlyph("quotes")}</span>
       <textarea class="act-say-text" data-field="instruction" rows="1" placeholder="${actEsc(placeholder)}" aria-label="${actEsc(t("cron.form.message"))}">${actEsc(d.instruction)}</textarea>
     </div>${d.errors.instruction ? `<p class="field-error act-error" role="alert">${actEsc(d.errors.instruction)}</p>` : ""}
-    ${d.trigger === "event" || d.trigger === "webhook" ? `<p class="act-note">${actionGlyph("info")}<span>${actEsc(t(d.trigger === "webhook" ? "actions.page.webhook.safety" : "cron.form.event.safety"))}</span></p>` : ""}`;
+    ${actionFromOutside(d) ? `<p class="act-note">${actionGlyph("info")}<span>${actEsc(t(d.trigger === "webhook" ? "actions.page.webhook.safety" : "cron.form.event.safety"))}</span></p>` : ""}`;
 }
 
 /** A word of the second sentence that is changed in place. */
@@ -669,7 +678,7 @@ function actionFineHtml(d) {
     lines.push(`<span class="act-seg-text">${filters}</span>`);
   }
   // The limits of a burst: an event, and the calls of a webhook.
-  if ((d.trigger === "event" && d.eventType) || d.trigger === "webhook") {
+  if ((d.trigger === "event" && d.eventType) || d.trigger === "webhook" || d.trigger === "ha") {
     lines.push(`<span class="act-seg-text">${actionFineLine("actions.page.fine.limits", {
       max: actionToken("maxPerHour", tn("actions.page.times", d.maxPerHour)),
       cooldown: actionToken("cooldown", actionCooldownLabel(d.cooldown)),
@@ -681,10 +690,13 @@ function actionFineHtml(d) {
     // How the agent works is a line of its own once the event's filters and limits are there.
     lines.push(`${work}<i class="act-dot">·</i>${approval}`);
   }
+  // In the house: where the agent's answer goes.
+  const reply = actionHouseFineHtml(d);
+  if (reply) lines.push(reply);
   if (!lines.length) return "";
   const fineError = ["level", "eventAgent", "actor", "target", "cooldown", "maxPerHour"].map((key) => d.errors[key]).find(Boolean);
   return `<p class="act-fine">${lines.map((line) => `<span class="act-fine-line">${line}</span>`).join("")}</p>
-    ${d.autoApprove && (d.trigger === "event" || d.trigger === "webhook") ? `<p class="act-note is-warn">${actionGlyph("warning")}<span>${actEsc(t("cron.form.autoApprove.eventHint"))}</span></p>` : ""}
+    ${d.autoApprove && actionFromOutside(d) ? `<p class="act-note is-warn">${actionGlyph("warning")}<span>${actEsc(t("cron.form.autoApprove.eventHint"))}</span></p>` : ""}
     ${fineError ? `<p class="field-error act-error" role="alert">${actEsc(fineError)}</p>` : ""}`;
 }
 
@@ -713,6 +725,9 @@ function actionFootMetaHtml(d) {
   }
   if (d.trigger === "webhook") {
     return `${actionGlyph("webhooks-logo")}<span>${actEsc(t("actions.page.foot.webhook", { times: tn("actions.page.times", d.maxPerHour) }))}</span>`;
+  }
+  if (d.trigger === "ha") {
+    return `${actionGlyph("house-line")}<span>${actEsc(t("actions.page.foot.ha", { said: actionHouseSaid(d.ha), times: tn("actions.page.times", d.maxPerHour) }))}</span>`;
   }
   if (d.trigger === "event") {
     return `${actionGlyph("lightning")}<span>${actEsc(t("actions.page.foot.event", { event: actionEventName(d.eventType), times: tn("actions.page.times", d.maxPerHour) }))}</span>`;
@@ -851,7 +866,7 @@ function clearActionError(...keys) {
 
 /** After a choice: the next hole still empty opens, so that the sentence fills from left to right. */
 function nextActionHole(d) {
-  if (!d.trigger || (d.trigger === "event" && !d.eventType)) return "when";
+  if (!d.trigger || (d.trigger === "event" && !d.eventType) || (d.trigger === "ha" && !actionHouseReady(d.ha))) return "when";
   if (d.kind === "agent" && !d.agentId) return "agent";
   if (d.kind === "mission" && !d.missionId) return "mission";
   return null;
@@ -947,7 +962,7 @@ async function rotateActionWebhookUrl() {
 
 function setActionKind(kind) {
   const d = actionPage.draft;
-  if (kind === "command" && (d.trigger === "event" || d.trigger === "webhook")) return;
+  if (kind === "command" && actionFromOutside(d)) return;
   d.kind = kind;
   clearActionError("agent", "agentId", "mission", "missionId", "instruction", "command");
   if (kind === "mission" && !missions.list) void loadMissions().then(() => state.view === "action" && actionPage.draft === d && renderActionPage());
@@ -994,6 +1009,7 @@ function openActionToken(button) {
   const d = actionPage.draft;
   const key = button.dataset.token;
   if (key === "mailbox") return void openActionMailboxes(button);
+  if (openHouseToken(button, key, d)) return;
   const set = (field, value) => () => {
     d[field] = value;
     clearActionError(field);
@@ -1033,6 +1049,7 @@ function openActionToken(button) {
 function onActionClick(e) {
   const d = actionPage.draft;
   if (!d) return;
+  if (d.open === "when" && d.view === "ha" && onHouseClick(e, d)) return;
   const on = (selector) => e.target.closest(selector);
   let node;
   if ((node = on("[data-hole]"))) {
@@ -1044,13 +1061,19 @@ function onActionClick(e) {
     renderActionPage({ focus: window.matchMedia("(pointer: coarse)").matches ? "" : focus });
     if (d.open === "when" && d.view === "schedule" && !d.preview) void loadActionPreview();
     if (d.open === "when" && d.view === "webhook") void loadActionWebhookUrl(d);
+    if (d.open === "when" && d.view === "ha") void loadActionHouse(d);
   } else if ((node = on("[data-event]"))) pickActionEvent(node.dataset.event);
   else if ((node = on("[data-example]"))) setActionSchedule("", node.dataset.example);
   else if ((node = on("[data-mode]"))) setActionSchedule(node.dataset.mode);
   else if ((node = on("[data-view]"))) {
     if (node.dataset.view === "schedule") setActionSchedule(d.mode);
     else if (node.dataset.view === "webhook") setActionWebhook();
-    else {
+    else if (node.dataset.view === "ha") {
+      // In the house: the devices are read; the action is one once a device is chosen.
+      d.view = "ha";
+      renderActionPage();
+      void loadActionHouse(d);
+    } else {
       d.view = "event";
       renderActionPage({ focus: '[data-field="query"]' });
     }
@@ -1116,6 +1139,7 @@ function onActionInput(e) {
   const field = e.target.dataset?.field;
   if (!d || !field) return;
   const value = e.target.value;
+  if (onHouseInput(field, value, d)) return;
   switch (field) {
     case "name":
       d.name = value;
@@ -1200,7 +1224,7 @@ function onActionKeydown(e) {
 
 /** The hole or the field a refusal of the server names (`code`). */
 function actionErrorKey(code) {
-  return { label: "label", schedule: "when", event: "when", webhook: "when", agentId: "agent", missionId: "mission", instruction: "instruction", command: "command" }[code] ?? code;
+  return { label: "label", schedule: "when", event: "when", webhook: "when", ha: "when", agentId: "agent", missionId: "mission", instruction: "instruction", command: "command" }[code] ?? code;
 }
 
 async function submitActionPage() {
@@ -1219,6 +1243,14 @@ async function submitActionPage() {
       ...(d.actor ? { actor: d.actor } : {}),
       ...(d.target && d.targetOn ? { target: d.target } : {}),
     };
+    body.cooldown = d.cooldown;
+    body.maxPerHour = d.maxPerHour;
+  } else if (d.trigger === "ha") {
+    if (!actionHouseReady(d.ha)) d.errors.when = t("actions.page.error.when");
+    else {
+      const { value, ...rest } = d.ha;
+      body.ha = { ...rest, ...(rest.mode === "above" || rest.mode === "below" ? { value: Number(String(value).replace(",", ".")) } : {}) };
+    }
     body.cooldown = d.cooldown;
     body.maxPerHour = d.maxPerHour;
   } else if (d.trigger === "webhook") {

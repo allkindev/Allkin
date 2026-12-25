@@ -22,6 +22,7 @@ import { localVersion } from "./updater.js";
 import { activeProfile, listProfiles, takeAppliedSwitch } from "../profiles.js";
 import { resumeActionRuns, startEventActions, watchJournalForActions } from "./actions.js";
 import { startMailWatch } from "../mail-watch.js";
+import { startHaWatch } from "../ha-watch.js";
 
 const SYSTEM = { kind: "system" } as const;
 
@@ -144,6 +145,7 @@ export async function startServer(): Promise<void> {
   startEventActions(supervisor);
   // The mailboxes an action waits on: a mail that arrives is a line of the journal.
   startMailWatch();
+  startHaWatch();
   // Après le serveur web : une interface de plugin doit pouvoir être jointe dès
   // que son service répond.
   startAllowedPluginServices();
